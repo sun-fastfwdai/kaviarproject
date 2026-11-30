@@ -6,6 +6,8 @@ import { StudioBar } from "../creative/tabs";
 import { moveToStorage, storageOn } from "@/lib/assets/storage";
 import { storeImages } from "@/lib/shopify/media";
 import { AssetsView, type AssetRow } from "./view";
+import { read } from "@/lib/seo/run";
+import { IG_KEY, readInstagram, type IgFeed } from "@/lib/meta/instagram";
 
 export const metadata = { title: "Brand assets" };
 export const maxDuration = 300;
@@ -33,10 +35,21 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/b
     seconds: null, cost: null, edit: null, width: m.width, height: m.height, url: m.url,
   }));
   assets.push(...fromStore);
+  // The brand's own Instagram, shown from Instagram (read at most every 6 hours; the first visit reads it now).
+  const saved = await read<IgFeed>(brand.id, IG_KEY);
+  const ig = saved?.at ? saved : await readInstagram(brand.id).catch(() => null);
+  // A saved read older than 6 hours is refreshed after the page is sent (readInstagram skips a fresh one).
+  if (saved?.at) after(() => readInstagram(brand.id).then(() => undefined).catch((e) => console.error("instagram", (e as Error).message)));
+  const kept = new Map(rows.filter((r) => r.meta.ig?.id).map((r) => [r.meta.ig!.id, r.id]));
+  assets.push(...(ig?.posts ?? []).filter((p) => p.thumb).map((p): AssetRow => ({
+    id: `ig:${p.id}`, kind: "instagram", name: p.caption.split("\n")[0]?.trim().slice(0, 80) || `Instagram ${p.kind}`, mime: "image/jpeg", size: 0, at: p.at, by: null, ai: false,
+    engine: "Instagram", prompt: p.caption || null, product: null, seconds: null, cost: null, edit: null, width: null, height: null, url: p.thumb, ig: { ...p, kept: kept.get(p.id) ?? null },
+  })));
   return (
     <>
       <StudioBar base={`/brands/${slug}`} brand={brand.name} on="assets" />
-      <AssetsView brand={brand.name} assets={assets} moving={pending} initial={typeof sp.open === "string" ? sp.open : null} />
+      <AssetsView slug={slug} brand={brand.name} assets={assets} moving={pending} initial={typeof sp.open === "string" ? sp.open : null}
+        insta={ig ? { username: ig.account?.username ?? null, followers: ig.account?.followers ?? null, picture: ig.account?.picture ?? null, problem: ig.problem ?? null, insights: ig.insights, audience: ig.audience, at: ig.at } : null} />
     </>
   );
 }
