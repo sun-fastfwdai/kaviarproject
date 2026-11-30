@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { schema } from "../db";
 import { shopifyGraphql } from "../shopify/client";
 import { forecastAll, STOCK, stockTotals, type Placed, type StockIn, type StockRow } from "./stock-rules";
+import { demand } from "../growth/demand";
 
 /** The stock forecast for a brand, from its Shopify products, stock on hand and the last 30 days of orders. */
 const KEY = "stock";
@@ -15,7 +16,7 @@ type Saved = { leadDays?: number; orders?: Record<string, Placed> };
 export type Stock = { rows: StockRow[]; totals: ReturnType<typeof stockTotals>; leadDays: number; leadSet: boolean; untracked: number };
 
 export async function getStock(brandId: string, tz: string): Promise<Stock> {
-  const [set, res] = await Promise.all([
+  const [set, res, fc] = await Promise.all([
     read<Saved>(brandId, KEY),
     db.execute(sql`
       with sold as (
@@ -32,13 +33,14 @@ export async function getStock(brandId: string, tz: string): Promise<Stock> {
         coalesce(v.n, 0)::int as "variants", case when coalesce(v.n, 0) = 1 then v.sku end as "sku"
       from shop_products p left join sold on sold.product_id = p.id left join v on v.product_id = p.id
       where p.brand_id = ${brandId} and lower(coalesce(p.status, 'active')) = 'active'`),
+    demand(brandId, tz).catch((e) => { console.error("demand forecast", (e as Error).message); return new Map(); }),
   ]);
   const all = res.rows as (Omit<StockIn, "inventory"> & { inventory: number | null })[];
   const counted = all.filter((p): p is StockIn => p.inventory != null); // a product Shopify doesn't count stock for can't be forecast
   const leadDays = set?.leadDays && set.leadDays > 0 ? Math.round(set.leadDays) : STOCK.leadDefault;
   // An order counts as on its way until three weeks after it was due — by then it has landed (and the count shows it) or needs another look.
   const open = Object.fromEntries(Object.entries(set?.orders ?? {}).filter(([, o]) => Date.parse(o.eta) > Date.now() - 21 * 86_400_000));
-  const rows = forecastAll(counted.map((p) => ({ ...p, ordered: open[p.id] ?? null })), leadDays);
+  const rows = forecastAll(counted.map((p) => ({ ...p, ordered: open[p.id] ?? null, fc: fc.get(p.id) ?? null })), leadDays);
   return { rows, totals: stockTotals(rows), leadDays, leadSet: Boolean(set?.leadDays), untracked: all.length - counted.length };
 }
 export async function setLead(brandId: string, days: number): Promise<void> {

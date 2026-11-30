@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
 import type { Stock } from "@/lib/store/stock";
 import { paceText, STATE_NAME, STOCK, type StockRow, type StockState } from "@/lib/store/stock-rules";
+import { METHOD_NAME } from "@/lib/growth/forecast";
 import { saveLead } from "./actions";
 import { Restock } from "./restock";
 
@@ -106,9 +107,14 @@ export function InventoryView({ slug, brand, currency, stock, planKeys, admin, c
               <div key={r.id} style={{ display: "grid", gridTemplateColumns: "minmax(220px, 2.2fr) repeat(4, minmax(84px, 1fr)) 124px 112px", gap: 8, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
                 <span className="row g10" style={{ minWidth: 0 }}><Thumb r={r} size={32} /><span className="sm w5 ell" title={r.title}>{r.title}</span></span>
                 <span className="sm tnum" style={{ textAlign: "right" }}>{r.inventory.toLocaleString("en-US")}</span>
-                <span className="sm tnum i2" style={{ textAlign: "right" }} title={`${r.units30} sold in the last ${STOCK.windowDays} days`}>{paceText(r.pace)}</span>
+                <span className="col tnum" style={{ textAlign: "right", lineHeight: 1.2 }}
+                  title={r.fc ? `Forecast from ${r.fc.days} days of sales · ${METHOD_NAME[r.fc.method]}${r.fc.error != null ? ` · ${Math.round(r.fc.error * 100)}% off on the last 4 weeks` : ""} · ${r.units30} sold in the last ${STOCK.windowDays} days` : `${r.units30} sold in the last ${STOCK.windowDays} days`}>
+                  <span className="sm i2">{paceText(r.pace)}</span>
+                  {r.fc && r.fc.high > 0 && <span className="xs i3">{paceText(r.fc.low)}–{paceText(r.fc.high)}</span>}</span>
                 <span className="sm tnum" style={{ textAlign: "right" }}>{r.state === "out" || r.state === "none" ? "–" : days(r.runway)}</span>
-                <span className="sm tnum i2" style={{ textAlign: "right" }} title={r.reorderBy ? `Order by ${date(r.reorderBy)} for a ${stock.leadDays}-day restock` : undefined}>{r.runway != null && r.runway < 365 ? date(r.outOn) : "–"}</span>
+                <span className="col tnum" style={{ textAlign: "right", lineHeight: 1.2 }} title={r.reorderBy ? `Order by ${date(r.reorderBy)} for a ${stock.leadDays}-day restock` : undefined}>
+                  <span className="sm i2">{r.runway != null && r.runway < 365 ? date(r.outOn) : "–"}</span>
+                  {r.outBetween && r.runway != null && r.runway < 365 && <span className="xs i3">{date(r.outBetween[0])} – {r.outBetween[1] ? date(r.outBetween[1]) : "later"}</span>}</span>
                 <span style={{ paddingLeft: 12 }}>{r.ordered && ["out", "risk", "low"].includes(r.state)
                   ? <span title={`${r.ordered.qty.toLocaleString("en-US")} ordered`} style={{ display: "inline-block", height: 22, padding: "0 8px", borderRadius: 6, fontSize: 11, fontWeight: 600, lineHeight: "22px", background: "var(--green-bg)", color: "var(--green)" }}>Ordered · due {date(r.ordered.eta)}</span>
                   : <span title={r.tied && r.tiedAt === "cost" ? `${usd(r.tied)} sitting beyond ${STOCK.keepDays} days of sales` : undefined} style={{ display: "inline-block", height: 22, padding: "0 8px", borderRadius: 6, fontSize: 11, fontWeight: 600, lineHeight: "22px", background: TONE[r.state][0], color: TONE[r.state][1] }}>{STATE_NAME[r.state]}</span>}</span>
