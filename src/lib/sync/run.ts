@@ -58,6 +58,8 @@ export async function runBrandSync(brandId: string, trigger: SyncTrigger, only?:
 
   for (const conn of conns) {
     const provider = conn.provider;
+    // Search Console has its own twice-a-day read (lib/google/search-console.ts); it isn't a store or an ad account.
+    if (provider === "google") continue;
     if (only && !only.includes(provider)) continue;
     if (conn.status !== "connected") {
       out.push({ provider, status: "skipped", message: `connection is ${conn.status}` });

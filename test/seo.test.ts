@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockedBots, check, fit, productFacts, score, type ProductRead } from "@/lib/seo/types";
+import { gscActions, pickSite, type GscData } from "@/lib/google/search-rules";
 
 const product = (over: Partial<ProductRead> = {}): ProductRead => ({
   id: "gid://shopify/Product/11", title: "Marine Toner 300ml", handle: "marine-toner", onlineStoreUrl: "https://x.com/products/marine-toner",
@@ -148,5 +149,29 @@ describe("the three scores", () => {
     const page = (google: number | null) => ({ key: "home" as const, name: "", url: "", checks: [check(true), check(false)], google: google == null ? null : { score: google, lcp: null, cls: null, tbt: null, real: null, slows: [] } });
     expect(scores(audit({ speed: { google: "off", pages: [page(null)] } }))).toMatchObject({ speed: null, overall: 77, speedChecks: { ok: 1, total: 2 } });
     expect(scores(audit({ speed: { google: "on", pages: [page(40), page(60)] } }))).toMatchObject({ speed: 50, overall: 68 });
+  });
+});
+
+
+describe("Search Console — what the store's own searches say to do", () => {
+  const base: GscData = { at: "", site: "sc-domain:shop.com", start: "", end: "", totals: { clicks: 0, impressions: 0, ctr: 0, position: 0 }, prev: null, queries: [], pages: [] };
+  it("flags a page shown on page one that few click, a search just off page one, and a page losing clicks", () => {
+    const a = gscActions({ ...base,
+      pages: [
+        { key: "https://shop.com/products/serum", clicks: 2, impressions: 900, ctr: 0.002, position: 4.2, prevClicks: 3 },
+        { key: "https://shop.com/products/toner", clicks: 5, impressions: 300, ctr: 0.016, position: 6, prevClicks: 30 },
+        { key: "https://shop.com/", clicks: 80, impressions: 1000, ctr: 0.08, position: 2, prevClicks: 85 },
+      ],
+      queries: [{ key: "acne serum", clicks: 0, impressions: 120, ctr: 0, position: 14 }, { key: "brand", clicks: 50, impressions: 60, ctr: 0.8, position: 1 }],
+    });
+    expect(a.map((x) => x.kind)).toEqual(["losing", "snippet", "almost"]);
+    expect(a[1]).toMatchObject({ page: "https://shop.com/products/serum" });
+    expect(a[2]).toMatchObject({ query: "acne serum" });
+  });
+  it("picks the store's own property: domain first, then its https site; never an unverified one", () => {
+    const sites = [{ siteUrl: "https://other.com/", permissionLevel: "siteOwner" }, { siteUrl: "https://www.shop.com/", permissionLevel: "siteFullUser" }, { siteUrl: "sc-domain:shop.com", permissionLevel: "siteUnverifiedUser" }];
+    expect(pickSite(sites, ["www.shop.com"])).toBe("https://www.shop.com/");
+    expect(pickSite([...sites, { siteUrl: "sc-domain:shop.com", permissionLevel: "siteOwner" }], ["shop.com"])).toBe("sc-domain:shop.com");
+    expect(pickSite(sites, ["nope.com"])).toBeNull();
   });
 });

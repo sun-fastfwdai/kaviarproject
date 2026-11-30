@@ -59,14 +59,14 @@ export async function syncReports(conn: typeof schema.connections.$inferSelect, 
   const errors: string[] = [];
   let costed = 0;
 
-  // 1 · What each order cost: cost of goods at the time of sale and shipping labels, per order.
+  // 1 · What each order cost: cost of goods at the time of sale (a $0 means no cost was entered — kept as unknown) and shipping labels.
   try {
     const rows = await shopifyql(conn.id, "FROM profitability SHOW average_cost_of_goods_sold, average_store_shipping_costs GROUP BY order_id SINCE -365d UNTIL today LIMIT 5000");
     const vals = rows.map((r) => ({ id: orderNum(r.order_id), cogs: r.average_cost_of_goods_sold, ship: r.average_store_shipping_costs })).filter((r) => r.id != null);
     for (let i = 0; i < vals.length; i += 500) {
       const part = vals.slice(i, i + 500);
       await db.execute(sql`update shop_orders o set cogs = v.cogs, shipping_cost = v.ship
-        from (values ${sql.join(part.map((v) => sql`(${v.id}::bigint, ${v.cogs == null ? null : n(v.cogs)}::numeric, ${v.ship == null ? null : n(v.ship)}::numeric)`), sql`, `)}) as v(id, cogs, ship)
+        from (values ${sql.join(part.map((v) => sql`(${v.id}::bigint, ${v.cogs == null || !n(v.cogs) ? null : n(v.cogs)}::numeric, ${v.ship == null ? null : n(v.ship)}::numeric)`), sql`, `)}) as v(id, cogs, ship)
         where o.brand_id = ${brandId} and o.id = v.id`);
       costed += part.length;
     }

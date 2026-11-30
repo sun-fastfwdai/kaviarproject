@@ -16,6 +16,9 @@ export const env = {
   sessionSecret: () => need("SESSION_SECRET"),
   tokenKey: () => need("TOKEN_ENCRYPTION_KEY"),
   cronSecret: () => read("CRON_SECRET"),
+  // Google sign-in for Search Console (an OAuth client in Google Cloud with the Search Console API on).
+  google: () => ({ clientId: need("GOOGLE_CLIENT_ID"), clientSecret: need("GOOGLE_CLIENT_SECRET") }),
+  googleConfigured: () => Boolean(read("GOOGLE_CLIENT_ID") && read("GOOGLE_CLIENT_SECRET")),
   shopify: () => ({
     apiKey: need("SHOPIFY_API_KEY"),
     apiSecret: need("SHOPIFY_API_SECRET"),

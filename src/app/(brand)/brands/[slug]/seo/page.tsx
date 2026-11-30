@@ -11,6 +11,8 @@ import { benchGaps } from "@/lib/seo/bench";
 import { summary } from "@/lib/queries/growth";
 import { money, num } from "@/lib/format";
 import { pctDelta, type Tile } from "@/lib/growth/trend";
+import { searchConsole } from "@/lib/google/search-console";
+import { SearchCard } from "./search-ui";
 
 export const metadata = { title: "Store" };
 export const maxDuration = 300; // "Check again" reads the whole store and Cleo writes the replacements
@@ -29,7 +31,9 @@ export default async function SeoPage({ params }: PageProps<"/brands/[slug]/seo"
   const audit: Audit | null = await currentAudit(brand.id, store.audit);
   const shop = store.access.shop ?? "";
   // The store's last 30 days, from its own orders.
-  const [s, bench] = await Promise.all([summary(brand.id, brand.timezone, 30), benchGaps(brand.id).catch(() => null)]);
+  const [s, bench, g, handles] = await Promise.all([summary(brand.id, brand.timezone, 30), benchGaps(brand.id).catch(() => null), searchConsole(brand.id),
+    db.select({ id: schema.shopProducts.id, handle: schema.shopProducts.handle }).from(schema.shopProducts).where(eq(schema.shopProducts.brandId, brand.id))]);
+  const admin = shop ? `https://admin.shopify.com/store/${shop.replace(".myshopify.com", "")}` : null;
   const cur = brand.currency ?? "USD", data = `${base}/shopify`;
   const kpis: Tile[] = s.orders || s.prevRevenue ? [
     { label: "Sales · 30 days", icon: "trend-up", value: money(s.revenue, cur), delta: pctDelta(s.revenue, s.prevRevenue), href: data, hint: "From Shopify orders, after refunds — against the 30 days before" },
@@ -41,7 +45,8 @@ export default async function SeoPage({ params }: PageProps<"/brands/[slug]/seo"
     <>
       <Bar crumbs={crumbs} />
       <StoreView slug={slug} brand={brand.name} audit={audit} scores={audit ? scores(audit) : null} checked={store.audit ? ago(new Date(store.audit.at)) : null} auto={store.auto} canFix={store.access.canFix}
-        allow={`/api/shopify/install?brand=${slug}&shop=${encodeURIComponent(shop)}&write=1`} admin={shop ? `https://admin.shopify.com/store/${shop.replace(".myshopify.com", "")}` : null}
+        allow={`/api/shopify/install?brand=${slug}&shop=${encodeURIComponent(shop)}&write=1`} admin={admin}
+        search={<SearchCard g={g} slug={slug} admin={admin} products={Object.fromEntries(handles.filter((h) => h.handle).map((h) => [h.handle!.toLowerCase(), Number(h.id)]))} />}
         kpis={kpis} stands={bench?.stands ?? {}} base={bench ? { sites: bench.sites, gaps: bench.gaps } : null}
         fixes={fixes} runs={store.runs.slice(0, 8).map((r) => ({ when: ago(new Date(r.at)), line: storeLine(r), auto: r.by === "schedule" }))} />
     </>

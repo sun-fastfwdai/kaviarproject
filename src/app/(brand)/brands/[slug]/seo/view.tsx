@@ -21,6 +21,7 @@ type Props = {
   kpis: Tile[]; // the store's last 30 days, each opening its own numbers
   // Where the store stands against the competitors Kaviar read (Market › Competitors): a word on each score, and what it is behind on.
   stands: Partial<Record<"seo" | "ai" | "speed", { verdict: Verdict; avg: number }>>; base: { sites: number; gaps: { key: string; name: string; hint: string; you: string; they: string }[] } | null;
+  search?: React.ReactNode; // Google Search: the store's own Search Console numbers and what they say to fix
 };
 type Tab = "open" | "you" | "done" | "skipped";
 const onHash = (f: () => void) => { window.addEventListener("hashchange", f); return () => window.removeEventListener("hashchange", f); };
@@ -105,7 +106,7 @@ function SpeedCard({ p, admin }: { p: SpeedPage; admin: string | null }) {
   );
 }
 
-export function StoreView({ slug, brand, audit, scores: sco, checked, auto: saved, canFix, allow, admin, fixes, runs, kpis, stands, base }: Props) {
+export function StoreView({ slug, brand, audit, scores: sco, checked, auto: saved, canFix, allow, admin, fixes, runs, kpis, stands, base, search }: Props) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [doing, setDoing] = useState<string | null>(null);
@@ -233,6 +234,7 @@ export function StoreView({ slug, brand, audit, scores: sco, checked, auto: save
 
         {msg && <div className="row g8 sm" style={{ padding: "10px 14px", borderRadius: 12, background: msg.bad ? "#FBEDE6" : "#E9F6EF", color: msg.bad ? "#B4532A" : "#1F7A52" }}><Icon name={msg.bad ? "warning-circle" : "check-circle"} size={15} />{msg.text}</div>}
 
+        {search}
         {/* ---- store-wide checks: a row of ticks; only a failing one says more */}
         {audit && <div className="row g8" style={{ flexWrap: "wrap" }}>
           {audit.site.map((c) => (

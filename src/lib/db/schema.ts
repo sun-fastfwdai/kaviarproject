@@ -65,7 +65,7 @@ export const brands = pgTable("brands", {
 });
 
 export type BrandFeatures = { storeBuilder?: boolean };
-export type Provider = "shopify" | "meta";
+export type Provider = "shopify" | "meta" | "google"; // google: Search Console, read-only
 export type ConnectionStatus = "connected" | "choose_account" | "needs_reauth" | "disconnected" | "sample";
 
 export const connections = pgTable(

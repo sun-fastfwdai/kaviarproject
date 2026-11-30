@@ -17,8 +17,9 @@ const LINES = (brandId: string) => sql`
     bool_and(v.unit_cost is not null and v.unit_cost > 0) as complete
   from shop_order_lines l left join shop_variants v on v.brand_id = l.brand_id and v.id = l.variant_id
   where l.brand_id = ${brandId} group by l.order_id`;
-const COST = sql`case when o.refunded >= o.total and o.total > 0 then 0 else coalesce(o.cogs, lc.cost) end`;
-const KNOWN = sql`(o.cogs is not null or coalesce(lc.complete, false) or (o.refunded >= o.total and o.total > 0))`;
+// Shopify's reports say $0 for goods that never had a cost entered, so a zero there is "not entered", never "free".
+const COST = sql`case when o.refunded >= o.total and o.total > 0 then 0 else coalesce(nullif(o.cogs, 0), lc.cost) end`;
+const KNOWN = sql`(coalesce(o.cogs, 0) > 0 or coalesce(lc.complete, false) or (o.refunded >= o.total and o.total > 0))`;
 
 export type ProfitSummary = {
   orders: number; net: number; productCost: number; costed: number; fees: number; withFees: number; shipping: number; withShipping: number;
@@ -35,7 +36,7 @@ export async function profitSummary(brandId: string, tz: string, days: number): 
       coalesce(sum(${COST}), 0)::float8 as "productCost", (count(*) filter (where ${KNOWN}))::int as "costed",
       coalesce(sum(o.fees), 0)::float8 as "fees", count(o.fees)::int as "withFees",
       coalesce(sum(o.shipping_cost), 0)::float8 as "shipping", count(o.shipping_cost)::int as "withShipping",
-      count(o.cogs)::int as "fromReports",
+      count(nullif(o.cogs, 0))::int as "fromReports",
       coalesce(sum(${NET}) filter (where ${KNOWN}), 0)::float8 as "costedNet",
       coalesce(sum(${NET} - ${COST} - coalesce(o.fees, 0) - coalesce(o.shipping_cost, 0)) filter (where ${KNOWN}), 0)::float8 as "profit"
     from shop_orders o left join lc on lc.order_id = o.id
@@ -95,7 +96,7 @@ export function uncosted(brandId: string, tz: string, days: number) {
     join shop_orders o on o.brand_id = l.brand_id and o.id = l.order_id
     left join shop_variants v on v.brand_id = l.brand_id and v.id = l.variant_id
     left join shop_products p on p.brand_id = l.brand_id and p.id = l.product_id
-    where l.brand_id = ${brandId} and ${SALE} and o.created_at >= ${since(tz, days)} and o.cogs is null
+    where l.brand_id = ${brandId} and ${SALE} and o.created_at >= ${since(tz, days)} and coalesce(o.cogs, 0) = 0
       and (v.unit_cost is null or v.unit_cost <= 0) and p.id is not null
     group by p.title, v.title, p.id order by sum(l.quantity) desc limit 12`);
 }
