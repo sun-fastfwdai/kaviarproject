@@ -257,9 +257,10 @@ async function ProductsTab({ brandId, slug, reports, cur, tz }: { brandId: strin
         <div className="col g4"><h1 className="h1">Products</h1><p className="sm i3">What sells, what it makes, what’s left, and how its page converts</p></div>
         <ReportsLine r={reports} allow={allowReports(slug, reports.shop)} />
       </div>
-      <div className="card" style={{ overflow: "hidden" }}>
+      {/* Eight numbers per product: the table scrolls sideways before the names give way. */}
+      <div className="card" style={{ overflowX: "auto" }}><div style={{ minWidth: 980 }}>
         <div className="tr hd dense" style={{ padding: "0 14px" }}>
-          <div className="td fill">Product</div><div className="td num" style={{ width: 70 }}>Price</div><div className="td num" style={{ width: 80 }}>In stock</div>
+          <div className="td fill" style={{ minWidth: 240 }}>Product</div><div className="td num" style={{ width: 70 }}>Price</div><div className="td num" style={{ width: 80 }}>In stock</div>
           <div className="td num" style={{ width: 80 }}>Sold · 30d</div><div className="td num" style={{ width: 96 }}>Revenue · 30d</div>
           <div className="td num" style={{ width: 96 }} title="Net sales less product cost and its share of fees and shipping">Profit · 30d</div>
           <div className="td num" style={{ width: 110 }} title="Visits that landed on the product page → added to cart → ordered, last 30 days, from Shopify's reports">Page → order</div>
@@ -267,7 +268,7 @@ async function ProductsTab({ brandId, slug, reports, cur, tz }: { brandId: strin
         </div>
         {list.map((p) => { const pf = profit.get(p.id), back = why.get(p.title); return (
           <div key={p.id} className="tr compact" style={{ padding: "0 14px" }}>
-            <div className="td fill">
+            <div className="td fill" style={{ minWidth: 240 }}>
               <div className="thumb" style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center" }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {p.imageUrl ? <img src={p.imageUrl} alt="" /> : <Icon name="box" size={15} color="#B5B2AC" />}
@@ -289,7 +290,7 @@ async function ProductsTab({ brandId, slug, reports, cur, tz }: { brandId: strin
           </div>
         ); })}
         {list.length === 0 && <div className="sm i3" style={{ padding: 16 }}>No products synced yet</div>}
-      </div>
+      </div></div>
     </>
   );
 }
