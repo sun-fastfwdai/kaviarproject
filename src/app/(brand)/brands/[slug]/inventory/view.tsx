@@ -59,7 +59,7 @@ export function InventoryView({ slug, brand, currency, stock, planKeys, admin, c
               <div className="col g4">
                 <span style={{ fontSize: 12, fontWeight: 500, color: DIM }}>Inventory forecast</span>
                 <span style={{ fontSize: 30, lineHeight: "36px", fontWeight: 600, letterSpacing: "-0.015em" }}>{line}</span>
-                <span style={{ fontSize: 13, color: DIM }}>{stock.rows.length} products · pace from the last {STOCK.windowDays} days of orders{stock.untracked ? ` · ${stock.untracked} not counted in Shopify` : ""}</span>
+                <span style={{ fontSize: 13, color: DIM }}>{stock.rows.length} products · {stock.rows.some((r) => r.fc) ? "pace forecast from each product’s own year of sales" : `pace from the last ${STOCK.windowDays} days of orders`}{stock.untracked ? ` · ${stock.untracked} not counted in Shopify` : ""}</span>
               </div>
             </div>
             <label className="row g8" title="Every “reorder by” date is worked out from this" style={{ height: 38, padding: "0 6px 0 14px", borderRadius: 8, background: "rgba(255,255,255,.12)", fontSize: 13, flexShrink: 0 }}>
