@@ -42,7 +42,7 @@ export function AdStyles({ slug, styles, price, products, campaigns, pick }: {
     return styles.filter((s) => (!group || s.group === group) && (!t || s.name.toLowerCase().includes(t) || s.group.toLowerCase().includes(t)));
   }, [styles, group, q]);
   const chip = (label: string, n: number, on: boolean, click: () => void) => (
-    <button key={label} type="button" aria-pressed={on} onClick={click} className="row g6 sm" style={{ height: 32, padding: "0 12px", borderRadius: 99, flexShrink: 0, background: on ? "var(--ink)" : "#fff", color: on ? "#fff" : "var(--ink)", boxShadow: on ? "none" : "0 0 0 1px var(--line)" }}>
+    <button key={label} type="button" aria-pressed={on} onClick={click} className="row g6 sm" style={{ height: 32, padding: "0 12px", borderRadius: 99, flexShrink: 0, background: on ? "var(--ink)" : "#fff", color: on ? "#fff" : "var(--ink)", border: `1px solid ${on ? "var(--ink)" : "var(--line)"}` }}>
       {label}<span style={{ opacity: 0.55 }}>{n}</span></button>
   );
 
@@ -56,7 +56,7 @@ export function AdStyles({ slug, styles, price, products, campaigns, pick }: {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search static ads" className="fill sm" style={{ border: 0, outline: "none", background: "transparent", font: "inherit", minWidth: 0 }} />
         </label>
       </div>
-      {groups.length > 1 && <div className="row g6" style={{ overflowX: "auto", paddingBottom: 2 }}>
+      {groups.length > 1 && <div className="row g6" style={{ overflowX: "auto", padding: 2, margin: -2 }}>
         {chip("All", styles.length, !group, () => setGroup(null))}
         {groups.map(([g, n]) => chip(g, n, group === g, () => setGroup(group === g ? null : g)))}
       </div>}
