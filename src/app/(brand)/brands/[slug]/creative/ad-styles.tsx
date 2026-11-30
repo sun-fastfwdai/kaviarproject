@@ -23,6 +23,8 @@ const sizeOf = (ratio: string | null): Size => (ratio === "9:16" ? "9:16" : rati
 // A feed picture is rendered 3:4 — the nearest the image service makes to 4:5.
 const frameOf = (s: Size) => (s === "9:16" ? "9 / 16" : s === "1:1" ? "1 / 1" : "3 / 4");
 const usd = (n: number) => `$${n.toFixed(2)}`;
+// Each cover is shown whole, in its own shape (2:3, 9:16, 1:1…), so nothing on it is cut.
+const dims = (ratio: string | null): [number, number] => { const m = /^(\d+):(\d+)$/.exec(ratio ?? ""); return m ? [Number(m[1]), Number(m[2])] : [3, 4]; };
 
 export function AdStyles({ slug, styles, price, products, campaigns, pick }: {
   slug: string; styles: AdStyle[]; price: number | null; products: Product[]; campaigns: Campaign[]; pick: string | null;
@@ -58,21 +60,21 @@ export function AdStyles({ slug, styles, price, products, campaigns, pick }: {
         {chip("All", styles.length, !group, () => setGroup(null))}
         {groups.map(([g, n]) => chip(g, n, group === g, () => setGroup(group === g ? null : g)))}
       </div>}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(208px, 1fr))", gap: 14 }}>
-        {shown.map((s) => (
-          <button key={s.id} type="button" className="as-card" onClick={() => setOpen(s)} aria-label={`Recreate ${s.name}`}>
-            {s.cover ? <img src={s.cover} alt="" loading="lazy" />
-              : <span className="col" style={{ height: "100%", alignItems: "center", justifyContent: "center" }}><Icon name="image" size={22} color="#B5B2AC" /></span>}
-            {s.ratio && <span className="as-badge" style={{ left: 10, top: 10 }}>{s.ratio}</span>}
-            {s.made > 0 && <span className="as-badge" style={{ right: 10, top: 10 }} title={s.best != null ? `Made ${s.made}× for this brand · Otto’s best ${s.best} of 100` : `Made ${s.made}× for this brand`}>
-              {s.made} made{s.best != null ? ` · ${s.best}` : ""}</span>}
-            <span className="as-foot">
-              <span className="sm w5 ell" style={{ color: "#fff" }}>{s.name}</span>
-              <span className="xs ell" style={{ color: "rgba(255,255,255,.72)" }}>{s.group}</span>
-              <span className="as-go"><Icon name="repeat" size={13} />Recreate</span>
-            </span>
-          </button>
-        ))}
+      <div style={{ columnWidth: 208, columnGap: 14 }}>
+        {shown.map((s) => {
+          const [w, h] = dims(s.ratio);
+          return (
+            <div key={s.id} className="col g4" style={{ breakInside: "avoid", marginBottom: 18 }}>
+              <button type="button" className="as-card" style={{ aspectRatio: `${w} / ${h}` }} onClick={() => setOpen(s)} aria-label={`Recreate ${s.name}`}>
+                {s.cover ? <img src={s.cover} alt="" loading="lazy" />
+                  : <span className="col" style={{ height: "100%", alignItems: "center", justifyContent: "center" }}><Icon name="image" size={22} color="#B5B2AC" /></span>}
+                <span className="as-foot"><span className="as-go"><Icon name="repeat" size={13} />Recreate</span></span>
+              </button>
+              <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{s.name}</span>{s.ratio && <span className="xs i3">{s.ratio}</span>}</span>
+              <span className="xs i3 ell" title={s.made ? `Made ${s.made}× for this brand${s.best != null ? ` · Otto’s best ${s.best} of 100` : ""}` : undefined}>
+                {s.group}{s.made > 0 ? ` · ${s.made} made${s.best != null ? ` · best ${s.best}` : ""}` : ""}</span>
+            </div>);
+        })}
       </div>
       {!shown.length && <span className="sm i3" style={{ padding: "8px 2px" }}>Nothing matches “{q}”</span>}
       {open && <Recreate key={open.id} slug={slug} style={open} price={price} products={products} campaigns={campaigns} pick={pick} onClose={() => setOpen(null)} />}
@@ -162,7 +164,7 @@ function Recreate({ slug, style, price, products, campaigns, pick, onClose }: {
       </>}>
       {step !== "done" ? (
         <div className="row top g20" style={{ flexWrap: "wrap" }}>
-          <div style={{ position: "relative", width: 250, flexShrink: 0, aspectRatio: "3 / 4", borderRadius: 14, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
+          <div style={{ position: "relative", width: Math.min(250, Math.round((400 * dims(style.ratio)[0]) / dims(style.ratio)[1])), flexShrink: 0, aspectRatio: dims(style.ratio).join(" / "), borderRadius: 14, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
             {style.cover && <img src={style.cover} alt={style.name} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
             {step === "making" && <span className="col g8" style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,.78)", textAlign: "center", padding: 16 }}>
               <Icon name="spinner" size={20} className="spin" /><span className="sm w5">Making {n === 1 ? "it" : `${n} pictures`}</span><span className="xs i3">about a minute</span></span>}
