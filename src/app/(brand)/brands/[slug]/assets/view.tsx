@@ -51,8 +51,8 @@ function Audience({ i, slug, busy, onRefresh }: { i: Insta; slug: string; busy: 
       <div className="row g10">
         {i.picture ? <img src={i.picture} alt="" style={{ width: 34, height: 34, borderRadius: 99, objectFit: "cover" }} /> : <span style={{ width: 34, height: 34, borderRadius: 99, background: "var(--tray-2)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="instagram" size={16} color="#8B8883" /></span>}
         <span className="col fill" style={{ minWidth: 0 }}><span className="sm w5 i1">{i.username ? `@${i.username}` : "Instagram"}</span><span className="xs i3">{i.followers != null ? `${k(i.followers)} followers · ` : ""}read {when(i.at)}</span></span>
-        {fix ? <a className="btn dark sm" href={fix.href} target={fix.href.startsWith("https://") ? "_blank" : undefined} rel="noreferrer">{fix.cta}</a>
-          : <button type="button" className="btn sm" disabled={busy} onClick={onRefresh}>{busy ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="refresh" size={12} />}Read again</button>}
+        {fix && <a className="btn dark sm" href={fix.href} target={fix.href.startsWith("https://") ? "_blank" : undefined} rel="noreferrer">{fix.cta}</a>}
+        <button type="button" className="btn sm" disabled={busy} onClick={onRefresh}>{busy ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="refresh" size={12} />}{fix ? "Check again" : "Read again"}</button>
       </div>
       {fix && <span className="xs c-amber">{fix.text}</span>}
       {line("Followers", i.audience?.followers)}
