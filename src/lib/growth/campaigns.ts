@@ -15,7 +15,7 @@ const ORDER: LibStatus[] = ["live", "ready", "test", "review", "planned", "pause
 export async function library(brand: { id: string; currency: string | null; timezone: string }, slug: string): Promise<{ rows: LibRow[]; live: number; toReview: number; drafts: number }> {
   const base = `/brands/${slug}`, B = schema.adBatches;
   const [meta, d, batches, tested, pics] = await Promise.all([
-    campaigns(brand.id, brand.timezone, 30).catch(() => []), planData(brand.id, brand.currency ?? "USD"),
+    campaigns(brand.id, brand.timezone, 30).catch(() => []), planData(brand.id, brand.currency ?? "USD", brand.timezone),
     db.select({ id: B.id, title: B.title, signal: B.signal,
       review: sql<number>`(select count(*) from ads a where a.batch_id = "ad_batches"."id" and a.status = 'review')::int`,
       approved: sql<number>`(select count(*) from ads a where a.batch_id = "ad_batches"."id" and a.status = 'approved')::int`,

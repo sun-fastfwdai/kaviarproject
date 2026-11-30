@@ -43,3 +43,13 @@ describe("spend plan", () => {
     expect(r.cpm[0]).toBeGreaterThan(r.cpm[2]); // cautious = dearer
   });
 });
+
+describe("stock the ads can sell", () => {
+  it("is what is on hand less what sells anyway over the plan's days", async () => {
+    const { forAds } = await import("@/lib/growth/plan");
+    expect(forAds({ stock: 100, organic: 2 }, 30)).toBe(40);
+    expect(forAds({ stock: 100, organic: 5 }, 30)).toBe(0);
+    expect(forAds({ stock: 100 }, 30)).toBe(100);
+    expect(forAds({ stock: null, organic: 2 }, 30)).toBe(Infinity);
+  });
+});

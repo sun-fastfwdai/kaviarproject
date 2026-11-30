@@ -18,7 +18,7 @@ import { approvePlan } from "./actions";
 const LEVEL = ["Scenario · not a forecast", "Early estimate", "From your results"];
 const TONE: Record<Reason, [string, string]> = { holiday: ["#121212", "#fff"], overstock: ["var(--amber-bg)", "var(--amber)"], lapsed: ["var(--blue-bg)", "var(--blue)"], sales: ["var(--red-bg)", "var(--red)"], own: ["var(--tray-2)", "var(--ink)"] };
 const DAYS = [7, 14, 28];
-export type Figures = { margin: number; marginFrom: "costs" | "saved" | "none"; withCost: number; variants: number; discount: number; goal: "profit" | "revenue" | "customers"; order: number | null; avg: number | null; adDays: number };
+export type Figures = { margin: number; marginFrom: "orders" | "costs" | "saved" | "none"; marginOrders?: number; withCost: number; variants: number; discount: number; goal: "profit" | "revenue" | "customers"; order: number | null; avg: number | null; adDays: number };
 type Props = { slug: string; currency: string; plans: PlanCard[]; input: Omit<PlanInput, "candidates">; level: 0 | 1 | 2; minBudget: number; figures: Figures };
 const label = { fontSize: 12, fontWeight: 500 } as const;
 
@@ -137,7 +137,7 @@ export function Budget({ slug, currency, plans, input, level, minBudget, figures
         <div className="col g8">
           <span className="i3" style={label}>Figures every campaign uses</span>
           <div className="row g8" style={{ flexWrap: "wrap", alignItems: "stretch" }}>
-            {([["Margin", `${Math.round(f.margin * 100)}%${f.marginFrom === "costs" ? " · from Shopify costs" : f.marginFrom === "none" ? " · assumed" : ""}`], ["Offer", f.discount ? `${Math.round(f.discount * 100)}% off` : "Full price"], ["One order is worth", f.order ? usd(f.order) : f.avg ? `${usd(f.avg)} · your average` : "Each product’s price"],
+            {([["Margin", `${Math.round(f.margin * 100)}%${f.marginFrom === "orders" ? " · from real orders" : f.marginFrom === "costs" ? " · from Shopify costs" : f.marginFrom === "none" ? " · assumed" : ""}`], ["Offer", f.discount ? `${Math.round(f.discount * 100)}% off` : "Full price"], ["One order is worth", f.order ? usd(f.order) : f.avg ? `${usd(f.avg)} · your average` : "Each product’s price"],
               ["Goal", f.goal === "profit" ? "Profit" : f.goal === "revenue" ? "Revenue" : "New customers"],
               ["Rates", `${usd(input.rates.cpm[1])} per 1,000 views · ${(input.rates.ctr[1] * 100).toFixed(1)}% click · ${(input.rates.cvr.cold[1] * 100).toFixed(1)}% buy`]] as const).map(([k, v]) => (
               <button key={k} type="button" onClick={() => setOpen(true)} disabled={k === "Rates"} title={k === "Rates" ? (level === 0 ? "Typical starting rates — replaced by your own results as ads run" : `From ${f.adDays} days of your Meta results`) : undefined} className="col hv" style={{ padding: "8px 12px", borderRadius: 12, background: "#fff", boxShadow: "0 0 0 1px var(--line)", textAlign: "left", minWidth: 0 }}>
@@ -164,7 +164,7 @@ export function Budget({ slug, currency, plans, input, level, minBudget, figures
           <div className="row g12" style={{ flexWrap: "wrap" }}>
             <label className="col g4 fill" style={{ minWidth: 150 }}><span className="xs i2 w5" title="What is left of the price after making the product">Margin</span>
               <div className="input"><input type="number" min={5} max={95} value={fig.margin || ""} onChange={(e) => setFig({ ...fig, margin: Number(e.target.value) })} aria-label="Margin percent" style={{ border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%" }} /><span className="i3">%</span></div>
-              <span className="xs i3">{f.marginFrom === "costs" ? `From ${f.withCost} of ${f.variants} costs in Shopify` : f.marginFrom === "saved" ? "Your figure" : "Assumed until you set it"}</span></label>
+              <span className="xs i3">{f.marginFrom === "orders" ? `What ${f.marginOrders ?? "the last"} orders left after product cost, Shopify’s fees and shipping · 90 days` : f.marginFrom === "costs" ? `From ${f.withCost} of ${f.variants} costs in Shopify` : f.marginFrom === "saved" ? "Your figure" : "Assumed until you set it"}</span></label>
             <label className="col g4 fill" style={{ minWidth: 150 }}><span className="xs i2 w5">One order is worth</span>
               <div className="input"><span className="i3">$</span><input type="number" min={1} value={fig.order} placeholder={f.avg ? String(f.avg) : "Product price"} onChange={(e) => setFig({ ...fig, order: e.target.value.replace(/[^0-9.]/g, "") })} aria-label="Order value" style={{ border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%" }} /></div>
               {f.avg != null && fig.order !== String(f.avg) && <button type="button" className="lnk xs" style={{ alignSelf: "flex-start" }} onClick={() => setFig({ ...fig, order: String(f.avg) })}>Use your average, {usd(f.avg)}</button>}</label>

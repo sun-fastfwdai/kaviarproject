@@ -18,7 +18,7 @@ export function TimeCard({ c, budget, input, minToLearn, stock, units30, cycle, 
   c: Candidate; budget: number; input: Omit<PlanInput, "candidates">; minToLearn: number; stock: number | null; units30: number | null; cycle: number | null; level: 0 | 1 | 2; usd: (v: number) => string;
 }) {
   const [lift, setLift] = useState(2);
-  const t = useMemo(() => timeline({ c, budget, input, stock, pace: (units30 ?? 0) / 30, minToLearn, cycle: cycle ?? 7, lift, unitPrice: unitPrice ?? undefined }), [c, budget, input, stock, units30, minToLearn, cycle, lift, unitPrice]);
+  const t = useMemo(() => timeline({ c, budget, input, stock, pace: c.organic ?? (units30 ?? 0) / 30, minToLearn, cycle: cycle ?? 7, lift, unitPrice: unitPrice ?? undefined }), [c, budget, input, stock, units30, minToLearn, cycle, lift, unitPrice]);
   const n = (v: number) => Math.round(v).toLocaleString("en-US"), own = level > 0;
   const Dot = ({ real }: { real: boolean }) => <span aria-label={real ? "From your data" : "Rests on an assumption"} style={{ width: 7, height: 7, borderRadius: 99, flexShrink: 0, ...(real ? { background: "currentColor", opacity: 0.55 } : { boxShadow: "inset 0 0 0 1.5px currentColor", opacity: 0.6 }) }} />;
   return (

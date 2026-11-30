@@ -38,7 +38,7 @@ const realPic = sql`coalesce(case when ai.id is null then a.image_url end, (sele
 export async function getPlans(brand: { id: string; currency: string | null; timezone: string }, have: { byDay?: Day[]; stock?: Stock | null } = {}): Promise<Plans> {
   const B = schema.adBatches, currency = brand.currency ?? "USD";
   const [d, saved, byDay, stock, batches, tested, pics] = await Promise.all([
-    planData(brand.id, currency), read<SavedPlans>(brand.id, KEY),
+    planData(brand.id, currency, brand.timezone), read<SavedPlans>(brand.id, KEY),
     have.byDay ? Promise.resolve(have.byDay) : trend(brand.id, brand.timezone, 30).catch(() => [] as Day[]),
     have.stock !== undefined ? Promise.resolve(have.stock) : getStock(brand.id, brand.timezone).catch(() => null),
     db.select({ id: B.id, signal: B.signal, at: B.createdAt,
@@ -88,7 +88,7 @@ export async function getPlans(brand: { id: string; currency: string | null; tim
     .sort((a, b) => Number(b.state === "over") - Number(a.state === "over") || b.inventory * (b.price ?? 0) - a.inventory * (a.price ?? 0))[0];
   if (sitting) {
     const key = `stock:${sitting.id}`;
-    list.push(make({ key, name: `Sell through ${sitting.title}`, why: `${n(sitting.inventory)} in stock, selling ${paceText(sitting.pace)} a day`, kind: d.orders.buyers >= 100 ? "lookalike" : "cold", audience: null, product: sitting.title, price: sitting.price!, stock: sitting.inventory, signal: key, rank: 5 },
+    list.push(make({ key, name: `Sell through ${sitting.title}`, why: `${n(sitting.inventory)} in stock, selling ${paceText(sitting.pace)} a day`, kind: d.orders.buyers >= 100 ? "lookalike" : "cold", audience: null, product: sitting.title, price: sitting.price!, stock: sitting.inventory, organic: sitting.pace, signal: key, rank: 5 },
       "overstock", `${n(sitting.inventory)} of ${sitting.title} are sitting`, sitting.pace > 0 ? `Selling ${paceText(sitting.pace)} a day — over a year of stock` : "None sold in 30 days"));
   }
   // The brand's own buyers going quiet is always a reason; new audiences only when sales are short.

@@ -33,7 +33,7 @@ export default async function OpportunitiesPage({ params }: PageProps<"/brands/[
   const conns = await getConnections(brand.id);
   const R = schema.marketResearch;
   const [d, research, signals, campaigns] = await Promise.all([
-    planData(brand.id, cur),
+    planData(brand.id, cur, brand.timezone),
     db.select({ report: R.report, positioning: R.positioning, rivals: R.rivals, manual: R.manual, evidence: R.evidence }).from(R).where(and(eq(R.brandId, brand.id), eq(R.market, "US"))).orderBy(desc(R.updatedAt)).limit(1).then((r) => r[0] ?? null).catch(() => null),
     conns.shopify ? Promise.all([signalData(brand.id, brand.timezone), getNotes(brand.id)]).then(([s, n]) => buildSignals(base, brand, s, n)).catch(() => []) : Promise.resolve([]),
     // The campaigns that exist today: an audience here is reachable only through one of them.

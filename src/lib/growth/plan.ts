@@ -9,7 +9,8 @@ export type Kind = "cold" | "lookalike" | "warm";
 export type Tri = [number, number, number];
 export type Rates = { cpm: Tri; ctr: Tri; cvr: Record<Kind, Tri> };
 export type History = { days: number; spend: number; impressions: number; clicks: number; purchases: number; value: number };
-export type Candidate = { key: string; name: string; why: string; kind: Kind; audience: number | null; product: string; price: number; stock: number | null; signal: string | null; rank: number };
+export type Candidate = { key: string; name: string; why: string; kind: Kind; audience: number | null; product: string; price: number; stock: number | null; signal: string | null; rank: number;
+  organic?: number }; // units a day the product sells with no ads (its own forecast): that much of the stock isn't there for the ads
 export type PlanInput = { budget: number; days: number; goal: "profit" | "revenue" | "customers"; discount: number; margin: number; repeat: number; rates: Rates; candidates: Candidate[]; clicksToLearn?: number };
 export type Outcome = { spend: number; seen: number; clicks: number; orders: number; revenue: number; cost: number; profit: number };
 export type Row = { c: Candidate; spend: number; share: number; out: [Outcome, Outcome, Outcome]; stockLimited: boolean };
@@ -43,10 +44,12 @@ export function outcome(c: Candidate, spend: number, k: 0 | 1 | 2, i: PlanInput)
   const seen = Number.isFinite(cap) ? cap * (1 - Math.exp(-impressions / cap)) : impressions;
   const clicks = seen * i.rates.ctr[k];
   let orders = clicks * i.rates.cvr[c.kind][k];
-  if (c.stock != null) orders = Math.min(orders, c.stock);
+  if (c.stock != null) orders = Math.min(orders, forAds(c, i.days));
   const sold = orders * (1 + i.repeat), revenue = sold * price, cost = sold * unitCost;
   return { spend, seen, clicks, orders, revenue, cost, profit: revenue - cost - spend };
 }
+/** The stock the ads can sell over the plan's days: what is on hand, less what sells anyway in those days. */
+export const forAds = (c: Pick<Candidate, "stock" | "organic">, days: number) => (c.stock == null ? Infinity : Math.max(0, c.stock - (c.organic ?? 0) * days));
 const sum = (rows: Row[], k: 0 | 1 | 2): Outcome => rows.reduce((a, r) => ({ spend: a.spend + r.out[k].spend, seen: a.seen + r.out[k].seen, clicks: a.clicks + r.out[k].clicks, orders: a.orders + r.out[k].orders, revenue: a.revenue + r.out[k].revenue, cost: a.cost + r.out[k].cost, profit: a.profit + r.out[k].profit }), { spend: 0, seen: 0, clicks: 0, orders: 0, revenue: 0, cost: 0, profit: 0 });
 
 function allocate(i: PlanInput): { rows: Row[]; unfunded: Plan["unfunded"]; minToLearn: number; cells: number; tooSmall: boolean } {
@@ -66,7 +69,7 @@ function allocate(i: PlanInput): { rows: Row[]; unfunded: Plan["unfunded"]; minT
     if (best < 0) break;
     spend[best] += s; left -= s;
   }
-  const rows: Row[] = funded.map((c, n) => { const out = [0, 1, 2].map((k) => outcome(c, spend[n], k as 0 | 1 | 2, i)) as Row["out"]; return { c, spend: spend[n], share: i.budget ? spend[n] / i.budget : 0, out, stockLimited: c.stock != null && out[2].orders >= c.stock - 0.5 }; });
+  const rows: Row[] = funded.map((c, n) => { const out = [0, 1, 2].map((k) => outcome(c, spend[n], k as 0 | 1 | 2, i)) as Row["out"]; return { c, spend: spend[n], share: i.budget ? spend[n] / i.budget : 0, out, stockLimited: c.stock != null && out[2].orders >= forAds(c, i.days) - 0.5 }; });
   const unfunded = ranked.slice(cells).map((c) => ({ c, reason: `Needs about ${Math.round(minToLearn).toLocaleString("en-US")} more in budget to get a readable result` }));
   return { rows, unfunded, minToLearn, cells, tooSmall };
 }

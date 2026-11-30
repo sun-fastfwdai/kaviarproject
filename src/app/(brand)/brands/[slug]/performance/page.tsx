@@ -50,7 +50,7 @@ export default async function PerformancePage({ params, searchParams }: PageProp
   const weak = best.filter((c) => c.v < 1 && c.spend >= 100);
   const tagged = health.metaOrders ? health.withAd / health.metaOrders : 0;
   // The verdict: did the ads make money? Margin comes from product costs, else the figure the team gave, else 60%.
-  const pd = await planData(brand.id, cur ?? "USD").catch(() => null);
+  const pd = await planData(brand.id, cur ?? "USD", brand.timezone).catch(() => null);
   const margin = pd?.margin.value ?? pd?.saved?.margin ?? 0.6, breakEven = 1 / margin, adProfit = s.metaRevenue * margin - s.spend;
   const pays = hasMeta && (verified ?? 0) >= breakEven, toScale = best.find((c) => c.v >= breakEven && c.spend >= 50) ?? null, toStop = [...best].reverse().find((c) => c.v < breakEven && c.spend >= 50) ?? null;
   // Autopilot: this week's changes (worked out now if today's check hasn't run yet), older ones still to switch or judge, and its log.
