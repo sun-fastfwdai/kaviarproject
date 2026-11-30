@@ -26,20 +26,29 @@ type Raw = {
 };
 const FIELDS = "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,children{media_type,media_url,thumbnail_url}";
 
-/** The Instagram account the brand's ads can speak as: the one tied to its ad account, else the one on its Page. */
+const PERMISSION = /permission|\(#10\)|\(#200\)|\(#3\)|instagram_basic|pages_read|pages_show_list|not authorized/i;
+
+/**
+ * The Instagram account the brand's ads can speak as: the one tied to its ad account, else the one on its Page. When neither is found
+ * and Meta refused for lack of a permission, that refusal is thrown — the fix is a permission, not linking an account.
+ */
 async function account(token: string, act: string): Promise<IgAccount | null> {
-  const viaAds = await metaGet<{ data?: { id: string; username?: string; profile_pic?: string }[] }>(`${act}/instagram_accounts`, { fields: "id,username,profile_pic", limit: "5" }, token).catch(() => null);
+  const refused: string[] = [];
+  const note = (e: Error) => { refused.push(e.message); return null; };
+  const viaAds = await metaGet<{ data?: { id: string; username?: string; profile_pic?: string }[] }>(`${act}/instagram_accounts`, { fields: "id,username,profile_pic", limit: "5" }, token).catch(note);
   const a = viaAds?.data?.[0];
   if (a?.id) {
     const more = await metaGet<{ username?: string; profile_picture_url?: string; followers_count?: number }>(a.id, { fields: "username,profile_picture_url,followers_count" }, token).catch(() => null);
     return { id: a.id, username: more?.username ?? a.username ?? "", picture: more?.profile_picture_url ?? a.profile_pic ?? null, followers: more?.followers_count ?? null };
   }
-  const pages = await metaGet<{ data?: { id: string }[] }>(`${act}/promote_pages`, { fields: "id", limit: "5" }, token).catch(() => null);
+  const pages = await metaGet<{ data?: { id: string }[] }>(`${act}/promote_pages`, { fields: "id", limit: "5" }, token).catch(note);
   for (const p of pages?.data ?? []) {
-    const r = await metaGet<{ instagram_business_account?: { id: string; username?: string; profile_picture_url?: string; followers_count?: number } }>(p.id, { fields: "instagram_business_account{id,username,profile_picture_url,followers_count}" }, token).catch(() => null);
+    const r = await metaGet<{ instagram_business_account?: { id: string; username?: string; profile_picture_url?: string; followers_count?: number } }>(p.id, { fields: "instagram_business_account{id,username,profile_picture_url,followers_count}" }, token).catch(note);
     const ig = r?.instagram_business_account;
     if (ig?.id) return { id: ig.id, username: ig.username ?? "", picture: ig.profile_picture_url ?? null, followers: ig.followers_count ?? null };
   }
+  const why = refused.find((m) => PERMISSION.test(m));
+  if (why) throw new Error(why);
   return null;
 }
 
@@ -112,7 +121,7 @@ export async function readInstagram(brandId: string, force = false): Promise<IgF
     }
   } catch (e) {
     const m = (e as Error).message;
-    feed = { at, account: null, posts: [], audience: null, insights: false, problem: /permission|\(#10\)|\(#200\)|instagram_basic|pages_read/i.test(m) ? "permission" : "error", message: m.slice(0, 200) };
+    feed = { at, account: null, posts: [], audience: null, insights: false, problem: PERMISSION.test(m) ? "permission" : "error", message: m.slice(0, 200) };
   }
   // A failed read keeps the posts seen last time, so a passing hiccup doesn't empty the screen.
   if (feed.problem && was?.posts?.length) feed = { ...was, at, problem: feed.problem, message: feed.message };
