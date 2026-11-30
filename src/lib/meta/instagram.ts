@@ -1,4 +1,6 @@
 import "server-only";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "../db";
 import { metaGet } from "./client";
 import { metaConn } from "./apply";
 import { read, write } from "../seo/run";
@@ -107,7 +109,14 @@ export async function readInstagram(brandId: string, force = false): Promise<IgF
   const at = new Date().toISOString();
   const c = await metaConn(brandId);
   if (!c) return { at, account: null, posts: [], audience: null, insights: false, problem: "meta" };
+  // Without instagram_basic in the login, Meta leaves the account out rather than refusing — so ask what the login was granted first.
+  const [g] = await db.select({ scopes: schema.connections.scopes }).from(schema.connections).where(and(eq(schema.connections.brandId, brandId), eq(schema.connections.provider, "meta"))).limit(1);
   let feed: IgFeed;
+  if (g && !g.scopes.includes("instagram_basic")) {
+    feed = { at, account: null, posts: [], audience: null, insights: false, problem: "permission", message: "The Meta login doesn’t include Instagram" };
+    await write(brandId, IG_KEY, feed as unknown as Record<string, unknown>);
+    return feed;
+  }
   try {
     const acct = await account(c.token, c.account);
     if (!acct) feed = { at, account: null, posts: [], audience: null, insights: false, problem: "account" };

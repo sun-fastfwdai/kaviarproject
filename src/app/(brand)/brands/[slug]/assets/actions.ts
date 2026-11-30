@@ -16,5 +16,6 @@ export async function refreshInstagram(slug: string): Promise<{ error?: string }
   await requireMember();
   const brand = await getBrand(slug);
   const f = await readInstagram(brand.id, true);
-  return f.problem && !f.posts.length ? { error: f.message ?? f.problem } : {};
+  // The known problems (no Meta, no account, no permission) are explained on the page itself; only an unexpected refusal is passed on.
+  return f.problem === "error" && !f.posts.length ? { error: f.message ?? "Instagram didn’t answer — try again" } : {};
 }
