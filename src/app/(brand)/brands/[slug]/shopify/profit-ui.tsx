@@ -22,11 +22,11 @@ export function MoneyWent({ p, cur, span, r, allow, missing, admin, variantsHref
   missing: { product: string; variant: string | null; productId: number; units: number }[]; admin: string | null; variantsHref: string;
 }) {
   if (!p.orders) return null;
-  const margin = p.net > 0 ? p.profit / p.net : null;
+  const margin = p.costed && p.costedNet > 0 ? p.profit / p.costedNet : null;
   const part = (label: string, value: string, sub: React.ReactNode, tone?: "plus" | "minus" | "total") => (
     <div className="col g2" style={{ flex: "1 1 150px", minWidth: 0, padding: "2px 0" }}>
       <span className="xs i3">{label}</span>
-      <span className={`h3 ${tone === "total" ? (p.profit >= 0 ? "c-green" : "c-red") : "i1"}`} style={{ fontVariantNumeric: "tabular-nums" }}>{value}</span>
+      <span className={`h3 ${tone === "total" && p.costed ? (p.profit >= 0 ? "c-green" : "c-red") : "i1"}`} style={{ fontVariantNumeric: "tabular-nums" }}>{value}</span>
       <span className="xs i3 ell">{sub}</span>
     </div>
   );
@@ -42,7 +42,9 @@ export function MoneyWent({ p, cur, span, r, allow, missing, admin, variantsHref
         {part("Product cost", p.costed ? `− ${money(p.productCost, cur)}` : "—", p.costed === p.orders ? (p.fromReports ? "at the time of sale" : "from costs in Shopify") : `${num(p.costed)} of ${num(p.orders)} orders`, "minus")}
         {part("Payment fees", p.withFees ? `− ${money(p.fees, cur)}` : "—", p.withFees ? `Shopify Payments · ${num(p.withFees)} orders` : "No Shopify Payments fees", "minus")}
         {part("Shipping labels", shipKnown ? `− ${money(p.shipping, cur)}` : "—", shipKnown ? `${num(p.withShipping)} orders` : r.allowed ? "From Shopify’s reports" : "Needs Shopify’s reports", "minus")}
-        {part("Profit", money(p.profit, cur), margin != null ? `${pct(margin)} of net sales${p.costed < p.orders || !shipKnown ? " · before what’s missing" : ""}` : "", "total")}
+        {part("Profit", p.costed ? money(p.profit, cur) : "—",
+          !p.costed ? "Needs product costs in Shopify"
+            : `${margin != null ? `${pct(margin)} of net sales` : ""}${p.costed < p.orders ? ` · on ${num(p.costed)} of ${num(p.orders)} orders` : ""}${!shipKnown ? " · before shipping labels" : ""}`, "total")}
       </div>
       {p.costed < p.orders && missing.length > 0 && (
         <div className="row g8" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--amber-bg, #FBF3E6)", flexWrap: "wrap" }}>

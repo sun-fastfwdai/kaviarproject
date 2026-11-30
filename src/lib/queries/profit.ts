@@ -22,21 +22,24 @@ const KNOWN = sql`(o.cogs is not null or coalesce(lc.complete, false) or (o.refu
 
 export type ProfitSummary = {
   orders: number; net: number; productCost: number; costed: number; fees: number; withFees: number; shipping: number; withShipping: number;
-  profit: number; fromReports: number;
+  fromReports: number;
+  /** Profit and net sales over the orders whose product cost is known — the only orders a profit can honestly be given for. */
+  profit: number; costedNet: number;
 };
 
-/** The period's money in and where it went. `profit` = net − product cost − fees − shipping, over the parts Shopify has. */
+/** The period's money in and where it went. `profit` = net − product cost − fees − shipping, on the orders with a known product cost. */
 export async function profitSummary(brandId: string, tz: string, days: number): Promise<ProfitSummary> {
-  const r = await one<Omit<ProfitSummary, "profit">>(sql`
+  return one<ProfitSummary>(sql`
     with lc as (${LINES(brandId)})
     select count(*)::int as "orders", coalesce(sum(${NET}), 0)::float8 as "net",
       coalesce(sum(${COST}), 0)::float8 as "productCost", (count(*) filter (where ${KNOWN}))::int as "costed",
       coalesce(sum(o.fees), 0)::float8 as "fees", count(o.fees)::int as "withFees",
       coalesce(sum(o.shipping_cost), 0)::float8 as "shipping", count(o.shipping_cost)::int as "withShipping",
-      count(o.cogs)::int as "fromReports"
+      count(o.cogs)::int as "fromReports",
+      coalesce(sum(${NET}) filter (where ${KNOWN}), 0)::float8 as "costedNet",
+      coalesce(sum(${NET} - ${COST} - coalesce(o.fees, 0) - coalesce(o.shipping_cost, 0)) filter (where ${KNOWN}), 0)::float8 as "profit"
     from shop_orders o left join lc on lc.order_id = o.id
     where o.brand_id = ${brandId} and ${SALE} and o.created_at >= ${since(tz, days)}`);
-  return { ...r, profit: r.net - r.productCost - r.fees - r.shipping };
 }
 
 export type OrderProfit = { id: number; net: number; productCost: number | null; fees: number | null; shippingCost: number | null; profit: number | null };
