@@ -97,7 +97,7 @@ export function ResultViewer({ items, start, title, now, busy, checkOf, onClose,
             <span className="xs w5 i3">Regenerate · {actions.preset.price} a picture, the original stays</span>
             <div className="row g4" style={{ flexWrap: "wrap" }}>
               {p && <button type="button" className="btn sm" disabled={busy} title={`A new picture in “${p.name}”`} onClick={() => actions.preset!.again(shot.id)}><Icon name="refresh" size={12} /><span className="ell" style={{ maxWidth: 170 }}>{p.name}</span></button>}
-              <button type="button" className="btn sm" disabled={busy} onClick={() => actions.preset!.choose(shot.id)}><Icon name="squares" size={12} />{p ? "Another preset" : "Pick a preset"}</button>
+              <button type="button" className="btn sm" disabled={busy} onClick={() => actions.preset!.choose(shot.id)}><Icon name="squares" size={12} />{p ? "Another style" : "In a static ad style"}</button>
             </div>
           </div>); })()}
         {!video && actions.edit && (

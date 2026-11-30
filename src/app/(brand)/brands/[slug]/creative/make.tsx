@@ -6,6 +6,7 @@ import { AgentFace } from "@/components/agent";
 import { AdsBlock, useAds } from "../campaigns/[key]/ads";
 import { addReference, saveBrief, studioAds, studioTarget, type StudioAds } from "../campaigns/actions";
 import { makeAds } from "../plan/actions";
+import { AdStyles, type AdStyle } from "./ad-styles";
 
 /**
  * The studio's first screen: ask Remy for ads the way you would ask a person. Say what you want, type @ to pick the product, attach
@@ -39,7 +40,9 @@ function Mentions({ items, q, hi, up, onHover, onPick }: { items: Pick[]; q: str
     </div>);
 }
 
-export function MakeAds({ slug, brand, products, campaigns, initial, aiOk }: { slug: string; brand: string; products: StudioProduct[]; campaigns: StudioCampaign[]; initial: StudioAds | null; aiOk: boolean }) {
+export function MakeAds({ slug, brand, products, campaigns, initial, aiOk, styles = [], stylePrice = null }: {
+  slug: string; brand: string; products: StudioProduct[]; campaigns: StudioCampaign[]; initial: StudioAds | null; aiOk: boolean; styles?: AdStyle[]; stylePrice?: number | null;
+}) {
   const base = `/brands/${slug}`;
   const [turns, setTurns] = useState<Turn[]>(() => (initial ? [{ who: "remy", text: initial.ads.length ? `“${initial.plan.title}” — ${initial.ads.length} ad${initial.ads.length === 1 ? "" : "s"} for ${initial.plan.product}.` : `“${initial.plan.title}” has no ads yet. Tell me what they should say.` }] : []));
   const [shown, setShown] = useState<StudioAds | null>(initial);
@@ -252,6 +255,9 @@ export function MakeAds({ slug, brand, products, campaigns, initial, aiOk }: { s
           </div>}
         </>}
       </div>
+      {/* ---- below the chat, like a studio's explore page: ad styles to recreate with this brand's product */}
+      {!started && styles.length > 0 && <AdStyles slug={slug} styles={styles} price={stylePrice} products={products} campaigns={campaigns}
+        pick={target?.kind === "product" ? target.value : null} />}
     </div>
   );
 }

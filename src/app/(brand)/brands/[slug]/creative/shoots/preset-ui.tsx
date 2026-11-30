@@ -27,7 +27,7 @@ export function PresetPicker({ slug, current, price, action, onPick, onClose }: 
   useEffect(() => {
     if (cached) return;
     let live = true;
-    listPresets(slug).then((r) => { if (!live) return; if (r.presets) { cached = r.presets; setList(r.presets); } else setError(r.error ?? "Couldn’t read Higgsfield’s presets."); })
+    listPresets(slug).then((r) => { if (!live) return; if (r.presets) { cached = r.presets; setList(r.presets); } else setError(r.error ?? "Couldn’t read the ad styles."); })
       .catch((e: Error) => live && setError(e.message.slice(0, 160)));
     return () => { live = false; };
   }, [slug]);
@@ -47,19 +47,19 @@ export function PresetPicker({ slug, current, price, action, onPick, onClose }: 
   );
 
   return (
-    <Modal icon={<Icon name="squares" size={16} />} title="Higgsfield presets" sub={list ? `${list.length} set-ups · your product photo goes in first` : undefined} onClose={onClose} width={920}
+    <Modal icon={<Icon name="squares" size={16} />} title="Static ads" sub={list ? `${list.length} ad styles · your product photo goes in first` : undefined} onClose={onClose} width={920}
       footer={<>
         <span className="xs i3 fill">{picked ? `${picked.name} · ${price} a picture` : `${price} a picture`}</span>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn dark" disabled={!picked} onClick={() => picked && onPick({ id: picked.id, name: picked.name, cover: picked.cover })}>{action}</button>
       </>}>
       {error ? <span className="sm c-amber">{error}</span>
-        : !list ? <span className="row g8 sm i3"><Icon name="spinner" size={14} className="spin" />Reading Higgsfield’s presets…</span>
+        : !list ? <span className="row g8 sm i3"><Icon name="spinner" size={14} className="spin" />Reading the ad styles…</span>
         : <>
           <div className="col g10">
             <div className="row g8" style={{ height: 34, padding: "0 10px", border: "1px solid var(--line-2)", borderRadius: 8 }}>
               <Icon name="search" size={13} color="#8A8782" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search presets" aria-label="Search presets" className="fill sm" style={{ border: 0, outline: "none", background: "transparent", font: "inherit" }} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search ad styles" className="fill sm" style={{ border: 0, outline: "none", background: "transparent", font: "inherit" }} />
             </div>
             {groups.length > 1 && <div className="row g6" style={{ overflowX: "auto", paddingBottom: 2 }}>
               {chip("All", list.length, !group, () => setGroup(null))}
@@ -80,7 +80,7 @@ export function PresetPicker({ slug, current, price, action, onPick, onClose }: 
                 <span className="xs i3 ell" style={{ marginTop: -4 }}>{p.group}</span>
               </button>
             ))}
-            {!shown.length && <span className="sm i3">No preset matches</span>}
+            {!shown.length && <span className="sm i3">Nothing matches</span>}
           </div>
         </>}
     </Modal>
@@ -89,13 +89,13 @@ export function PresetPicker({ slug, current, price, action, onPick, onClose }: 
 
 /** The Photo node's preset: its cover and name, change or clear it — or pick one. */
 export function PresetField({ preset, onChoose, onClear }: { preset: PresetPick | null; onChoose: () => void; onClear: () => void }) {
-  if (!preset) return <button type="button" className="btn sm" style={{ alignSelf: "flex-start" }} onClick={onChoose}><Icon name="squares" size={12} />Choose a Higgsfield preset</button>;
+  if (!preset) return <button type="button" className="btn sm" style={{ alignSelf: "flex-start" }} onClick={onChoose}><Icon name="squares" size={12} />Choose a static ad style</button>;
   return (
     <div className="row g8" style={{ padding: 6, borderRadius: 10, border: "1px solid var(--line-2)" }}>
       <span style={{ width: 36, height: 45, borderRadius: 6, overflow: "hidden", background: "var(--tray)", flexShrink: 0 }}>{preset.cover && <img src={preset.cover} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}</span>
       <span className="sm w5 i1 fill ell">{preset.name}</span>
       <button type="button" className="lnk xs i2" onClick={onChoose}>Change</button>
-      <button type="button" aria-label="Clear the preset" title="Clear the preset" onClick={onClear} style={{ width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="x" size={11} color="#8A8782" /></button>
+      <button type="button" aria-label="Clear the ad style" title="Clear the ad style" onClick={onClear} style={{ width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="x" size={11} color="#8A8782" /></button>
     </div>
   );
 }

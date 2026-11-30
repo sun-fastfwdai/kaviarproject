@@ -941,7 +941,7 @@ function Studio(props: Props) {
     perImage, perVideoSecond, perSoundSecond: props.engines.perSoundSecond, engines: props.engines, clip: (m) => clipModel(props.engines, perVideoSecond, m), voiceName: (id) => (id ? props.voices.find((v) => v.id === id)?.name ?? "Brand voice" : null),
     productFor: (id) => productOf(flow, id), signalFor: (id) => signalOf(flow, id), sceneFor: (id) => { const P = promptOf(flow, id); return P ? cfgOf(P).scene : "No prompt wired"; },
     adsFor: (id) => Boolean(adsNode(flow, id)), planFor: (id) => { const X = adsNode(flow, id); return X ? planOf(flow, X) : null; },
-    modelName: (id) => { const X = find(flow, id), hp = X ? cfgOf(X).hfPreset : null; if (hp) return `Preset · ${hp.name}`; const m = X ? props.engines.photoModels.find((x) => x.key === modelOf(flow, X)) : null; return m?.name ?? props.engines.photo; },
+    modelName: (id) => { const X = find(flow, id), hp = X ? cfgOf(X).hfPreset : null; if (hp) return `Style · ${hp.name}`; const m = X ? props.engines.photoModels.find((x) => x.key === modelOf(flow, X)) : null; return m?.name ?? props.engines.photo; },
     stale: (id) => { const P = find(flow, id); return P ? staleOf(flow, P) : false; }, changed: changedOf, checkedFor, frameFor: (id) => frameOf(flow, id), sendItems, pickedFor,
     nextStep: nextStepOf,
     characterOf: (id) => charById(id), errorFor: (id) => errors[id] ?? null,
@@ -1297,7 +1297,7 @@ function Studio(props: Props) {
                     options={props.engines.photoModels.map((x) => ({ value: x.key, label: x.name, sub: `${usd(x.price)} a picture · ${x.key === "ads" ? "the words designed in" : "a photo, the words set on it after"}` }))} />
                 </Field>
               : <Field label="Model" sub="Keeps the real product from the Shopify photo"><div className="row g8" style={{ height: 34, padding: "0 10px", border: "1px solid var(--line-2)", borderRadius: 8 }}><Icon name="pencil" size={13} color={CAT.make} /><span className="sm i1">{props.engines.photo}</span><span className="xs i3">via {props.engines.via}</span></div></Field>}
-            {props.engines.photoModels.length > 0 && <Field label="Preset" sub={c.hfPreset ? "Higgsfield builds the shot round your product photo" : undefined}>
+            {props.engines.photoModels.length > 0 && <Field label="Static ad style" sub={c.hfPreset ? "A finished layout, built round your product photo" : undefined}>
               <PresetField preset={c.hfPreset ?? null} onChoose={() => setPresetFor({ node: n.id, regen: false })} onClear={() => patchNode(n.id, { hfPreset: null })} /></Field>}
             {nAds
               ? (nPrompt
@@ -1323,7 +1323,7 @@ function Studio(props: Props) {
                   <span className="xs w5 i3">Regenerate · {usd(presetPrice)} a picture</span>
                   <div className="row g4" style={{ flexWrap: "wrap" }}>
                     {focusPreset && <button type="button" className="btn sm" disabled={busy} onClick={() => regen(n.id, focusPreset, false)} title={`A new picture in “${focusPreset.name}”`}><Icon name="refresh" size={12} /><span className="ell" style={{ maxWidth: 150 }}>{focusPreset.name}</span></button>}
-                    <button type="button" className="btn sm" disabled={busy} onClick={() => setPresetFor({ node: n.id, regen: true })}><Icon name="squares" size={12} />{focusPreset ? "Another preset" : "With a preset"}</button>
+                    <button type="button" className="btn sm" disabled={busy} onClick={() => setPresetFor({ node: n.id, regen: true })}><Icon name="squares" size={12} />{focusPreset ? "Another style" : "In a static ad style"}</button>
                   </div></>}
                 <span className="row g10 xs"><a className="lnk i2" href={asset(focusShot.id)} download>Download</a><button type="button" className="lnk i3" onClick={() => go(async () => { await deleteShot(slug, focusShot.id); setFocus(null); patchNode(n.id, { out: cfgOf(find(flowRef.current, n.id)!).out.filter((x) => x !== focusShot.id) }, false); router.refresh(); })}>Delete</button></span>
               </div>}
@@ -1495,7 +1495,7 @@ function Studio(props: Props) {
       )}
       {presetFor && (
         <PresetPicker slug={slug} current={presetFor.regen ? presetOf(presetFor.back ?? null, presetFor.node)?.id ?? null : (() => { const X = find(flow, presetFor.node); return X ? cfgOf(X).hfPreset?.id ?? null : null; })()}
-          price={usd(presetPrice)} action={presetFor.regen ? "Regenerate with it" : "Use this preset"}
+          price={usd(presetPrice)} action={presetFor.regen ? "Regenerate in it" : "Use this style"}
           onClose={() => { const f = presetFor; setPresetFor(null); if (f.back) setViewer({ node: f.node, id: f.back }); }}
           onPick={(p) => {
             const f = presetFor; setPresetFor(null);
