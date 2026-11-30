@@ -67,7 +67,7 @@ export function ordersByDay(brandId: string, f: OrderFilter) {
 }
 
 export type ProductRow = {
-  id: number; title: string; imageUrl: string | null; status: string | null; variants: number; inventory: number | null;
+  id: number; title: string; handle: string | null; imageUrl: string | null; status: string | null; variants: number; inventory: number | null;
   price: number | null; units: number; revenue: number; daysOfStock: number | null; margin: number | null;
 };
 
@@ -83,7 +83,7 @@ export function products(brandId: string, tz: string, days: number, limit = 100)
         avg(case when unit_cost > 0 and price > 0 then 1 - unit_cost / price end) as margin
       from shop_variants where brand_id = ${brandId} group by 1
     )
-    select p.id::float8 as "id", p.title, p.image_url as "imageUrl", p.status, coalesce(v.n, 0)::int as "variants",
+    select p.id::float8 as "id", p.title, p.handle, p.image_url as "imageUrl", p.status, coalesce(v.n, 0)::int as "variants",
       coalesce(v.inv, p.total_inventory)::int as "inventory", p.price_min::float8 as "price",
       coalesce(sold.units, 0)::int as "units", coalesce(sold.revenue, 0)::float8 as "revenue",
       case when coalesce(sold.units, 0) > 0 then (coalesce(v.inv, p.total_inventory) / (sold.units::float8 / ${days}::int))::float8 end as "daysOfStock",

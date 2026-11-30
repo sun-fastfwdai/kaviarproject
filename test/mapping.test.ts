@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { attribute } from "@/lib/sync/attribution";
-import { mapLine, mapOrder, recordType } from "@/lib/shopify/map";
+import { feesOf, mapLine, mapOrder, recordType } from "@/lib/shopify/map";
 import { budget, dateWindows, mapInsight, purchaseMetric } from "@/lib/meta/map";
 
 describe("attribution", () => {
@@ -65,5 +65,25 @@ describe("meta", () => {
     expect(w[0]).toEqual({ since: "2026-01-01", until: "2026-01-30" });
     expect(w.at(-1)?.until).toBe("2026-03-01");
     expect(w.length).toBe(2);
+  });
+});
+
+describe("feesOf — Shopify Payments fees on an order", () => {
+  it("sums the fees of successful transactions only", () => {
+    expect(feesOf([
+      { kind: "SALE", status: "SUCCESS", fees: [{ amount: { amount: "1.20" } }, { amount: { amount: "0.30" } }] },
+      { kind: "SALE", status: "FAILURE", fees: [{ amount: { amount: "9.99" } }] },
+      { kind: "REFUND", status: "SUCCESS", fees: [] },
+    ])).toBe(1.5);
+  });
+  it("is unknown (null), not zero, when no transaction carries fees", () => {
+    expect(feesOf([{ kind: "SALE", status: "SUCCESS", fees: [] }])).toBeNull();
+    expect(feesOf(undefined)).toBeNull();
+  });
+  it("maps tax, shipping charged and fees onto the order", () => {
+    const o = mapOrder("b", { id: "gid://shopify/Order/123", name: "#1", createdAt: "2026-11-01T00:00:00Z", totalPriceSet: { shopMoney: { amount: "50" } },
+      totalTaxSet: { shopMoney: { amount: "4.5" } }, totalShippingPriceSet: { shopMoney: { amount: "5" } },
+      transactions: [{ kind: "SALE", status: "SUCCESS", fees: [{ amount: { amount: "1.75" } }] }] });
+    expect([o.tax, o.shippingCharged, o.fees]).toEqual([4.5, 5, 1.75]);
   });
 });

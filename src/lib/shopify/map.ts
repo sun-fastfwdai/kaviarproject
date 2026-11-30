@@ -14,6 +14,19 @@ const idNum = (gid: unknown) => {
   return Number.isFinite(n) ? n : null;
 };
 const date = (v: unknown) => (typeof v === "string" ? new Date(v) : null);
+/**
+ * Shopify Payments' fees on an order: the sum over its successful transactions. Null when no transaction carries a fee list —
+ * another payment provider, or an order read before fees were asked for — so "no fee" is never mistaken for "unknown".
+ */
+export const feesOf = (txs: unknown): number | null => {
+  if (!Array.isArray(txs)) return null;
+  let seen = false, sum = 0;
+  for (const t of txs as { status?: string; fees?: { amount?: { amount?: string } }[] }[]) {
+    if (t?.status !== "SUCCESS" || !Array.isArray(t.fees) || !t.fees.length) continue;
+    for (const f of t.fees) { const n = Number(f?.amount?.amount); if (Number.isFinite(n)) { sum += n; seen = true; } }
+  }
+  return seen ? Math.round(sum * 100) / 100 : null;
+};
 export const recordType = (r: Record<string, unknown>) => String(r.id ?? "").split("/")[3] ?? "";
 
 type RawVisit = { landingPage?: string | null; referrerUrl?: string | null; utmParameters?: Visit["utm"] } | null | undefined;
@@ -36,6 +49,9 @@ export function mapOrder(brandId: string, r: Raw, storeHost?: string) {
     subtotal: amt(r.subtotalPriceSet),
     discounts: amt(r.totalDiscountsSet),
     refunded: amt(r.totalRefundedSet) ?? 0,
+    tax: amt(r.totalTaxSet),
+    shippingCharged: amt(r.totalShippingPriceSet),
+    fees: feesOf(r.transactions),
     financialStatus: r.displayFinancialStatus ?? null,
     fulfillmentStatus: r.displayFulfillmentStatus ?? null,
     customerId: idNum(r.customer?.id),

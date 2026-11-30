@@ -8,6 +8,7 @@ import { resolveShopDomain } from "@/lib/shopify/resolve";
 import { startOAuth } from "@/lib/oauth-state";
 import { WRITE_SCOPE } from "@/lib/seo/apply";
 import { STOCK_SCOPE } from "@/lib/store/stock";
+import { REPORTS_SCOPE } from "@/lib/shopify/reports";
 
 /**
  * Starts the Shopify install. Two entry points:
@@ -37,12 +38,13 @@ export async function GET(req: NextRequest) {
       .where(and(eq(schema.connections.provider, "shopify"), eq(schema.connections.externalId, shop))).limit(1);
     brandId = c?.brandId ?? null;
   }
-  // Editing products is asked for only when the brand chooses "Let Kaviar fix the store", and changing stock only when it chooses to
-  // restock from Kaviar — and each is kept on later reconnects once granted.
-  const extra = new Set<string>([...(q.get("write") === "1" ? [WRITE_SCOPE] : []), ...(q.get("stock") === "1" ? [STOCK_SCOPE] : [])]);
+  // Editing products is asked for only when the brand chooses "Let Kaviar fix the store", changing stock only when it chooses to
+  // restock from Kaviar, and Shopify's reports only when it allows them for real profit and the page funnel — each is kept on later
+  // reconnects once granted.
+  const extra = new Set<string>([...(q.get("write") === "1" ? [WRITE_SCOPE] : []), ...(q.get("stock") === "1" ? [STOCK_SCOPE] : []), ...(q.get("reports") === "1" ? [REPORTS_SCOPE] : [])]);
   if (brandId) {
     const [had] = await db.select({ scopes: schema.connections.scopes }).from(schema.connections).where(and(eq(schema.connections.brandId, brandId), eq(schema.connections.provider, "shopify"))).limit(1);
-    for (const sc of [WRITE_SCOPE, STOCK_SCOPE]) if (had?.scopes.includes(sc)) extra.add(sc);
+    for (const sc of [WRITE_SCOPE, STOCK_SCOPE, REPORTS_SCOPE]) if (had?.scopes.includes(sc)) extra.add(sc);
   }
   const state = await startOAuth("kv_shopify_oauth", { brandId, shop, memberId: member.id });
   return NextResponse.redirect(authorizeUrl(shop, state, [...extra]));

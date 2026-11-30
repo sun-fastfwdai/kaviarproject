@@ -7,6 +7,8 @@ export const ordersBulk = (filter: string) => `{
     edges { node {
       id name createdAt processedAt updatedAt cancelledAt test currencyCode
       totalPriceSet { ${money} } subtotalPriceSet { ${money} } totalDiscountsSet { ${money} } totalRefundedSet { ${money} }
+      totalTaxSet { ${money} } totalShippingPriceSet { ${money} }
+      transactions { kind status fees { amount { amount } } }
       displayFinancialStatus displayFulfillmentStatus sourceName discountCodes
       customer { id }
       customerJourneySummary { firstVisit { ${visitFields} } lastVisit { ${visitFields} } }

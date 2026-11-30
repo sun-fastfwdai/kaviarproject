@@ -4,6 +4,7 @@ import { db, schema } from "../db";
 import { ShopifyAuthError } from "../shopify/oauth";
 import { MetaAuthError } from "../meta/client";
 import { SHOPIFY_RESOURCES, syncShopifyResource } from "../shopify/sync";
+import { syncReports } from "../shopify/reports";
 import { ensureWebhooks, type WebhookState } from "../shopify/webhooks";
 import { refreshNotes } from "../ai/notes";
 import { metaCursorFor, syncHistory, syncMeta } from "../meta/sync";
@@ -83,12 +84,18 @@ export async function runBrandSync(brandId: string, trigger: SyncTrigger, only?:
     const detail: Record<string, number> = {};
     try {
       if (provider === "shopify") {
+        // Orders read before Kaviar asked for tax, shipping and fees are read once more, from the start of the backfill window.
+        const reread = !(conn.details as { orderCosts?: boolean }).orderCosts;
         for (const resource of SHOPIFY_RESOURCES) {
           const startedAt = new Date();
-          detail[resource] = await syncShopifyResource(conn, resource, cur[resource] ?? null);
+          detail[resource] = await syncShopifyResource(conn, resource, resource === "orders" && reread ? null : cur[resource] ?? null);
+          if (resource === "orders" && reread) await db.update(T.connections).set({ details: sql`${T.connections.details} || '{"orderCosts":true}'::jsonb` }).where(eq(T.connections.id, conn.id));
           await saveCursor(brandId, provider, resource, new Date(startedAt.getTime() - OVERLAP_MS).toISOString());
           await db.update(T.syncRuns).set({ detail }).where(eq(T.syncRuns.id, run.id));
         }
+        // Shopify's own reports (order costs, page funnel, return reasons) when the brand allowed them. Never fails the sync.
+        const costed = await syncReports(conn).catch((e) => { console.error("shopify reports", (e as Error).message.slice(0, 200)); return 0; });
+        if (costed) detail.costs = costed;
       } else {
         Object.assign(detail, await syncMeta(conn, cur.insights ?? null));
         for (const resource of ["campaigns", "ads", "insights"]) await saveCursor(brandId, provider, resource, metaCursorFor(conn));

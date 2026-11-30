@@ -208,6 +208,14 @@ export const shopOrders = pgTable(
     subtotal: money("subtotal"),
     discounts: money("discounts"),
     refunded: money("refunded").notNull().default(0),
+    // What the order cost the brand, for profit per order. Tax and shipping charged come with the order; fees are Shopify Payments'
+    // own per transaction (null: not Shopify Payments, or not read yet). Cost of goods and shipping labels come from Shopify's
+    // reports when the brand allows them (null until then; product cost then falls back to the variants' current cost).
+    tax: money("tax"),
+    shippingCharged: money("shipping_charged"),
+    fees: money("fees"),
+    cogs: money("cogs"),
+    shippingCost: money("shipping_cost"),
     financialStatus: text("financial_status"),
     fulfillmentStatus: text("fulfillment_status"),
     customerId: gid("customer_id"),
