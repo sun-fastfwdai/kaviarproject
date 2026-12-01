@@ -121,5 +121,7 @@ export async function searchWeb(opts: { system: string; prompt: string; maxUses?
     }
   } catch (e) { console.error("[ai:search]", (e as Error).message?.slice(0, 160)); return null; }
   const text = parts.join("").trim();
-  return text ? { text, sources: cited.map((u) => ({ url: u, title: (pool.get(u) ?? u).slice(0, 140) })) } : null;
+  // Every page the search read, cited ones first: the notes often name a page by its address rather than with a citation mark.
+  const urls = [...cited, ...[...pool.keys()].filter((u) => !cited.includes(u))].slice(0, 40);
+  return text ? { text, sources: urls.map((u) => ({ url: u, title: (pool.get(u) ?? u).slice(0, 140) })) } : null;
 }

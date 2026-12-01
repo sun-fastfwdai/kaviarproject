@@ -36,7 +36,7 @@ export async function findReviews(brandId: string, product: string): Promise<{ s
   let web: Quote[] = [];
   if (found?.sources.length) {
     const out = await ask("iris", {
-      system: "From these research notes, list each customer quote exactly as written in the notes, with the number of the source it is marked with ([S#]). Skip anything that isn't a customer's own words.",
+      system: "From these research notes, list each customer quote exactly as written in the notes, with the number of its source: the S# it is marked with, or else the S# whose address or title matches the page the notes list it under. Skip anything that isn't a customer's own words, and any quote whose page isn't in the list.",
       content: `${found.text}\n\nSources:\n${found.sources.map((s, i) => `S${i + 1}: ${s.title} — ${s.url}`).join("\n")}`,
       schema: z.object({ quotes: z.array(z.object({ text: z.string(), source: z.number().describe("The N of S#"), stars: z.number().nullable() })) }),
       maxTokens: 3000,
@@ -67,7 +67,7 @@ export async function competitorNeeds(brandId: string, names: string[], product:
   const tpText = tp.map((b, i) => (b?.list.length ? `Trustpilot reviews of ${want[i]}:\n${b.list.slice(0, 10).map((r) => `- ${r.stars ?? "?"}★ ${r.text}`).join("\n")}` : "")).filter(Boolean).join("\n\n");
   if (!found?.text && !tpText) return [];
   const out = await ask("iris", {
-    system: "From these notes on competitors' customer reviews, write the needs a rival brand's ads could answer. Each need is one short line in the buyer's voice ('I want a toner that doesn't sting', 'I hate products that leave my skin tight'), from what reviews praise, complain about or wish for. Give its competitor and its source: the number of the [S#] it is marked with, or 0 when it comes from the Trustpilot reviews given.",
+    system: "From these notes on competitors' customer reviews, write the needs a rival brand's ads could answer. Each need is one short line in the buyer's voice ('I want a toner that doesn't sting', 'I hate products that leave my skin tight'), from what reviews praise, complain about or wish for. Give its competitor and its source: the S# it is marked with, or else the S# whose address or title matches the page the notes list it under; 0 when it comes from the Trustpilot reviews given. Skip a finding whose page isn't in the list.",
     content: `${found?.text ?? ""}\n\n${tpText}\n\nSources:\n${(found?.sources ?? []).map((s, i) => `S${i + 1}: ${s.title} — ${s.url}`).join("\n")}`,
     schema: z.object({ needs: z.array(z.object({ need: z.string(), competitor: z.string(), kind: z.enum(["praise", "complaint", "wish"]), source: z.number() })) }),
     maxTokens: 3000,
