@@ -4,6 +4,8 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ask } from "../ai/client";
 import { marketContext } from "../research/context";
+import { getIdentity } from "../brand/identity";
+import { identityBrief } from "../brand/identity-rules";
 
 export type AdRow = typeof schema.ads.$inferSelect;
 export type BatchRow = typeof schema.adBatches.$inferSelect;
@@ -44,7 +46,9 @@ export async function brandContext(brandId: string) {
   const [n] = (await db.execute(sql`select body from agent_notes where brand_id = ${brandId} and key = 'insights'`)).rows as { body: { lessons?: { dimension: string; lesson: string; strength: string }[] } }[];
   const lessons = (n?.body.lessons ?? []).filter((l) => l.strength !== "Weak").map((l) => `${l.dimension}: ${l.lesson}`);
   const profile = b.onboarding?.profile ? Object.fromEntries(Object.entries(b.onboarding.profile).map(([k, v]) => [k, v.value])) : null;
-  return { brand: { name: b.name, category: b.category, website: b.website, currency: b.currency, profile }, products, rejected, lessons };
+  // The brand's identity from the Brand page — what it does, its voice, its category's needs, its audiences, its colours.
+  const identity = identityBrief(await getIdentity(brandId));
+  return { brand: { name: b.name, category: b.category, website: b.website, currency: b.currency, profile, identity }, products, rejected, lessons };
 }
 
 const imageFor = (products: { title: string; imageUrl: string }[], title: string, i: number) =>

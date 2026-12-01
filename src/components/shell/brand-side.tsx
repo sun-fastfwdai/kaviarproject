@@ -27,7 +27,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
     [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/seo`, "Store", "store", STORE],
-    [`${base}/creative`, "Creative studio", "palette", STUDIO],
+    [`${base}/creative`, "Creative studio", "palette", STUDIO], [`${base}/brand`, "Brand", "swatches", [`${base}/brand`]],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -63,7 +63,6 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         <NavGroup href={`${base}/campaigns`} match={ADS} icon={<Icon name="megaphone" />} label="Campaigns" count={wait.changes || undefined}>
           {/* Each campaign shows its own ads and results on its page, so there is no separate list of every running ad. */}
           <NavLink href={`${base}/campaigns`} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`]} label="All campaigns" />
-          <NavLink href={`${base}/plan`} label="Budget" />
         </NavGroup>
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
           <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />
@@ -71,6 +70,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/shopify`} label="Orders & products" />
         </NavGroup>
         <NavLink href={`${base}/creative`} also={[`${base}/assets`]} icon={<Icon name="palette" />} label="Creative studio" />
+        {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. */}
+        <NavLink href={`${base}/brand`} icon={<Icon name="swatches" />} label="Brand" />
         <NavGroup href={`${base}/competitors`} match={MARKET} icon={<Icon name="globe" />} label="Market">
           <NavLink href={`${base}/competitors`} label="Competitors" />
           <NavLink href={`${base}/research`} label="Market research" />

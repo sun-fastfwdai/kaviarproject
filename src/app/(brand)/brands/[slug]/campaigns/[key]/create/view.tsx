@@ -1,12 +1,16 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- competitor ads, the brand's pictures and its new ads, served by the app itself */
-import { useCallback, useRef, useState } from "react";
+import "@xyflow/react/dist/style.css";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Icon } from "@/components/icon";
+import { Background, BackgroundVariant, BaseEdge, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
+import { Icon, type IconName } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
+import { Modal } from "@/components/modal";
+import { ShopifyLogo } from "@/components/logos";
 import { Working, type Work } from "@/components/working";
-import { mixCombos, mixCount, splitReviews } from "@/lib/growth/mix-rules";
+import { mixCombos, mixCount, splitReviews, type Combo } from "@/lib/growth/mix-rules";
 import type { Mix } from "@/lib/growth/plans-rules";
 import type { PicturePick, RivalPick } from "@/lib/growth/mix";
 import type { AdPlan } from "@/lib/db/schema";
@@ -14,66 +18,64 @@ import { passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
 import { addRivalShot, mixAds } from "../../actions";
 
 /**
- * Create ads, as Sun drew it: four inputs → the creative director → several ads. The brand picks competitor ads that kept running (their
- * hook and layout), pastes what customers said (the proof), adds its own pictures (the look) and its guidelines; the right-hand column
- * shows exactly which competitor ad and which review each ad will be made from, before anything is paid for. Then Remy writes them,
- * every picture is drawn at once, and Otto checks each — sending back any that fall short, once.
+ * Create ads as a pipeline on a canvas, the way Shoots works: every data source is a node — the product from Shopify, competitor ads that
+ * kept running, what customers say, the brand's own pictures, its Brand page and its own results — wired into the creative director
+ * (Iris and Remy), wired into the ads. Each source opens to choose what goes in; the director shows exactly which competitor ad and which
+ * review each ad is built from before anything is paid for. Then the wires run, every picture is drawn at once and Otto checks each.
  */
 type Props = {
-  slug: string; planKey: string; title: string; product: string; image: string | null; back: string; ai: boolean;
+  slug: string; planKey: string; title: string; product: string; price: number; image: string | null; back: string; ai: boolean; audience: string; currency: string;
   rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string; each: number | null;
+  identity: { filled: number; colors: string[]; words: string[]; audiences: string[] } | null; lessons: string[];
 };
-type Draw = { adId: string; i: number; ref: string | null; state: "wait" | "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string };
+type Draw = { adId: string; i: number; ref: string | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string };
+type Phase = "pick" | "write" | "draw" | "done";
+type Src = "product" | "rivals" | "reviews" | "pictures" | "brand" | "results";
 const L = (i: number) => String.fromCharCode(65 + i);
 const MAX_RIVALS = 4, MAX_REVIEWS = 4, MAX_PICS = 3;
+// One colour a source, used for its node and its wire.
+const COLOR: Record<Src | "director" | "ads", string> = { product: "#22A46E", rivals: "#7C5CD6", reviews: "#B7791F", pictures: "#4C7BD9", brand: "#C2577D", results: "#1AA7C8", director: "#121212", ads: "#EB7A3C" };
+const SEL = "#1AA7C8";
 
-export function CreateAds({ slug, planKey, title, product, image, back, ai, rivals: all, pictures, saved, note: firstNote, each }: Props) {
+type Api = {
+  props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: string[]; pics: string[]; draws: Draw[];
+  setCount: (n: number) => void; open: (k: "rivals" | "reviews" | "pictures") => void; review: () => void; empty: (k: Src) => boolean;
+};
+const Ctx = createContext<Api | null>(null);
+const useApi = () => useContext(Ctx)!;
+
+export function CreateAds(props: Props) {
+  return <ReactFlowProvider><Studio {...props} /></ReactFlowProvider>;
+}
+
+function Studio(props: Props) {
+  const { slug, planKey, back, ai, image, each, rivals: all, pictures, saved } = props;
   const router = useRouter();
-  const [extra, setExtra] = useState<RivalPick[]>([]); // screenshots added on this page
-  const rivals = [...extra, ...all];
-  const proven = rivals.filter((r) => r.proven).length;
-  const [only, setOnly] = useState(proven > 0);
+  const [extra, setExtra] = useState<RivalPick[]>([]);
+  const rivals = useMemo(() => [...extra, ...all], [extra, all]);
   const [picked, setPicked] = useState<string[]>((saved?.rivals ?? []).filter((id) => all.some((r) => r.id === id)).slice(0, MAX_RIVALS));
   const [reviews, setReviews] = useState<string[]>((saved?.reviews ?? []).slice(0, MAX_REVIEWS));
-  const [draft, setDraft] = useState("");
   const [pics, setPics] = useState<string[]>((saved?.pictures ?? []).filter((id) => pictures.some((x) => x.id === id)).slice(0, MAX_PICS));
-  const [note, setNote] = useState(firstNote);
-  const [count, setCount] = useState<number | null>(null); // null: one per pairing
-  const [phase, setPhase] = useState<"pick" | "write" | "draw" | "done">("pick");
+  const [note] = useState(props.note);
+  const [count, setCount] = useState<number | null>(null);
+  const [phase, setPhase] = useState<Phase>("pick");
   const [draws, setDraws] = useState<Draw[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [work, setWork] = useState<Work | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
+  const [picker, setPicker] = useState<"rivals" | "reviews" | "pictures" | null>(null);
   const clear = useCallback(() => setWork(null), []);
 
   const chosen = picked.map((id) => rivals.find((r) => r.id === id)).filter((r): r is RivalPick => Boolean(r));
   const n = count ?? mixCount(chosen.length, reviews.length), combos = mixCombos(chosen.length, reviews.length, n);
-  const list = rivals.filter((r) => !only || r.proven || picked.includes(r.id) || r.id.startsWith("asset:"));
-  const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((v) => v !== id) : x.length >= MAX_RIVALS ? x : [...x, id]));
-  const addReviews = () => { const add = splitReviews(draft); if (!add.length) return; setReviews((x) => [...x, ...add.filter((v) => !x.includes(v))].slice(0, MAX_REVIEWS)); setDraft(""); };
   const busy = phase === "write" || phase === "draw";
-  const usd = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
+  const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : !image);
+  const money = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
 
-  const upload = async (files: FileList | null) => {
-    const f = files?.[0];
-    if (!f) return;
-    setUploading(true); setErr(null);
-    const fd = new FormData(); fd.set("file", f); fd.set("competitor", "");
-    const r = await addRivalShot(slug, fd).catch((e: Error) => ({ error: e.message, id: undefined }));
-    setUploading(false);
-    if (r.error || !r.id) { setErr(r.error ?? "Couldn’t add it"); return; }
-    const asset = r.id.slice(6);
-    setExtra((x) => [{ id: r.id!, page: "Added by you", text: "", title: null, days: null, running: false, reach: null, asset, kind: "image", proven: false }, ...x]);
-    setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id!]));
-  };
-
-  // One request an ad, all at once; Otto's check comes back with each, and an ad he sends back is drawn once more with his fixes.
   const draw = (plan: AdPlan, d: Draw, revise?: string[]) => fetch("/api/campaign-ads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, plan, i: d.i, ref: d.ref, revise }) })
     .then((r) => r.json() as Promise<{ error?: string; image?: string; check?: AdCheck | null }>).catch((e: Error) => ({ error: e.message, image: undefined, check: undefined }));
   const make = async () => {
     setErr(null); setPhase("write");
-    setWork({ who: "builder", what: `Remy is writing ${n} ads from your picks`, usually: "About a minute or two", since: Date.now() });
+    setWork({ who: "builder", what: `Remy is writing ${n} ads from your sources`, usually: "About a minute or two", since: Date.now() });
     const r = await mixAds(slug, planKey, { rivals: picked, reviews, pictures: pics, note, count: n }).catch((e: Error) => ({ error: e.message, plan: undefined, items: undefined }));
     if (r.error || !r.plan || !r.items?.length) { setErr(r.error ?? "The ads didn’t come back — try again."); setWork({ done: r.error ?? "The ads didn’t come back", bad: true }); setPhase("pick"); return; }
     const plan = r.plan, start = r.items.map((x) => ({ ...x, state: "draw" as const }));
@@ -94,147 +96,271 @@ export function CreateAds({ slug, planKey, title, product, image, back, ai, riva
     router.refresh();
   };
 
+  const api: Api = { props, phase, n, combos, chosen, reviews, pics, draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
+  // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
+  const nodes: PipeNodeT[] = useMemo(() => ([
+    ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 548], ["brand", 0, 706], ["results", 0, 866],
+    ["director", 420, 300], ["ads", 860, 230],
+  ] as const).map(([id, x, y]) => ({ id, type: "pipe", position: { x, y }, data: {} })), []);
+  const edges: PipeEdgeT[] = [
+    ...(["product", "rivals", "reviews", "pictures", "brand", "results"] as Src[]).map((s): PipeEdgeT => ({ id: `${s}-d`, source: s, target: "director", type: "pipe", data: { color: COLOR[s], off: empty(s), flow: phase === "write" } })),
+    { id: "d-ads", source: "director", target: "ads", type: "pipe", data: { color: COLOR.ads, off: false, flow: phase === "draw" } },
+  ];
+
   return (
-    <div className="scroll" style={{ padding: "22px 24px 96px" }}>
-      <div className="col g16">
-        <div className="row between g12" style={{ flexWrap: "wrap" }}>
-          <div className="row g12" style={{ minWidth: 0 }}>
-            {image && <img src={image} alt="" width={44} height={44} style={{ borderRadius: 10, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />}
-            <span className="col" style={{ minWidth: 0 }}><h1 className="h2" style={{ fontWeight: 600 }}>Create ads</h1><span className="xs i3 ell">{title} · {product}</span></span>
-          </div>
-          <Link className="btn quiet" href={back}>{phase === "done" ? "Back" : "Cancel"}</Link>
-        </div>
-
-        {/* ---- the pipeline: what goes in, who works on it, what comes out */}
-        <div className="card" style={{ padding: 16, gap: 10 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-            {([["megaphone", "Competitor ads", chosen.length ? `${chosen.length} picked` : "None — optional", chosen.length > 0, "hook · layout"],
-              ["msg", "What customers say", reviews.length ? `${reviews.length} review${reviews.length === 1 ? "" : "s"}` : "None — optional", reviews.length > 0, "proof"],
-              ["image", "Your pictures", `Product photo${pics.length ? ` + ${pics.length}` : ""}`, true, "look"],
-              ["file", "Guidelines", note.trim() ? "Set" : "None — optional", Boolean(note.trim()), "rules"]] as const).map(([ic, k, v, on, use]) => (
-              <div key={k} className="col g2" style={{ padding: "10px 12px", borderRadius: 12, background: on ? "#fff" : "var(--tray)", boxShadow: on ? "0 0 0 1.5px var(--ink)" : "0 0 0 1px var(--line)" }}>
-                <span className="row g6 xs i3"><Icon name={ic} size={12} />{k}</span>
-                <span className="sm w5">{v}</span>
-                <span className="xs i3">gives the {use}</span>
-              </div>))}
-          </div>
-          <div style={{ textAlign: "center", lineHeight: "12px", color: "var(--ink-4)" }}>↓</div>
-          <div className="row g12" style={{ padding: "10px 14px", borderRadius: 12, background: "#121212", color: "#fff", flexWrap: "wrap" }}>
-            <span className="row" style={{ flexShrink: 0 }}><AgentFace kind="analyst" size={26} /><span style={{ marginLeft: -6 }}><AgentFace kind="builder" size={26} /></span></span>
-            <span className="col fill" style={{ minWidth: 200 }}><span className="sm w5">Creative director · Iris and Remy</span><span className="xs" style={{ color: "rgba(255,255,255,.6)" }}>Audience · angle · hook · words · layout, one recipe an ad</span></span>
-          </div>
-          <div style={{ textAlign: "center", lineHeight: "12px", color: "var(--ink-4)" }}>↓</div>
-          <div className="row g10" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)", flexWrap: "wrap" }}>
-            <span className="sm w5">{n} ad{n === 1 ? "" : "s"} to test</span><span className="xs i3">drawn by GPT Image · Otto checks each against your product · you approve</span>
-          </div>
-        </div>
-
-        {err && <div className="row g8 sm" style={{ padding: "10px 14px", borderRadius: 12, background: "#FBEDE6", color: "#B4532A" }}><Icon name="warning-circle" size={14} weight="fill" color="#B4532A" />{err}</div>}
-
-        <div className="row top g16" style={{ flexWrap: "wrap" }}>
-          {/* ---- the picks */}
-          <div className="col g16 fill" style={{ minWidth: 320, flexBasis: 560 }}>
-            <div className="card" style={{ padding: 16, gap: 12 }}>
-              <div className="row between g10" style={{ flexWrap: "wrap" }}>
-                <span className="col"><span className="h3" style={{ fontWeight: 600 }}>1 · Winning competitor ads</span><span className="xs i3">Each ad you make borrows one’s hook and layout — never its words</span></span>
-                <span className="row g8">
-                  {proven > 0 && <div className="seg">{([[true, "Ran 30+ days"], [false, "All"]] as const).map(([v, t]) => <button key={t} type="button" className={`o${only === v ? " on" : ""}`} onClick={() => setOnly(v)}>{t}</button>)}</div>}
-                  <button type="button" className="btn sm" disabled={uploading || busy} onClick={() => file.current?.click()}>{uploading ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="upload" size={12} />}Add a screenshot</button>
-                  <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
-                </span>
-              </div>
-              {list.length === 0 ? <div className="col g6" style={{ padding: "20px 0", alignItems: "center" }}>
-                <span className="sm i2">No competitor ads yet</span>
-                <Link className="btn sm" href={`/brands/${slug}/competitors`}>Read your competitors’ ads<Icon name="arrow-r" size={11} /></Link>
-              </div> : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
-                {list.slice(0, 40).map((r) => { const at = picked.indexOf(r.id), on = at >= 0; return (
-                  <button key={r.id} type="button" disabled={busy || (!on && picked.length >= MAX_RIVALS)} onClick={() => toggle(r.id)} className="col" title={r.text || r.page}
-                    style={{ textAlign: "left", borderRadius: 12, overflow: "hidden", background: "#fff", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", opacity: !on && picked.length >= MAX_RIVALS ? 0.5 : 1, position: "relative" }}>
-                    <span style={{ aspectRatio: "4 / 5", width: "100%", background: "var(--tray)", display: "block", overflow: "hidden" }}>
-                      {r.asset ? <img src={`/api/assets/${r.asset}?w=480`} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        : <span style={{ display: "-webkit-box", WebkitLineClamp: 8, WebkitBoxOrient: "vertical", overflow: "hidden", padding: 12, fontSize: 13, lineHeight: "18px", fontWeight: 600, color: "var(--ink)" }}>{r.title ? `${r.title}. ` : ""}{r.text}</span>}
-                    </span>
-                    <span className="col" style={{ padding: "8px 10px", gap: 2 }}>
-                      <span className="xs w5 ell">{r.page}</span>
-                      <span className="xs tnum" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)" }}>{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : r.id.startsWith("asset:") ? "Your screenshot" : "–"}</span>
-                    </span>
-                    {on && <span style={{ position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{L(at)}</span>}
-                  </button>); })}
-              </div>}
-            </div>
-
-            <div className="card" style={{ padding: 16, gap: 10 }}>
-              <span className="col"><span className="h3" style={{ fontWeight: 600 }}>2 · What customers say</span><span className="xs i3">Their exact words become the proof — never changed, never made up</span></span>
-              {reviews.map((v, i) => (
-                <div key={v} className="row top g10" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)" }}>
-                  <span className="tnum xs w5" style={{ width: 18, height: 18, borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>{i + 1}</span>
-                  <span className="sm fill">“{v}”</span>
-                  <button type="button" className="btn quiet sm ic" aria-label="Remove" disabled={busy} onClick={() => setReviews((x) => x.filter((y) => y !== v))}><Icon name="x" size={11} /></button>
-                </div>))}
-              {reviews.length < MAX_REVIEWS && <div className="row top g8">
-                <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} disabled={busy} rows={2} placeholder="Paste reviews — one per line" style={{ height: "auto", padding: "8px 10px", flex: 1, resize: "vertical", font: "inherit" }} />
-                <button type="button" className="btn" disabled={busy || !splitReviews(draft).length} onClick={addReviews}>Add</button>
-              </div>}
-            </div>
-
-            <div className="card" style={{ padding: 16, gap: 10 }}>
-              <span className="col"><span className="h3" style={{ fontWeight: 600 }}>3 · Your pictures</span><span className="xs i3">The product photo is always used; pick up to {MAX_PICS} more for the look</span></span>
-              <div className="row g8" style={{ flexWrap: "wrap" }}>
-                {image && <span style={{ position: "relative" }}><img src={image} alt="" style={{ width: 76, height: 76, borderRadius: 10, objectFit: "cover", boxShadow: "0 0 0 2px var(--ink)" }} /><span style={{ position: "absolute", left: 4, bottom: 4, padding: "0 4px", borderRadius: 4, fontSize: 10, lineHeight: "14px", background: "rgba(18,18,18,.8)", color: "#fff" }}>Product</span></span>}
-                {pictures.map((x) => { const on = pics.includes(x.id); return (
-                  <button key={x.id} type="button" title={x.name} disabled={busy || (!on && pics.length >= MAX_PICS)} onClick={() => setPics((v) => (on ? v.filter((y) => y !== x.id) : [...v, x.id]))} style={{ position: "relative", borderRadius: 10, opacity: !on && pics.length >= MAX_PICS ? 0.5 : 1 }}>
-                    <img src={`/api/assets/${x.id}?w=480`} alt="" loading="lazy" style={{ width: 76, height: 76, borderRadius: 10, objectFit: "cover", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", display: "block" }} />
-                    {on && <span style={{ position: "absolute", top: 4, right: 4, width: 18, height: 18, borderRadius: 99, background: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={10} color="#fff" /></span>}
-                  </button>); })}
-                {!pictures.length && <Link className="btn quiet sm" href={`/brands/${slug}/assets`}>Add pictures in Brand assets<Icon name="arrow-r" size={11} /></Link>}
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: 16, gap: 10 }}>
-              <span className="col"><span className="h3" style={{ fontWeight: 600 }}>4 · Guidelines</span><span className="xs i3">Optional</span></span>
-              <textarea className="input" value={note} onChange={(e) => setNote(e.target.value.slice(0, 600))} disabled={busy} rows={3} placeholder="Words to use or avoid, an offer, the tone" style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit" }} />
-            </div>
-          </div>
-
-          {/* ---- the mix: which competitor ad and which review each ad is made from — and, once made, the ads */}
-          <div className="card" style={{ width: 360, maxWidth: "100%", padding: 16, gap: 12, position: "sticky", top: 0 }}>
-            <div className="row between g8"><span className="h3" style={{ fontWeight: 600 }}>{phase === "pick" ? "The mix" : "Your ads"}</span>
-              {phase === "pick" && <div className="seg">{[2, 3, 4, 6].map((k) => <button key={k} type="button" className={`o${n === k ? " on" : ""}`} onClick={() => setCount(k)}>{k}</button>)}</div>}</div>
-            {phase === "pick" ? <div className="col g6">
-              {combos.map((c, i) => { const r = c.rival != null ? chosen[c.rival] : null; return (
-                <div key={i} className="row g10" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)" }}>
-                  <span className="xs w5 i3 tnum" style={{ width: 34, flexShrink: 0 }}>Ad {i + 1}</span>
-                  {r ? <span className="row g6" style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ width: 22, height: 22, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{L(c.rival!)}</span>
-                    <span className="xs ell" style={{ minWidth: 0 }}>{r.page}{r.days != null ? ` · ${r.days}d` : ""}</span></span>
-                    : <span className="xs i3" style={{ flex: 1 }}>Remy’s own angle</span>}
-                  {c.review != null && <span className="row g4 xs i2" style={{ flexShrink: 0 }}><Icon name="msg" size={11} />Review {c.review + 1}</span>}
-                </div>); })}
-              {each != null && <span className="xs i3 tnum" style={{ paddingTop: 4 }}>About {usd(each * n)} for {n} pictures{proven ? "" : ""}</span>}
-              {!ai && <span className="xs" style={{ color: "var(--red)" }}>Remy needs the Claude API key</span>}
-              <button type="button" className="btn dark lg" style={{ marginTop: 4 }} disabled={!ai || !image} onClick={() => void make()}>Create {n} ads</button>
-            </div> : <div className="col g10">
-              {phase === "write" && <div className="row g10 sm i2" style={{ padding: "8px 0" }}><Icon name="spinner" size={14} className="spin" />Remy is writing them, then Iris plans each picture</div>}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                {draws.map((d, k) => (
-                  <div key={d.adId} className="col" style={{ borderRadius: 10, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)" }}>
-                    <span style={{ aspectRatio: "4 / 5", background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
-                      {d.image ? <img src={`${d.image}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: d.state === "fix" ? 0.45 : 1 }} /> : d.state === "fail" ? <Icon name="warning-circle" size={18} color="#C8423B" /> : <Icon name="spinner" size={18} className="spin" color="#8B8883" />}
-                      {d.state === "fix" && <span className="row g4 xs w5" style={{ position: "absolute", padding: "4px 8px", borderRadius: 6, background: "#fff" }}><Icon name="spinner" size={11} className="spin" />Otto sent it back</span>}
-                    </span>
-                    <span className="row between g6 xs" style={{ padding: "6px 8px" }}><span className="i3">Ad {k + 1}</span>
-                      {d.state === "done" && d.check?.scores ? <span className="tnum w5" style={{ color: passes(d.check) ? "var(--green)" : "var(--amber)" }}>Otto {totalOf(d.check.scores)}</span> : d.state === "fail" ? <span style={{ color: "var(--red)" }} title={d.error}>Not drawn</span> : d.state === "done" ? <span className="i3">Drawn</span> : <span className="i3">Drawing…</span>}</span>
-                  </div>))}
-              </div>
-              {phase === "done" && <>
-                {draws.some((d) => d.state === "fail") && <span className="xs i2">An ad that wasn’t drawn keeps the product photo — redraw it from the studio</span>}
-                <button type="button" className="btn dark lg" onClick={() => router.push(back)}>Review them in the campaign<Icon name="arrow-r" size={12} color="#fff" /></button>
-              </>}
-            </div>}
-          </div>
-        </div>
+    <div className="col" style={{ flex: 1, minHeight: 0, height: "100%" }}>
+      <div className="row g10" style={{ height: 52, flexShrink: 0, padding: "0 16px", borderBottom: "1px solid var(--line)", background: "#fff" }}>
+        <Link href={back} className="btn quiet sm" aria-label="Back to the campaign"><Icon name="arrow-l" size={13} /></Link>
+        {image && <img src={image} alt="" width={30} height={30} style={{ borderRadius: 7, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />}
+        <span className="col" style={{ minWidth: 0 }}><span className="sm w5" style={{ lineHeight: "18px" }}>Create ads</span><span className="xs i3 ell" style={{ lineHeight: "16px" }}>{props.title}</span></span>
+        <span className="fill" />
+        <span className="row g10 xs i2" style={{ whiteSpace: "nowrap" }}>{([["Sources", COLOR.product], ["Creative director", COLOR.director], ["Ads", COLOR.ads]] as const).map(([t, c]) => <span key={t} className="row g4"><span style={{ width: 6, height: 6, borderRadius: 99, background: c }} />{t}</span>)}</span>
+        <span style={{ width: 1, height: 22, background: "var(--line)" }} />
+        {phase === "done" ? <button type="button" className="btn dark" onClick={() => router.push(back)}>Review them in the campaign<Icon name="arrow-r" size={12} color="#fff" /></button>
+          : <>{each != null && <span className="xs i3 tnum" style={{ whiteSpace: "nowrap" }}>About {money(each * n)}</span>}
+            <button type="button" className="btn dark" disabled={!ai || !image || busy} onClick={() => void make()} title={!ai ? "Remy needs the Claude API key" : !image ? "This product has no photo on Shopify" : undefined}>
+              {busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : <Icon name="play" size={12} color="#fff" weight="fill" />}{busy ? (phase === "write" ? "Writing…" : "Drawing…") : `Create ${n} ads`}</button></>}
       </div>
+      {err && <div className="row g8 sm" style={{ padding: "8px 16px", background: "#FBEDE6", color: "#B4532A" }}><Icon name="warning-circle" size={14} weight="fill" color="#B4532A" />{err}</div>}
+      <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
+        <Ctx.Provider value={api}>
+          <ReactFlow<PipeNodeT, PipeEdgeT> defaultNodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodesConnectable={false} elementsSelectable={false}
+            panOnDrag panOnScroll zoomOnPinch zoomOnDoubleClick={false} fitView fitViewOptions={{ padding: 0.08, maxZoom: 1 }} minZoom={0.35} maxZoom={1.4} proOptions={{ hideAttribution: true }} style={{ background: "#F3F2EF" }}>
+            <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#DEDBD6" />
+            <Panel position="bottom-left">
+              <div className="row g8" style={{ padding: "8px 12px", background: "#fff", borderRadius: 10, boxShadow: "0 0 0 1px var(--line)" }}>
+                <AgentFace kind="builder" size={18} mood={busy ? "focus" : "happy"} />
+                <span className="xs i2">{phase === "pick" ? <><span className="w5 i1">{n} ads</span> · each from its own pairing of your sources · you approve every one</> : phase === "write" ? "Remy is writing, then Iris plans each picture…" : phase === "draw" ? "Drawing every ad at once · Otto checks each…" : <><span className="w5 i1">Done</span> · {draws.filter((d) => d.state === "done").length} of {draws.length} drawn</>}</span>
+              </div>
+            </Panel>
+          </ReactFlow>
+        </Ctx.Provider>
+      </div>
+
+      {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
+      {picker === "reviews" && <ReviewPicker reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} />}
+      {picker === "pictures" && <PicturePicker slug={slug} image={image} pictures={pictures} picked={pics} onChange={setPics} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
     </div>
   );
+}
+
+// ---------------------------------------------------------------- nodes
+type PipeNodeT = Node<Record<string, never>, "pipe">;
+type PipeEdgeT = Edge<{ color: string; off: boolean; flow: boolean }, "pipe">;
+const META: Record<string, { kind: string; title: string; icon: IconName; w: number }> = {
+  product: { kind: "SOURCE", title: "Product", icon: "box", w: 300 }, rivals: { kind: "SOURCE", title: "Winning competitor ads", icon: "megaphone", w: 300 },
+  reviews: { kind: "SOURCE", title: "What customers say", icon: "msg", w: 300 }, pictures: { kind: "SOURCE", title: "Your pictures", icon: "image", w: 300 },
+  brand: { kind: "SOURCE", title: "Brand", icon: "swatches", w: 300 }, results: { kind: "SOURCE", title: "Your results", icon: "trend-up", w: 300 },
+  director: { kind: "AGENT", title: "Creative director", icon: "brain", w: 340 }, ads: { kind: "OUTPUT", title: "Ads", icon: "squares", w: 380 },
+};
+
+function PipeNode({ id }: NodeProps<PipeNodeT>) {
+  const s = useApi(), m = META[id], color = COLOR[id as keyof typeof COLOR], running = (id === "director" && s.phase === "write") || (id === "ads" && s.phase === "draw");
+  const off = id in COLOR && id !== "director" && id !== "ads" && s.empty(id as Src);
+  const pick = id === "rivals" || id === "reviews" || id === "pictures";
+  return (
+    <div className="col" style={{ width: m.w, background: "#fff", borderRadius: 12, boxShadow: running ? `0 0 0 1.5px ${SEL}, 0 8px 24px rgba(26,167,200,.18)` : "0 0 0 1px var(--line), 0 4px 14px rgba(18,18,18,0.05)", opacity: off ? 0.92 : 1 }}>
+      {id !== "product" && id !== "rivals" && id !== "reviews" && id !== "pictures" && id !== "brand" && id !== "results"
+        ? <Handle type="target" position={Position.Left} style={{ width: 11, height: 11, background: "#fff", border: `1.5px solid ${color}` }} />
+        : null}
+      {id !== "ads" && <Handle type="source" position={Position.Right} style={{ width: 11, height: 11, background: off ? "#fff" : color, border: `1.5px solid ${color}` }} />}
+      <div className="row g6" style={{ height: 34, padding: "0 10px", borderBottom: "1px solid var(--line)" }}>
+        <span style={{ width: 20, height: 20, borderRadius: 6, background: `${color}1A`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{id === "product" ? <ShopifyLogo size={11} /> : <Icon name={m.icon} size={12} color={color} />}</span>
+        <span style={{ fontSize: 9.5, color: "var(--ink-4)", letterSpacing: "0.04em", fontFamily: "ui-monospace, monospace" }}>{m.kind}</span>
+        <span className="xs w5 i1 fill ell">{m.title}</span>
+        {running ? <Icon name="spinner" size={12} className="spin" color={SEL} /> : id === "director" ? <span className="row"><AgentFace kind="analyst" size={16} /><span style={{ marginLeft: -4 }}><AgentFace kind="builder" size={16} /></span></span>
+          : id === "ads" ? <AgentFace kind="qa" size={16} /> : off ? <span className="xs i3">{id === "results" ? "none yet" : "optional"}</span> : <Icon name="check-circle" size={13} weight="fill" color="#1F8A5B" />}
+        {pick && s.phase === "pick" && <button type="button" className="nodrag btn sm" style={{ height: 22, padding: "0 8px", fontSize: 11 }} onClick={() => s.open(id as "rivals" | "reviews" | "pictures")}>{off ? "Add" : "Change"}</button>}
+      </div>
+      {running && <div className="run-bar" />}
+      <div className="col g8" style={{ padding: 10 }}><Body id={id} /></div>
+    </div>
+  );
+}
+
+function Body({ id }: { id: string }) {
+  const s = useApi(), p = s.props;
+  if (id === "product") return (
+    <div className="row g10">
+      {p.image ? <img src={p.image} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} /> : <span style={{ width: 52, height: 52, borderRadius: 8, background: "var(--tray)" }} />}
+      <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{p.product}</span><span className="xs i3">From Shopify · the pack in every ad stays exact</span></span>
+    </div>);
+  if (id === "rivals") return s.chosen.length ? (
+    <>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>{s.chosen.map((r, i) => <MiniAd key={r.id} r={r} letter={L(i)} />)}</div>
+      <span className="xs i3">Each ad borrows one’s hook and layout — never its words</span>
+    </>) : <Hint icon="megaphone" text="Pick ads competitors kept running — 30 days or more means they paid for it week after week" onClick={() => s.open("rivals")} />;
+  if (id === "reviews") return s.reviews.length ? (
+    <div className="col g4">{s.reviews.slice(0, 3).map((v, i) => <span key={v} className="row top g6 xs"><span className="tnum w5" style={{ color: COLOR.reviews, flexShrink: 0 }}>{i + 1}</span><span className="i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{v}”</span></span>)}
+      {s.reviews.length > 3 && <span className="xs i3">+{s.reviews.length - 3} more</span>}</div>)
+    : <Hint icon="msg" text="Paste real reviews — their exact words become the proof in your ads" onClick={() => s.open("reviews")} />;
+  if (id === "pictures") return s.pics.length ? (
+    <div className="row g6">{s.pics.map((x) => <img key={x} src={`/api/assets/${x}?w=480`} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />)}<span className="xs i3">The look and light</span></div>)
+    : <Hint icon="image" text="Add your own photos for the look — the product photo is always used" onClick={() => s.open("pictures")} />;
+  if (id === "brand") return p.identity ? (
+    <div className="col g6">
+      <span className="row g4">{p.identity.colors.slice(0, 6).map((c) => <span key={c} style={{ width: 18, height: 18, borderRadius: 5, background: c, boxShadow: "inset 0 0 0 1px rgba(18,18,18,.12)" }} />)}<span className="xs i3" style={{ marginLeft: 4 }}>{p.identity.filled} of 5 parts</span></span>
+      {p.identity.words.length > 0 && <span className="xs i2 ell">{p.identity.words.map((w) => `“${w}”`).join(" · ")}</span>}
+      <Link href={`/brands/${p.slug}/brand`} className="nodrag xs" style={{ color: "var(--blue)" }}>Open Brand<Icon name="arrow-r" size={10} /></Link>
+    </div>) : <Hint icon="swatches" text="Iris reads your voice, audiences and colours from your store" href={`/brands/${p.slug}/brand`} cta="Read my brand" />;
+  if (id === "results") return p.lessons.length ? (
+    <div className="col g4">{p.lessons.map((l) => <span key={l} className="row top g6 xs i2"><Icon name="check" size={11} color="#1F8A5B" style={{ marginTop: 2, flexShrink: 0 }} /><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{l}</span></span>)}</div>)
+    : <span className="xs i3">What sold in your own ads — learnt once they have run and sold</span>;
+  if (id === "director") return (
+    <>
+      <div className="row g4" style={{ flexWrap: "wrap" }}>{["Audience", "Angle", "Hook", "Words", "Layout"].map((t) => <span key={t} className="xs" style={{ height: 20, padding: "0 7px", borderRadius: 5, background: "var(--tray)", border: "1px solid var(--line)", lineHeight: "18px" }}>{t}</span>)}</div>
+      <span className="xs i3">For <span className="i1 w5">{p.audience}</span> · one recipe an ad</span>
+      <div className="col g4">{s.combos.map((c, i) => { const r = c.rival != null ? s.chosen[c.rival] : null; return (
+        <span key={i} className="row g6 xs" style={{ height: 26, padding: "0 8px", borderRadius: 7, background: "var(--tray)" }}>
+          <span className="w5 i3 tnum" style={{ width: 34 }}>Ad {i + 1}</span>
+          {r ? <span className="row g4" style={{ minWidth: 0, flex: 1 }}><span style={{ width: 16, height: 16, borderRadius: 99, background: COLOR.rivals, color: "#fff", fontSize: 9, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{L(c.rival!)}</span><span className="ell">{r.page}</span></span> : <span className="i3" style={{ flex: 1 }}>Remy’s own angle</span>}
+          {c.review != null && <span className="row g4" style={{ color: COLOR.reviews, flexShrink: 0 }}><Icon name="msg" size={10} color={COLOR.reviews} />{c.review + 1}</span>}
+        </span>); })}</div>
+      {s.phase === "pick" && <span className="row between nodrag"><span className="xs i3">Ads to make</span><div className="seg">{[2, 3, 4, 6].map((k) => <button key={k} type="button" className={`o${s.n === k ? " on" : ""}`} style={{ height: 22, padding: "0 8px" }} onClick={() => s.setCount(k)}>{k}</button>)}</div></span>}
+    </>);
+  // the ads
+  const slots = s.draws.length ? s.draws : Array.from({ length: s.n }, (_, i) => ({ adId: `slot${i}`, i, ref: null, state: s.phase === "write" ? "draw" as const : null }));
+  return (
+    <>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+        {slots.map((d, k) => { const x = d as Draw; return (
+          <div key={x.adId} className="col" style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)" }}>
+            <span style={{ aspectRatio: "4 / 5", background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", border: x.state ? undefined : "1px dashed var(--line-2)" }}>
+              {x.image ? <img src={`${x.image}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: x.state === "fix" ? 0.45 : 1 }} /> : x.state === "fail" ? <Icon name="warning-circle" size={16} color="#C8423B" /> : x.state ? <Icon name="spinner" size={16} className="spin" color="#8B8883" /> : <Icon name="image" size={16} color="#C9C5BF" />}
+              {x.state === "fix" && <span className="xs w5" style={{ position: "absolute", padding: "3px 6px", borderRadius: 6, background: "#fff", fontSize: 10 }}>Otto: redraw</span>}
+            </span>
+            <span className="row between" style={{ padding: "4px 6px", fontSize: 10 }}><span className="i3">Ad {k + 1}</span>
+              {x.state === "done" && x.check?.scores ? <span className="tnum w5" style={{ color: passes(x.check) ? "var(--green)" : "var(--amber)" }}>{totalOf(x.check.scores)}</span> : x.state === "fail" ? <span style={{ color: "var(--red)" }} title={x.error}>failed</span> : x.state === "done" ? <span className="i3">drawn</span> : null}</span>
+          </div>); })}
+      </div>
+      <span className="xs i3">{s.phase === "done" ? "Waiting for your yes on the campaign" : "4:5 feed ads · GPT Image · Otto scores each out of 100, 85 passes"}</span>
+      {s.phase === "done" && <button type="button" className="nodrag btn dark sm" onClick={s.review}>Review them in the campaign<Icon name="arrow-r" size={11} color="#fff" /></button>}
+    </>);
+}
+
+function Hint({ icon, text, onClick, href, cta }: { icon: IconName; text: string; onClick?: () => void; href?: string; cta?: string }) {
+  const inner = <><Icon name={icon} size={14} color="#B5B2AC" /><span className="xs i3" style={{ flex: 1 }}>{text}</span>{cta && <span className="xs w5" style={{ color: "var(--blue)" }}>{cta}</span>}</>;
+  const st: React.CSSProperties = { padding: "10px", borderRadius: 8, border: "1px dashed var(--line-2)", textAlign: "left", alignItems: "flex-start" };
+  return href ? <Link href={href} className="nodrag row g8" style={st}>{inner}</Link> : <button type="button" className="nodrag row g8" style={st} onClick={onClick}>{inner}</button>;
+}
+/** A competitor ad in miniature: its picture, or its first words when only the words are known. */
+function MiniAd({ r, letter }: { r: RivalPick; letter: string }) {
+  return (
+    <span title={`${r.page}${r.days != null ? ` · ran ${r.days} days` : ""}\n${r.text}`} style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 6, overflow: "hidden", background: "#fff", boxShadow: `0 0 0 1px var(--line)` }}>
+      {r.asset ? <img src={`/api/assets/${r.asset}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        : <span style={{ display: "-webkit-box", WebkitLineClamp: 5, WebkitBoxOrient: "vertical", overflow: "hidden", padding: "16px 5px 0", fontSize: 8.5, lineHeight: "11px", fontWeight: 600, color: "var(--ink-2)" }}>{r.text}</span>}
+      <span style={{ position: "absolute", left: 3, top: 3, width: 14, height: 14, borderRadius: 99, background: COLOR.rivals, color: "#fff", fontSize: 8.5, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>
+      {r.days != null && <span style={{ position: "absolute", right: 3, bottom: 3, padding: "0 3px", borderRadius: 3, background: "rgba(18,18,18,.75)", color: "#fff", fontSize: 8, lineHeight: "12px" }}>{r.days}d</span>}
+    </span>);
+}
+
+function PipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<PipeEdgeT>) {
+  const [path] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const c = data?.off ? "#D9D6D1" : data?.color ?? "#C9C5BF";
+  return <>
+    <BaseEdge id={id} path={path} style={{ stroke: c, strokeWidth: data?.off ? 1.3 : 2, strokeDasharray: data?.off ? "4 5" : undefined, strokeLinecap: "round", opacity: data?.flow && !data.off ? 0.35 : 1 }} />
+    {data?.flow && !data.off && <>
+      <path d={path} fill="none" stroke={data.color} strokeWidth={2.4} strokeLinecap="round" className="wire-flow" style={{ pointerEvents: "none" }} />
+      <circle r={4} fill={data.color} style={{ pointerEvents: "none" }}><animateMotion dur="1.3s" repeatCount="indefinite" path={path} /></circle>
+    </>}
+  </>;
+}
+const nodeTypes = { pipe: PipeNode };
+const edgeTypes = { pipe: PipeEdge };
+
+// ---------------------------------------------------------------- pickers
+const tint = (s: string) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 45% 92%)`; };
+/** A competitor ad as it ran: who ran it, its words, its picture when Kaviar has one, and how long they kept paying for it. */
+function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: string | null; on: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} className="col" style={{ textAlign: "left", borderRadius: 12, overflow: "hidden", background: "#fff", boxShadow: on ? "0 0 0 2px var(--ink), 0 8px 20px rgba(18,18,18,.08)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, position: "relative" }}>
+      <span className="row g8" style={{ padding: "10px 10px 6px" }}>
+        <span style={{ width: 26, height: 26, borderRadius: 99, background: tint(r.page), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "var(--ink-2)", flexShrink: 0 }}>{r.page.slice(0, 1).toUpperCase()}</span>
+        <span className="col" style={{ minWidth: 0 }}><span className="xs w5 ell" style={{ color: "var(--ink)" }}>{r.page}</span><span style={{ fontSize: 10, color: "var(--ink-3)" }}>{r.id.startsWith("asset:") ? "Your screenshot" : "Sponsored"}</span></span>
+      </span>
+      <span style={{ padding: "0 10px 8px", fontSize: 12, lineHeight: "16px", color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: r.asset ? 2 : 6, WebkitBoxOrient: "vertical", overflow: "hidden", minHeight: r.asset ? 32 : 96 }}>{r.title ? <b>{r.title} </b> : null}{r.text || " "}</span>
+      {r.asset && <span style={{ aspectRatio: "1 / 1", background: "var(--tray)", display: "block" }}><img src={`/api/assets/${r.asset}?w=480`} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></span>}
+      <span className="row between" style={{ padding: "8px 10px", marginTop: "auto", borderTop: "1px solid var(--line)" }}>
+        <span className="row g4 xs w5 tnum" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)" }}>{r.proven && <Icon name="seal-check" size={12} color="#1F8A5B" />}{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : "–"}</span>
+        <span className="xs i3">{r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : r.asset ? "Image" : "Words only"}</span>
+      </span>
+      {on && <span style={{ position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>}
+    </button>);
+}
+
+function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: string; rivals: RivalPick[]; picked: string[]; onPick: (v: string[]) => void; onAdd: (r: RivalPick) => void; onClose: () => void }) {
+  const proven = rivals.filter((r) => r.proven).length;
+  const [only, setOnly] = useState(proven > 0);
+  const [who, setWho] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const pages = [...new Set(rivals.map((r) => r.page))];
+  const list = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who)).slice(0, 60);
+  const toggle = (id: string) => onPick(picked.includes(id) ? picked.filter((v) => v !== id) : picked.length >= MAX_RIVALS ? picked : [...picked, id]);
+  const upload = async (f?: File) => {
+    if (!f) return;
+    setBusy(true); setErr(null);
+    const fd = new FormData(); fd.set("file", f); fd.set("competitor", "");
+    const r = await addRivalShot(slug, fd).catch((e: Error) => ({ error: e.message, id: undefined }));
+    setBusy(false);
+    if (r.error || !r.id) { setErr(r.error ?? "Couldn’t add it"); return; }
+    onAdd({ id: r.id, page: "Added by you", text: "", title: null, days: null, running: false, reach: null, asset: r.id.slice(6), kind: "image", proven: false });
+  };
+  return (
+    <Modal icon={<Icon name="megaphone" size={16} color={COLOR.rivals} />} title="Winning competitor ads" sub="From Meta’s Ad Library — longest-running first. Pick up to four." onClose={onClose} width={1080}
+      footer={<><button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()} style={{ marginRight: "auto" }}>{busy ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="upload" size={12} />}Add a screenshot</button>
+        <span className="xs i3 tnum">{picked.length} of {MAX_RIVALS} picked</span><button type="button" className="btn dark" onClick={onClose}>Done</button>
+        <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} /></>}>
+      <div className="col g12">
+        <div className="row g8" style={{ flexWrap: "wrap" }}>
+          {proven > 0 && <div className="seg">{([[true, `Ran 30+ days · ${proven}`], [false, `All · ${rivals.length}`]] as const).map(([v, t]) => <button key={t} type="button" className={`o${only === v ? " on" : ""}`} onClick={() => setOnly(v)}>{t}</button>)}</div>}
+          <span style={{ width: 1, height: 20, background: "var(--line)" }} />
+          {[null, ...pages].map((pg) => <button key={pg ?? "all"} type="button" className="chip" style={{ height: 28, ...(who === pg ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }} onClick={() => setWho(pg)}>{pg ?? "Every brand"}</button>)}
+        </div>
+        {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
+        {list.length === 0 ? <div className="col g6" style={{ padding: "30px 0", alignItems: "center" }}><span className="sm i2">No competitor ads yet</span><Link className="btn sm" href={`/brands/${slug}/competitors`}>Read your competitors’ ads<Icon name="arrow-r" size={11} /></Link></div>
+          : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 12, alignItems: "start", maxHeight: "62vh", overflowY: "auto", padding: 2 }}>
+            {list.map((r) => { const at = picked.indexOf(r.id); return <AdCard key={r.id} r={r} letter={at >= 0 ? L(at) : null} on={at >= 0} disabled={at < 0 && picked.length >= MAX_RIVALS} onClick={() => toggle(r.id)} />; })}
+          </div>}
+      </div>
+    </Modal>);
+}
+
+function ReviewPicker({ reviews, onChange, onClose }: { reviews: string[]; onChange: (v: string[]) => void; onClose: () => void }) {
+  const [draft, setDraft] = useState("");
+  const add = () => { const more = splitReviews(draft); if (!more.length) return; onChange([...reviews, ...more.filter((v) => !reviews.includes(v))].slice(0, MAX_REVIEWS)); setDraft(""); };
+  return (
+    <Modal icon={<Icon name="msg" size={16} color={COLOR.reviews} />} title="What customers say" sub="Real reviews only — their exact words become the proof, never changed or made up" onClose={onClose} width={560}
+      footer={<><span className="xs i3 tnum" style={{ marginRight: "auto" }}>{reviews.length} of {MAX_REVIEWS}</span><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
+      <div className="col g8">
+        {reviews.map((v, i) => (
+          <div key={v} className="row top g10" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)" }}>
+            <span className="tnum xs w5" style={{ width: 18, height: 18, borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: COLOR.reviews }}>{i + 1}</span>
+            <span className="sm fill">“{v}”</span>
+            <button type="button" className="btn quiet sm ic" aria-label="Remove" onClick={() => onChange(reviews.filter((y) => y !== v))}><Icon name="x" size={11} /></button>
+          </div>))}
+        {reviews.length < MAX_REVIEWS && <>
+          <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} autoFocus placeholder={"Paste reviews — one per line\nFrom your store, Amazon, emails or comments"} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit" }} />
+          <button type="button" className="btn" style={{ alignSelf: "flex-start" }} disabled={!splitReviews(draft).length} onClick={add}><Icon name="plus" size={12} />Add {splitReviews(draft).length || ""} review{splitReviews(draft).length === 1 ? "" : "s"}</button>
+        </>}
+      </div>
+    </Modal>);
+}
+
+function PicturePicker({ slug, image, pictures, picked, onChange, onClose }: { slug: string; image: string | null; pictures: PicturePick[]; picked: string[]; onChange: (v: string[]) => void; onClose: () => void }) {
+  return (
+    <Modal icon={<Icon name="image" size={16} color={COLOR.pictures} />} title="Your pictures" sub={`The product photo is always used. Pick up to ${MAX_PICS} more for the look and light.`} onClose={onClose} width={760}
+      footer={<><span className="xs i3 tnum" style={{ marginRight: "auto" }}>{picked.length} of {MAX_PICS}</span><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 10, maxHeight: "60vh", overflowY: "auto", padding: 2 }}>
+        {image && <span style={{ position: "relative" }}><img src={image} alt="" style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 10, objectFit: "cover", boxShadow: "0 0 0 2px var(--ink)", display: "block" }} /><span style={{ position: "absolute", left: 6, bottom: 6, padding: "0 5px", borderRadius: 4, fontSize: 10, lineHeight: "16px", background: "rgba(18,18,18,.8)", color: "#fff" }}>Product · always</span></span>}
+        {pictures.map((x) => { const on = picked.includes(x.id); return (
+          <button key={x.id} type="button" title={x.name} disabled={!on && picked.length >= MAX_PICS} onClick={() => onChange(on ? picked.filter((y) => y !== x.id) : [...picked, x.id])} style={{ position: "relative", borderRadius: 10, opacity: !on && picked.length >= MAX_PICS ? 0.45 : 1 }}>
+            <img src={`/api/assets/${x.id}?w=480`} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 10, objectFit: "cover", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", display: "block" }} />
+            {on && <span style={{ position: "absolute", top: 6, right: 6, width: 20, height: 20, borderRadius: 99, background: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" /></span>}
+          </button>); })}
+        {!pictures.length && <Link className="btn quiet sm" href={`/brands/${slug}/assets`}>Add pictures in Brand assets<Icon name="arrow-r" size={11} /></Link>}
+      </div>
+    </Modal>);
 }

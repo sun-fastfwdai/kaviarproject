@@ -5,6 +5,7 @@ import { db, schema } from "../db";
 import { ask, type Block } from "../ai/client";
 import { readAssets } from "@/lib/assets/storage";
 import { marketContext } from "../research/context";
+import { getIdentity } from "../brand/identity";
 import type { AdConcept, AdPlan } from "../db/schema";
 
 /**
@@ -82,7 +83,10 @@ export async function planAds(brandId: string, input: PlanIn): Promise<AdPlan> {
   const n = Math.min(8, Math.max(1, x.lines.length ? Math.min(input.n, x.lines.length) : input.n));
   const lines = x.lines.slice(0, n);
   const pos = x.market?.positioning ?? null;
+  const id = await getIdentity(brandId).catch(() => null);
   const profile = x.b?.onboarding?.profile, palette = (x.b?.onboarding?.analysis?.palette ?? []).map((c) => `${c.role}: ${c.hex}`);
+  // The Brand page's colours, voice and words — what the brand confirmed — come before anything read at onboarding.
+  if (id?.colors.length) palette.splice(0, palette.length, ...id.colors.map((c) => `${c.role}: ${c.hex}`));
 
   // ---- Brand intelligence and creative strategy (Iris). She sees the pack itself, so what is printed on it is a fact she can use.
   const pack: Block[] = /^https:\/\//.test(input.imageUrl) ? [{ type: "text", text: "The real pack:" }, { type: "image", source: { type: "url", url: input.imageUrl } }] : [];
@@ -103,7 +107,7 @@ Plain words. No hype.`,
       { type: "text", text: JSON.stringify({
         brandNameGiven: x.brand, alsoWritten: x.b?.name ?? null, category: x.b?.category ?? x.pr?.type ?? null, website: x.b?.website ?? null,
         product: input.product,
-        brandKit: { tone: profile?.tone?.value ?? null, look: profile?.palette?.value ?? null, colours: palette },
+        brandKit: { tone: id?.tone || profile?.tone?.value || null, look: profile?.palette?.value ?? null, colours: palette, wordsWeUse: id?.use ?? [], wordsWeAvoid: id?.avoid ?? [], whatMakesUsSpecial: id?.claims ?? [], fonts: id ? [id.fonts.heading, id.fonts.body].filter(Boolean) : [] },
         research: x.market ? { positioning: pos?.statement ?? null, primaryBuyer: pos?.primaryBuyer ?? null, pillars: pos?.pillars ?? [], proofPoints: pos?.proofWeCanUse ?? [], voice: voiceOf(pos?.voice) || null, stayAwayFrom: pos?.stayAwayFrom ?? [],
           buyers: x.market.buyers.slice(0, 4), competitorsSay: x.market.competitorsSay.slice(0, 8), gapsNobodyOwns: x.market.gapsNobodyOwns } : null,
         campaign: x.of ? { brief: cut(x.of.brief, 600), audience: cut(x.of.audience, 300) } : null,
