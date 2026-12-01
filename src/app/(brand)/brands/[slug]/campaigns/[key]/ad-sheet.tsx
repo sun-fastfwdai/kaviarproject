@@ -34,7 +34,7 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="scrim fx" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, width: "auto", height: "auto", zIndex: 60, padding: 24 }}>
-      <div role="dialog" aria-modal="true" aria-label={ad.headline || ad.hook} className="col" style={{ width: "min(1040px, 100%)", maxHeight: "calc(100vh - 48px)", background: "#fff", borderRadius: 18, overflow: "hidden", boxShadow: "0 24px 64px rgba(18,18,18,.22)" }}>
+      <div role="dialog" aria-modal="true" aria-label={ad.headline || ad.hook} className="col" style={{ width: "min(1040px, 100%)", height: "min(820px, calc(100vh - 48px))", background: "#fff", borderRadius: 18, overflow: "hidden", boxShadow: "0 24px 64px rgba(18,18,18,.22)" }}>
         <div className="row g10" style={{ padding: "14px 16px 14px 20px", borderBottom: "1px solid var(--line)", flexShrink: 0 }}>
           <span className="row g6 xs w5" style={{ color: status[1] }}><span style={{ width: 7, height: 7, borderRadius: 99, background: status[2] }} />{status[0]}</span>
           <span className="sm w5 ell fill" style={{ minWidth: 0 }}>{ad.headline || ad.hook}</span>
