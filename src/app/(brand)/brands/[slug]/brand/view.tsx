@@ -106,7 +106,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
           <div className="col" style={{ marginTop: 8 }}>
             {tab === "company" && <>
               <Section title="What we do" desc="A direct, fluff-free line on what your business does.">
-                <Area value={v.what} onChange={(x) => set({ what: x })} rows={3} placeholder="What you sell, to whom, and how it’s different" />
+                <Area value={v.what} onChange={(x) => set({ what: x })} rows={2} placeholder="What you sell, to whom, and how it’s different" />
               </Section>
               <Section title="What makes us special" desc="The claims only you can make. Every one must be true.">
                 <Rows items={v.claims} onChange={(claims) => set({ claims })} placeholder="Something only you can say" max={8} add="Add a claim" />
@@ -139,7 +139,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
                     <span className="row between"><span className="xs i2 w5">Audience name</span><Bin onClick={() => set({ audiences: v.audiences.filter((_, j) => j !== i) })} /></span>
                     <Line value={a.name} onChange={(x) => set({ audiences: v.audiences.map((y, j) => (j === i ? { ...y, name: x.slice(0, 80) } : y)) })} placeholder="e.g. Adult hormonal-acne women" />
                     <span className="xs i2 w5">Additional context <span className="i3" style={{ fontWeight: 400 }}>· optional</span></span>
-                    <Area value={a.context} onChange={(x) => set({ audiences: v.audiences.map((y, j) => (j === i ? { ...y, context: x.slice(0, 400) } : y)) })} rows={2} placeholder="Who they are, what they want, how they feel" />
+                    <Area value={a.context} onChange={(x) => set({ audiences: v.audiences.map((y, j) => (j === i ? { ...y, context: x.slice(0, 400) } : y)) })} rows={4} placeholder="Who they are, what they want, how they feel" />
                   </div>))}
                 </div>
                 {v.audiences.length < 8 && <AddRow label="Add an audience" onClick={() => set({ audiences: [...v.audiences, { name: "", context: "" }] })} />}
