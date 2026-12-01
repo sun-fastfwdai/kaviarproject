@@ -112,6 +112,7 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
     system: `You are Remy, Kaviar's creative director. You write ${combos.length} static Facebook and Instagram ads for one campaign of a brand. The brand chose what to build them from, and each ad has its own recipe in "ads":
 - competitorAd: an ad a competitor kept paying for (it ran for the days shown — the nearest public sign it sells). Take its STRUCTURE only: the kind of hook (a question, a blunt claim, a problem called out, a number, a routine), its angle and the order of its ideas. Never copy its sentences, brand, product, claims or offer. When its picture is shown, this ad's picture will be built on that layout — write words that fit it.
 - review: what a real customer said about this brand. When "mayQuote" is true (the brand's own store published it), use it as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. When it is false (a public site such as Trustpilot or Reddit), take its point as the proof but say it in the ad's own words — no quotation marks, never name the site or the person. Never change, merge or invent what a customer said; never add a name or a star rating.
+- review with "need" instead of words: something competitors' buyers praise, complain about or still want. This ad answers that need for this brand's product — in the ad's own words, never naming or hinting at the competitor or its buyers.
 - With neither, choose a distinct angle yourself.
 Rules: this brand's product and facts only; no medical, cure or guaranteed-result claims; no invented discount, number, award or rating; the brand's guidelines come first; every ad a different hook; plain, specific words in the brand's voice. Write in English.`,
     content: [...blocks, { type: "text", text: JSON.stringify({
@@ -119,7 +120,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
       guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
       ads: combos.map((c, i) => ({ ad: i + 1,
         competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title } : null,
-        review: c.review != null ? { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source } : null })),
+        review: c.review != null ? (pick.reviews[c.review].kind === "need" ? { need: pick.reviews[c.review].text } : { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source }) : null })),
     }) }],
     schema: MixOut,
     maxTokens: 6000,
@@ -138,7 +139,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
   const made = await db.insert(schema.ads).values(list.map(({ c, a }, i) => ({
     batchId: batchId!, brandId, position: start + i, format: "static" as const, hook: clean(a.hook, 120), primaryText: clean(a.primaryText, 1200), headline: clean(a.headline, 80),
     cta: a.cta, offer: "No offer", product: p.c.product, imageUrl: p.image,
-    why: clean([c.rival != null ? `${a.borrowed || "Hook and layout"} from ${pick.rivals[c.rival].page}${pick.rivals[c.rival].days != null ? ` (ran ${pick.rivals[c.rival].days} days)` : ""}` : "", c.review != null ? (pick.reviews[c.review].quotable ? "proof from a customer review" : `proof from a ${pick.reviews[c.review].source} review`) : ""].filter(Boolean).join(" · ") || "Remy’s own angle", 240),
+    why: clean([c.rival != null ? `${a.borrowed || "Hook and layout"} from ${pick.rivals[c.rival].page}${pick.rivals[c.rival].days != null ? ` (ran ${pick.rivals[c.rival].days} days)` : ""}` : "", c.review != null ? (pick.reviews[c.review].kind === "need" ? `answers a need ${pick.reviews[c.review].source.split(" · ")[0]} voiced` : pick.reviews[c.review].quotable ? "proof from a customer review" : `proof from a ${pick.reviews[c.review].source} review`) : ""].filter(Boolean).join(" · ") || "Remy’s own angle", 240),
   }))).returning({ id: schema.ads.id });
   const adIds = made.map((m) => m.id);
   const sources: Record<string, MixSource> = Object.fromEntries(list.map(({ c }, i) => [adIds[i], {

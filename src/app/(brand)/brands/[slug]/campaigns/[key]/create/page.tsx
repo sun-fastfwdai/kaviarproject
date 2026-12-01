@@ -6,6 +6,7 @@ import { getIdentity } from "@/lib/brand/identity";
 import { hfPrices } from "@/lib/creative/higgsfield";
 import { aiReady } from "@/lib/ai/client";
 import { read } from "@/lib/seo/run";
+import { getCompete } from "@/lib/seo/bench";
 import { Bar } from "@/components/shell/parts";
 import { CreateAds } from "./view";
 
@@ -22,10 +23,12 @@ export default async function CreateAdsPage({ params }: PageProps<"/brands/[slug
   const plans = await getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone });
   const p = plans.list.find((x) => x.key === decodeURIComponent(key));
   if (!p) notFound();
-  const [inputs, prices, identity, notes] = await Promise.all([
+  const [inputs, prices, identity, notes, compete] = await Promise.all([
     mixInputs(brand.id, p.c.product, p.key), hfPrices().catch(() => null), getIdentity(brand.id),
     read<{ lessons?: { dimension: string; lesson: string; strength: string }[] }>(brand.id, "insights").catch(() => null),
+    getCompete(brand.id).catch(() => null),
   ]);
+  const competitors = [...new Set([...(compete?.rivals ?? []).map((r) => r.name), ...inputs.rivals.filter((r) => !r.id.startsWith("asset:")).map((r) => r.page)])].slice(0, 8);
   const page = `/brands/${slug}/campaigns/${encodeURIComponent(p.key)}`;
   const audience = p.c.kind === "warm" ? "Your buyers" : p.c.kind === "lookalike" ? "People like your buyers" : p.reason === "own" ? p.c.why : "New people";
   return (
@@ -34,7 +37,7 @@ export default async function CreateAdsPage({ params }: PageProps<"/brands/[slug
       <CreateAds slug={slug} planKey={p.key} title={p.title} product={p.c.product} price={p.c.price} image={p.image} back={page} ai={aiReady()} audience={audience} currency={brand.currency ?? "USD"}
         rivals={inputs.rivals} pictures={inputs.pictures} saved={inputs.saved} note={inputs.note} each={prices?.photos.ads ?? null}
         identity={identity ? { filled: [identity.what, identity.tone, identity.category, identity.audiences.length, identity.colors.length].filter(Boolean).length, colors: identity.colors.map((c) => c.hex), words: identity.use.slice(0, 8), avoid: identity.avoid.slice(0, 8), audiences: identity.audiences.slice(0, 5) } : null}
-        lessons={(notes?.lessons ?? []).filter((l) => l.strength !== "Weak").map((l) => l.lesson).slice(0, 3)} />
+        lessons={(notes?.lessons ?? []).filter((l) => l.strength !== "Weak").map((l) => l.lesson).slice(0, 3)} competitors={competitors} />
     </>
   );
 }

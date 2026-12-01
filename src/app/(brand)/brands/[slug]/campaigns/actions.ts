@@ -18,7 +18,7 @@ import { META_URL_PARAMS } from "@/lib/sync/attribution";
 import { readAssets } from "@/lib/assets/storage";
 import { createPausedCampaign } from "@/lib/meta/apply";
 import { mixInputs, pictureAssets, writeMix } from "@/lib/growth/mix";
-import { findReviews } from "@/lib/growth/reviews";
+import { competitorNeeds, findReviews } from "@/lib/growth/reviews";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import { planAds as planCreative } from "@/lib/creative/adplan";
 import { ctGet, ctReady, ctRender, ctToken, publicPicture, type CtRender } from "@/lib/creative/creatomate";
@@ -379,7 +379,7 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   const have = await mixInputs(brand.id, p.c.product, key);
   const rivals = input.rivals.map((id) => have.rivals.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => Boolean(r)).slice(0, 4);
   // A pasted review is the brand's own to quote; a found one keeps where it came from (and whether it may be quoted).
-  const reviews: Quote[] = (Array.isArray(input.reviews) ? input.reviews : []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : { text: String(v?.text ?? ""), source: String(v?.source ?? "The web").slice(0, 40), url: typeof v?.url === "string" ? v.url.slice(0, 400) : null, quotable: v?.quotable === true }))
+  const reviews: Quote[] = (Array.isArray(input.reviews) ? input.reviews : []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : { text: String(v?.text ?? ""), source: String(v?.source ?? "The web").slice(0, 60), url: typeof v?.url === "string" ? v.url.slice(0, 400) : null, quotable: v?.quotable === true && v?.kind !== "need", ...(v?.kind === "need" ? { kind: "need" as const } : {}) }))
     .map((q) => ({ ...q, text: q.text.replace(/\s+/g, " ").trim().slice(0, 400) })).filter((q) => q.text.length >= 8).slice(0, 4);
   const pictures = await pictureAssets(brand.id, me.id, (Array.isArray(input.pictures) ? input.pictures : []).filter((k) => have.pictures.some((x) => x.key === k)).slice(0, 3));
   const note = String(input.note ?? "").trim().slice(0, 600), count = Math.min(6, Math.max(1, Math.round(Number(input.count) || 3)));
@@ -509,10 +509,18 @@ export async function uploadPicture(slug: string, form: FormData): Promise<{ key
 }
 
 /** Customers' words for this campaign's product: from the brand's own product pages, and from the public web. */
-export async function findReviewsFor(slug: string, key: string): Promise<{ store: Quote[]; web: Quote[]; app: string | null; error?: string }> {
+export async function findReviewsFor(slug: string, key: string): Promise<{ store: Quote[]; web: Quote[]; app: string | null; trustpilot: { ready: boolean; found: boolean; reviews: number | null; score: number | null } | null; error?: string }> {
   await requireMember();
   const { brand, p } = await planOf(slug, key);
-  if (!p) return { store: [], web: [], app: null, error: "That campaign is no longer there." };
-  const r = await findReviews(brand.id, p.c.product).catch((e: Error) => ({ store: [], web: [], app: null, host: null, error: e.message }));
-  return { store: r.store, web: r.web, app: r.app };
+  if (!p) return { store: [], web: [], app: null, trustpilot: null, error: "That campaign is no longer there." };
+  const r = await findReviews(brand.id, p.c.product).catch((e: Error) => ({ store: [], web: [], app: null, host: null, trustpilot: null, error: e.message }));
+  return { store: r.store, web: r.web, app: r.app, trustpilot: r.trustpilot };
+}
+/** What competitors' buyers praise, complain about and want — needs for this campaign's ads to answer. */
+export async function learnFromCompetitors(slug: string, key: string, names: string[]): Promise<{ needs: Quote[]; error?: string }> {
+  await requireMember();
+  const { brand, p } = await planOf(slug, key);
+  if (!p) return { needs: [], error: "That campaign is no longer there." };
+  const needs = await competitorNeeds(brand.id, (Array.isArray(names) ? names : []).map((n) => String(n).slice(0, 60)), p.c.product).catch(() => []);
+  return needs.length ? { needs } : { needs, error: "Nothing came back about their buyers — try other competitors." };
 }

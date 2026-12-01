@@ -3,7 +3,8 @@
  * public web (Trustpilot, Reddit, Amazon…) they lend an ad their point, said in the ad's own words, because quoting them needs the
  * site's and the reviewer's permission. Pure (tested).
  */
-export type Quote = { text: string; source: string; url?: string | null; stars?: number | null; quotable: boolean };
+/** `kind` "need": not a review of this brand but a need competitors' buyers voiced — the ad answers it and never names who said it. */
+export type Quote = { text: string; source: string; url?: string | null; stars?: number | null; quotable: boolean; kind?: "review" | "need" };
 
 const strip = (s: string) => s.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, "\"").replace(/&#39;|&#x27;|&rsquo;/g, "’").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
 const APPS: [RegExp, string][] = [[/judge\.me|jdgm-/i, "Judge.me"], [/yotpo/i, "Yotpo"], [/okendo/i, "Okendo"], [/loox/i, "Loox"], [/stamped\.io|stamped-/i, "Stamped"], [/reviews\.io|reviewsio/i, "REVIEWS.io"], [/spr-review|productreviews\.shopifycdn/i, "Shopify Product Reviews"], [/klaviyo.*review|kl-review/i, "Klaviyo Reviews"]];

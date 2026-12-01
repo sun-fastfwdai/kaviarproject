@@ -16,7 +16,7 @@ import type { PicSource, PicturePick, RivalPick } from "@/lib/growth/mix";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import type { AdPlan } from "@/lib/db/schema";
 import { passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
-import { addRivalShot, findReviewsFor, mixAds, uploadPicture } from "../../actions";
+import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPicture } from "../../actions";
 
 /**
  * Create ads as a pipeline on a canvas, the way Shoots works: every data source is a node — the product from Shopify, competitor ads that
@@ -28,6 +28,7 @@ type Props = {
   slug: string; planKey: string; title: string; product: string; price: number; image: string | null; back: string; ai: boolean; audience: string; currency: string;
   rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string; each: number | null;
   identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
+  competitors: string[]; // the brand's competitors by name, to learn from their buyers' reviews
 };
 type Draw = { adId: string; i: number; ref: string | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string };
 type Phase = "pick" | "write" | "draw" | "done";
@@ -143,7 +144,7 @@ function Studio(props: Props) {
       </div>
 
       {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
-      {picker === "reviews" && <ReviewPicker slug={slug} planKey={planKey} reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} />}
+      {picker === "reviews" && <ReviewPicker slug={slug} planKey={planKey} reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} competitors={[...new Set([...chosen.map((r) => r.page), ...props.competitors])].slice(0, 8)} preset={[...new Set(chosen.map((r) => r.page))].slice(0, 3)} />}
       {picker === "pictures" && <PicturePicker slug={slug} product={props.product} image={image} pictures={allPics} picked={pics} onChange={setPics} onAdd={(x) => { setExtraPics((v) => [x, ...v]); setPics((v) => (v.length >= MAX_PICS ? v : [...v, x.key])); }} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
     </div>
@@ -197,7 +198,7 @@ function Body({ id }: { id: string }) {
       <span className="xs i3">Hook and layout — never the words</span>
     </>) : <Hint icon="megaphone" text="Ads competitors kept running 30+ days" onClick={() => s.open("rivals")} />;
   if (id === "reviews") return s.reviews.length ? (
-    <div className="col g4">{s.reviews.slice(0, 3).map((v, i) => <span key={v.text} className="row top g6 xs"><span className="tnum w5" style={{ color: COLOR.reviews, flexShrink: 0 }}>{i + 1}</span><span className="col" style={{ minWidth: 0 }}><span className="i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{v.text}”</span><span className="i3" style={{ fontSize: 10 }}>{v.source}{v.quotable ? "" : " · its point, not quoted"}</span></span></span>)}
+    <div className="col g4">{s.reviews.slice(0, 3).map((v, i) => <span key={v.text} className="row top g6 xs"><span className="tnum w5" style={{ color: COLOR.reviews, flexShrink: 0 }}>{i + 1}</span><span className="col" style={{ minWidth: 0 }}><span className="i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{v.text}”</span><span className="row g4 i3" style={{ fontSize: 10 }}>{/trustpilot/i.test(v.source) && <TpMark size={10} />}{v.source}{v.kind === "need" ? " · a need to answer" : v.quotable ? "" : " · its point, not quoted"}</span></span></span>)}
       {s.reviews.length > 3 && <span className="xs i3">+{s.reviews.length - 3} more</span>}</div>)
     : <Hint icon="msg" text="From your store and the web — Kaviar finds them" onClick={() => s.open("reviews")} />;
   if (id === "pictures") return s.pics.length ? (
@@ -339,9 +340,10 @@ const QuoteRow = ({ q, i, on, onClick, disabled }: { q: Quote; i?: number; on?: 
     {i != null ? <span className="tnum xs w5" style={{ width: 18, height: 18, borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: COLOR.reviews }}>{i + 1}</span>
       : <span style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, background: on ? "var(--ink)" : "#fff", boxShadow: on ? "none" : "inset 0 0 0 1.5px var(--line-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>{on && <Icon name="check" size={11} color="#fff" />}</span>}
     <span className="col g4 fill" style={{ minWidth: 0 }}>
-      <span className="sm">“{q.text}”</span>
-      <span className="row g6 xs i3">{q.stars ? <span style={{ color: "#B7791F" }}>{"★".repeat(Math.round(q.stars))}</span> : null}<span>{q.source}</span>{q.url && <a href={q.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: "var(--blue)" }}>Open<Icon name="external" size={9} /></a>}
-        {!q.quotable && <span style={{ padding: "0 5px", borderRadius: 4, background: "var(--amber-bg)", color: "var(--amber)" }} title="Quoting a public site’s review in an ad needs the site’s and the reviewer’s permission — Remy uses its point in the ad’s own words">its point, not quoted</span>}</span>
+      <span className="sm">{q.kind === "need" ? q.text : `“${q.text}”`}</span>
+      <span className="row g6 xs i3">{q.stars ? <span style={{ color: /trustpilot/i.test(q.source) ? "#00B67A" : "#B7791F" }}>{"★".repeat(Math.round(q.stars))}</span> : null}{/trustpilot/i.test(q.source) && <TpMark size={11} />}<span>{q.source}</span>{q.url && <a href={q.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: "var(--blue)" }}>Open<Icon name="external" size={9} /></a>}
+        {q.kind === "need" ? <span style={{ padding: "0 5px", borderRadius: 4, background: "var(--blue-bg)", color: "var(--blue)" }} title="Something competitors' buyers want — your ad answers it, never naming them">a need to answer</span>
+          : !q.quotable && <span style={{ padding: "0 5px", borderRadius: 4, background: "var(--amber-bg)", color: "var(--amber)" }} title="Quoting a public site’s review in an ad needs the site’s and the reviewer’s permission — Remy uses its point in the ad’s own words">its point, not quoted</span>}</span>
     </span>
   </button>);
 
@@ -350,15 +352,19 @@ const QuoteRow = ({ q, i, on, onClick, disabled }: { q: Quote; i?: number; on?: 
  * searches the public web — Trustpilot, Amazon, Reddit and others. The store's reviews are quoted word for word; a public site's review
  * lends its point, said in the ad's own words. The brand can also paste its own.
  */
-function ReviewPicker({ slug, planKey, reviews, onChange, onClose }: { slug: string; planKey: string; reviews: Quote[]; onChange: (v: Quote[]) => void; onClose: () => void }) {
+function ReviewPicker({ slug, planKey, reviews, onChange, onClose, competitors, preset }: { slug: string; planKey: string; reviews: Quote[]; onChange: (v: Quote[]) => void; onClose: () => void; competitors: string[]; preset: string[] }) {
   const [draft, setDraft] = useState("");
-  const [found, setFound] = useState<{ store: Quote[]; web: Quote[]; app: string | null } | null>(null);
+  const [found, setFound] = useState<{ store: Quote[]; web: Quote[]; app: string | null; trustpilot: { ready: boolean; found: boolean; reviews: number | null; score: number | null } | null } | null>(null);
+  const [who, setWho] = useState<string[]>(preset.length ? preset : competitors.slice(0, 2));
+  const [needs, setNeeds] = useState<Quote[] | null>(null);
+  const [learning, setLearning] = useState(false);
+  const learn = () => { setLearning(true); setErr(null); learnFromCompetitors(slug, planKey, who).then((r) => { setNeeds(r.needs); if (r.error) setErr(r.error); }).catch((e: Error) => setErr(e.message)).finally(() => setLearning(false)); };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const has = (q: Quote) => reviews.some((x) => x.text === q.text);
   const toggle = (q: Quote) => onChange(has(q) ? reviews.filter((x) => x.text !== q.text) : reviews.length >= MAX_REVIEWS ? reviews : [...reviews, q]);
   const add = () => { const more = splitReviews(draft).map((text) => ({ text, source: "Pasted", quotable: true })); if (!more.length) return; onChange([...reviews, ...more.filter((v) => !has(v))].slice(0, MAX_REVIEWS)); setDraft(""); };
-  const find = () => { setBusy(true); setErr(null); findReviewsFor(slug, planKey).then((r) => { if (r.error) setErr(r.error); setFound({ store: r.store, web: r.web, app: r.app }); }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false)); };
+  const find = () => { setBusy(true); setErr(null); findReviewsFor(slug, planKey).then((r) => { if (r.error) setErr(r.error); setFound({ store: r.store, web: r.web, app: r.app, trustpilot: r.trustpilot }); }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false)); };
   return (
     <Modal icon={<Icon name="msg" size={16} color={COLOR.reviews} />} title="What customers say" sub="Real customers only — found on your store and the web, or pasted by you" onClose={onClose} width={720}
       footer={<><span className="xs i3 tnum" style={{ marginRight: "auto" }}>{reviews.length} of {MAX_REVIEWS} picked</span><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
@@ -374,10 +380,20 @@ function ReviewPicker({ slug, planKey, reviews, onChange, onClose }: { slug: str
           <div className="col g6"><span className="row g6 xs i2 w5"><ShopifyLogo size={11} />From your store{found.app ? ` · ${found.app}` : ""}<span className="i3" style={{ fontWeight: 400 }}>· quoted word for word</span></span>
             {found.store.length ? found.store.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
               : <span className="xs i3" style={{ padding: "6px 2px" }}>{found.app ? `${found.app} loads its reviews in the shopper’s browser, so they aren’t in the page Kaviar reads — paste your best ones below` : "Your product pages show no reviews — a review app such as Judge.me puts them there"}</span>}</div>
-          <div className="col g6"><span className="row g6 xs i2 w5"><Icon name="globe" size={11} />From the web<span className="i3" style={{ fontWeight: 400 }}>· their point, in the ad’s own words</span></span>
+          <div className="col g6"><span className="row g6 xs i2 w5"><Icon name="globe" size={11} />From the web and Trustpilot<span className="i3" style={{ fontWeight: 400 }}>· their point, in the ad’s own words</span>
+              <span className="row g4 xs i3" style={{ marginLeft: "auto", fontWeight: 400 }}><TpMark size={11} />{found.trustpilot?.found ? `Trustpilot · ${found.trustpilot.score ?? "–"} · ${found.trustpilot.reviews ?? 0} reviews` : found.trustpilot?.ready ? "Not on Trustpilot" : "Trustpilot not connected"}</span></span>
             {found.web.length ? found.web.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
               : <span className="xs i3" style={{ padding: "6px 2px" }}>No public reviews found for this product</span>}</div>
         </>}
+        <div className="col g8" style={{ padding: 12, borderRadius: 12, border: "1px solid var(--line)" }}>
+          <span className="col"><span className="sm w5">Learn from competitors’ buyers</span><span className="xs i3">What their reviews praise, complain about and still want — your ads answer it, never naming them</span></span>
+          <div className="row g6" style={{ flexWrap: "wrap" }}>
+            {competitors.map((n) => { const on = who.includes(n); return <button key={n} type="button" className="chip" onClick={() => setWho(on ? who.filter((x) => x !== n) : who.length >= 3 ? who : [...who, n])} style={{ height: 28, ...(on ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }}>{on && <Icon name="check" size={11} color="#fff" />}{n}</button>; })}
+            {!competitors.length && <span className="xs i3">Add competitors in Market › Competitors, or pick competitor ads above</span>}
+            <button type="button" className="btn sm" style={{ marginLeft: "auto" }} disabled={learning || !who.length} onClick={learn}>{learning ? <Icon name="spinner" size={12} className="spin" /> : <AgentFace kind="analyst" size={14} />}{learning ? "Reading their reviews…" : needs ? "Look again" : "What their buyers want"}</button>
+          </div>
+          {needs && (needs.length ? needs.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />) : <span className="xs i3">Nothing found about their buyers</span>)}
+        </div>
         {reviews.length < MAX_REVIEWS && <div className="col g6"><span className="xs i2 w5">Paste your own</span>
           <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} placeholder={"One review per line — from emails, DMs or your review app"} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit" }} />
           <button type="button" className="btn sm" style={{ alignSelf: "flex-start" }} disabled={!splitReviews(draft).length} onClick={add}><Icon name="plus" size={12} />Add {splitReviews(draft).length || ""}</button></div>}
@@ -451,4 +467,10 @@ function PicturePicker({ slug, product, image, pictures, picked, onChange, onAdd
         </div>
       </div>
     </Modal>);
+}
+
+/** Trustpilot's mark — a star on its green — beside a review that came from Trustpilot. */
+function TpMark({ size = 12 }: { size?: number }) {
+  return <span title="From Trustpilot" aria-label="Trustpilot" style={{ width: size, height: size, borderRadius: 2, background: "#00B67A", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+    <svg width={size * 0.78} height={size * 0.78} viewBox="0 0 24 24" aria-hidden><path fill="#fff" d="M12 2.5l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9.7l7.1-.6z" /></svg></span>;
 }
