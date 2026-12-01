@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getBrand } from "@/lib/queries/brands";
 import { getPlans, planExtras } from "@/lib/growth/plans";
 import { Bar } from "@/components/shell/parts";
+import { ctReady, ctToken } from "@/lib/creative/creatomate";
 import { PlanView } from "./view";
 
 export const metadata = { title: "Campaign" };
@@ -18,7 +19,7 @@ export default async function PlanPage({ params }: PageProps<"/brands/[slug]/cam
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: plan.title }]} />
-      <PlanView slug={slug} currency={plans.currency} plan={plan} ads={x.ads} results={x.results} adStats={x.adStats} made={x.made} changes={x.pilot.changes} />
+      <PlanView slug={slug} currency={plans.currency} plan={plan} ads={x.ads} results={x.results} adStats={x.adStats} made={x.made} changes={x.pilot.changes} variants={x.variants} ct={{ ready: ctReady(), editor: Boolean(ctReady() && ctToken()) }} />
     </>
   );
 }

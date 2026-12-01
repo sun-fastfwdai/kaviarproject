@@ -18,6 +18,7 @@ import type { Results } from "@/lib/queries/growth";
 import { decide } from "../../optimize/actions";
 import { setAdStatus } from "../../creative/actions";
 import { approvePlanFor, changeBudgetOnMeta, deleteOwnPlan, metaCheck, placeStep, sendPictures, setPlanBudget, switchPlan } from "../actions";
+import { Editor, Variants } from "./creatomate";
 
 /**
  * One campaign, laid out the way an ad platform shows it: its name and delivery, its settings, what this campaign alone has brought back,
@@ -27,6 +28,7 @@ import { approvePlanFor, changeBudgetOnMeta, deleteOwnPlan, metaCheck, placeStep
 type Props = {
   slug: string; currency: string; plan: PlanCard; ads: PlanAd[]; results: PlanExtras["results"];
   adStats: Record<string, Results & { status: string | null }>; made: Record<string, MixSource>; changes: PlanExtras["pilot"]["changes"];
+  variants: PlanExtras["variants"]; ct: { ready: boolean; editor: boolean }; // Creatomate: rendering, and its editor
 };
 const AUDIENCE = { warm: "Your buyers", lookalike: "People like your buyers", cold: "New people" } as const;
 /** What Meta says about one ad, in plain words. */
@@ -36,7 +38,7 @@ const META_STATE: Record<string, [string, string]> = {
 };
 const COLS = "minmax(260px, 3fr) 120px 52px 80px 60px 88px 64px 150px";
 
-export function PlanView({ slug, currency, plan: p, ads, results, adStats, made, changes }: Props) {
+export function PlanView({ slug, currency, plan: p, ads, results, adStats, made, changes, variants, ct }: Props) {
   const base = `/brands/${slug}`, router = useRouter(), create = `${base}/campaigns/${encodeURIComponent(p.key)}/create`;
   const [busy, start] = useTransition();
   const [doing, setDoing] = useState<string | null>(null);
@@ -44,6 +46,7 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
   const [work, setWork] = useState<Work | null>(null);
   const [confirm, setConfirm] = useState<false | "place" | "on" | "off" | "budget">(false);
   const [open, setOpen] = useState<PlanAd | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [check, setCheck] = useState<{ ready: Ready | null; link: string | null; advice: PlaceAdvice | null } | "asking" | null>(null);
   const [sending, setSending] = useState(false);
   const [sentNote, setSentNote] = useState<string | null>(null);
@@ -227,7 +230,8 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
         const r = st && st.spend > 0 ? st.revenue / st.spend : null;
         return (
           <Modal icon={<AgentFace kind="builder" size={18} />} title={a.headline || a.hook} sub={a.status === "review" ? "Waiting for your yes" : on ? "On Meta" : "Approved"} onClose={() => setOpen(null)} width={820}
-            footer={<>{p.ads && <Link className="btn quiet" href={`${base}/creative/${p.ads.batchId}`} style={{ marginRight: "auto" }}><Icon name="pencil" size={12} />Edit in studio</Link>}
+            footer={<>{ct.editor && !on ? <button type="button" className="btn" style={{ marginRight: "auto" }} onClick={() => { setEditing(a.id); setOpen(null); }}><Icon name="pencil" size={12} />Final touch</button>
+                : p.ads && <Link className="btn quiet" href={`${base}/creative/${p.ads.batchId}`} style={{ marginRight: "auto" }}><Icon name="pencil" size={12} />Edit in studio</Link>}
               {a.status === "review" ? <><button type="button" className="btn" disabled={busy} onClick={() => { review(a.id, "rejected"); setOpen(null); }}>Reject</button><button type="button" className="btn dark" disabled={busy} onClick={() => { review(a.id, "approved"); setOpen(null); }}><Icon name="check" size={12} color="#fff" />Approve</button></>
                 : <button type="button" className="btn dark" onClick={() => setOpen(null)}>Close</button>}</>}>
             <div className="row top g20" style={{ flexWrap: "wrap" }}>
@@ -248,6 +252,7 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
                     <span className="col" style={{ minWidth: 0 }}><span className="xs w5">{src.rival.page}{src.rival.days != null ? ` · ran ${src.rival.days} days` : ""}</span><span className="xs i3" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{src.rival.text}</span><span className="xs i2">Its hook and layout</span></span></span>}
                   {src.review && <span className="col" style={{ padding: 10, borderRadius: 10, background: "var(--tray)" }}><span className="xs i2">“{src.review}”</span><span className="xs i3">A customer’s words — the proof</span></span>}
                 </div>}
+                {ct.ready && a.image && <Variants slug={slug} planKey={p.key} adId={a.id} have={variants[a.id] ?? {}} />}
                 {c?.scores && <div className="row g10" style={{ padding: 10, borderRadius: 10, background: passes(c) ? "var(--green-bg)" : "var(--amber-bg)" }}>
                   <AgentFace kind="qa" size={22} /><span className="col fill"><span className="sm w5 tnum" style={{ color: passes(c) ? "var(--green)" : "var(--amber)" }}>Otto · {totalOf(c.scores)} of 100</span>{c.note && <span className="xs i2">{c.note}</span>}</span></div>}
               </div>
@@ -310,6 +315,7 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
             <span key={k} className="row between g12 sm" style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}><span className="i3">{k}</span><span className="w5">{v}</span></span>))}
         </div> : <span className="sm i2">{results ? `${usd(results.spend)} spent so far.` : "Nothing more is spent after this."}</span>}
       </Modal>}
+      {editing && <Editor slug={slug} planKey={p.key} adId={editing} onClose={() => setEditing(null)} />}
       <Working work={work} onClear={clear} />
     </div>
   );

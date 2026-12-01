@@ -19,6 +19,7 @@
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.145",
     "@anthropic-ai/sdk": "^1.8.0",
+    "@creatomate/preview": "^1.6.1",
     "@phosphor-icons/react": "^2.1.10",
     "@vercel/analytics": "^2.0.1",
     "@xyflow/react": "12.12.0",

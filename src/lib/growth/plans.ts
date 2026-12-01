@@ -19,6 +19,7 @@ import type { Audit } from "../seo/types";
 import { getPilot } from "./autopilot";
 import type { Mode } from "./pilot";
 import type { AdCheck } from "../creative/rubric";
+import type { Variant } from "../creative/variants";
 
 /**
  * The brand's plans, worked out from its own data: each one a reason to advertise, a budget, what that should bring back, and where
@@ -185,6 +186,7 @@ export type PlanExtras = {
   results: { status: string | null; spend: number; orders: number; revenue: number; impressions: number; clicks: number } | null; // since it started; null until the campaign is on Meta
   adStats: Record<string, Results & { status: string | null }>; // each of its ads on Meta, by the plan's ad id
   made: Record<string, MixSource>; // where each ad came from, when it was mixed from competitor ads and reviews
+  variants: Record<string, Partial<Record<Variant, { id: string; video: boolean }>>>; // each ad's Story, square and video versions (Creatomate)
   pilot: { mode: Mode; last: string | null; canAct: boolean; changes: { id: string; kind: string; title: string; why: string; before: string; after: string }[] };
 };
 /** A plan's ads as the brand sees them — the same words and the same picture that go to Meta. */
@@ -220,6 +222,10 @@ export async function planExtras(brand: { id: string; timezone: string }, p: Pla
     read<SavedPlans>(brand.id, KEY).then((x) => x?.plans?.[p.key]?.mix ?? null).catch(() => null),
   ]);
   const adStats = Object.fromEntries(Object.entries(placed).filter(([, m]) => perAd[m]).map(([id, m]) => [id, perAd[m]]));
+  const vs = ads.length ? await db.execute(sql`select id, meta->>'ad' as ad, meta->>'variant' as variant, mime from brand_assets
+      where brand_id = ${brand.id} and meta->>'variant' is not null and meta->>'ad' in (${sql.join(ads.map((a) => sql`${a.id}`), sql`, `)}) order by created_at`).then((r) => r.rows as { id: string; ad: string; variant: Variant; mime: string }[]).catch(() => []) : [];
+  const variants: PlanExtras["variants"] = {};
+  for (const x of vs) (variants[x.ad] ??= {})[x.variant] = { id: x.id, video: x.mime.startsWith("video/") };
   // What the plan rests on. Each read fails on its own: a missing source leaves its block out, never the page.
   const R = schema.marketResearch;
   const [stock, lastYear, rivals, said, fixes, audit] = await Promise.all([
@@ -244,7 +250,7 @@ export async function planExtras(brand: { id: string; timezone: string }, p: Pla
     page: audit?.at && fixes != null ? { open: fixes, stars: audit.site?.find((x) => x.key === "reviews")?.ok ?? null } : null,
   };
   const brief = await briefView(brand.id, p.key);
-  return { ads, facts, brief, productPhoto: p.image, adStats, made: saved?.made ?? {},
+  return { ads, facts, brief, productPhoto: p.image, adStats, made: saved?.made ?? {}, variants,
     results: p.meta ? { status: life?.status ?? null, spend: life?.spend ?? 0, orders: life?.orders ?? 0, revenue: life?.revenue ?? 0, impressions: life?.impressions ?? 0, clicks: life?.clicks ?? 0 } : null,
     pilot: { mode: pilot.mode, last: pilot.runs[0]?.at ?? null, canAct: pilot.canAct, changes } };
 }

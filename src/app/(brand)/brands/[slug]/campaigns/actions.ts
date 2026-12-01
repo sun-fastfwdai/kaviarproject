@@ -19,6 +19,9 @@ import { readAssets } from "@/lib/assets/storage";
 import { createPausedCampaign } from "@/lib/meta/apply";
 import { mixInputs, writeMix } from "@/lib/growth/mix";
 import { planAds as planCreative } from "@/lib/creative/adplan";
+import { ctGet, ctReady, ctRender, ctToken, publicPicture, type CtRender } from "@/lib/creative/creatomate";
+import { cleanEdit, editScript, lookOf, variantScript, VARIANT_KEYS, VARIANTS, type Variant } from "@/lib/creative/variants";
+import { getIdentity } from "@/lib/brand/identity";
 import type { AdPlan } from "@/lib/db/schema";
 
 /** A picture's width and height, in the words an asset keeps them in. */
@@ -395,4 +398,96 @@ export async function addRivalShot(slug: string, form: FormData): Promise<{ id?:
   const buf = Buffer.from(await f.arrayBuffer());
   const [row] = await saveAsset({ brandId: brand.id, kind: "competitor", name: `${who || "Competitor"} · ad`.slice(0, 80), mime: f.type, size: f.size, data: buf, meta: { ...dims(buf), competitor: who || "Added by you", from: "campaign" }, createdBy: me.id });
   return { id: `asset:${row.id}` };
+}
+
+// ---------------------------------------------------------------- Creatomate: an ad in every shape, and the brand's final touch
+async function adOf(slug: string, key: string, adId: string) {
+  const { brand, p } = await planOf(slug, key);
+  if (!p?.ads || !/^[0-9a-f-]{36}$/i.test(adId)) return { brand, p, ad: null };
+  const ad = (await planAds(p.ads.batchId).catch(() => [])).find((a) => a.id === adId) ?? null;
+  return { brand, p, ad };
+}
+/** A finished render, kept in Brand assets with the ad it belongs to. Asking twice for the same render keeps it once. */
+async function keepRender(brandId: string, memberId: string, r: CtRender, name: string, meta: Record<string, unknown>): Promise<{ id?: string; error?: string }> {
+  const A = schema.brandAssets;
+  const [had] = await db.select({ id: A.id }).from(A).where(and(eq(A.brandId, brandId), sql`${A.meta}->>'render' = ${r.id}`)).limit(1);
+  if (had) return { id: had.id };
+  if (!r.url) return { error: "Creatomate gave no file." };
+  const res = await fetch(r.url, { cache: "no-store" });
+  if (!res.ok) return { error: "The file didn’t download from Creatomate." };
+  const data = Buffer.from(await res.arrayBuffer()), mime = res.headers.get("content-type")?.split(";")[0] || (r.url.endsWith(".mp4") ? "video/mp4" : "image/jpeg");
+  const [row] = await saveAsset({ brandId, kind: mime.startsWith("video/") ? "video" : "imagery", name: name.slice(0, 120), mime, size: data.byteLength, data,
+    meta: { ...meta, render: r.id, engine: "Creatomate", ...(r.width ? { width: r.width, height: r.height } : {}), ...(r.duration ? { seconds: Math.round(r.duration) } : {}) } as never, createdBy: memberId });
+  return { id: row.id };
+}
+
+/** Start the ad's Story, square and video versions (the ones it doesn't have yet). The screen asks for each with `variantStatus`. */
+export async function startVariants(slug: string, key: string, adId: string, which: Variant[]): Promise<{ started?: { variant: Variant; id: string }[]; error?: string }> {
+  await requireMember();
+  if (!ctReady()) return { error: "Creatomate isn’t connected — add its API key in Vercel." };
+  const { brand, p, ad } = await adOf(slug, key, adId);
+  if (!p || !ad) return { error: "That ad is no longer in this campaign." };
+  const picture = await publicPicture(brand.id, ad.image);
+  if (!picture) return { error: "This ad has no picture yet." };
+  const id = await getIdentity(brand.id).catch(() => null);
+  const look = { picture, ...lookOf(id?.colors ?? []), brand: brand.name, cta: ad.cta || "Shop now" };
+  const started: { variant: Variant; id: string }[] = [];
+  for (const v of which.filter((x) => VARIANT_KEYS.includes(x)).slice(0, 3)) {
+    const r = await ctRender(variantScript(v, look), { ad: adId, variant: v });
+    if (r.error || !r.render) return { started, error: r.error };
+    started.push({ variant: v, id: r.render.id });
+  }
+  return { started };
+}
+export async function variantStatus(slug: string, key: string, adId: string, variant: Variant, renderId: string): Promise<{ state: "working" | "done" | "failed"; id?: string; error?: string }> {
+  const me = await requireMember();
+  const { brand, p, ad } = await adOf(slug, key, adId);
+  if (!p || !ad) return { state: "failed", error: "That ad is no longer in this campaign." };
+  const r = await ctGet(renderId);
+  if ("error" in r) return { state: "failed", error: r.error };
+  if (r.status === "failed") return { state: "failed", error: r.error_message ?? "Creatomate couldn’t render it." };
+  if (r.status !== "succeeded") return { state: "working" };
+  const kept = await keepRender(brand.id, me.id, r, `${ad.headline || ad.hook} · ${VARIANTS[variant].name}`, { ad: adId, plan: key, variant });
+  if (kept.error) return { state: "failed", error: kept.error };
+  fresh(slug);
+  return { state: "done", id: kept.id };
+}
+
+/** The editor's starting point for one ad: its picture on a 4:5 canvas, and the token that lets the browser show it. */
+export async function editorSource(slug: string, key: string, adId: string): Promise<{ source?: Record<string, unknown>; token?: string; error?: string }> {
+  await requireMember();
+  const token = ctToken();
+  if (!ctReady() || !token) return { error: "Creatomate’s editor needs its public token in Vercel (Project Settings in Creatomate)." };
+  const { brand, p, ad } = await adOf(slug, key, adId);
+  if (!p || !ad) return { error: "That ad is no longer in this campaign." };
+  if (p.meta?.placed?.[adId]) return { error: "This ad is already on Meta — its picture can’t change there. Make a new ad instead." };
+  const picture = await publicPicture(brand.id, ad.image);
+  if (!picture) return { error: "This ad has no picture yet." };
+  return { source: editScript(picture), token };
+}
+/** Render what the brand made in the editor; `editStatus` puts it on the ad when it is ready. */
+export async function saveEdit(slug: string, key: string, adId: string, source: unknown): Promise<{ id?: string; error?: string }> {
+  await requireMember();
+  const { p, ad } = await adOf(slug, key, adId);
+  if (!p || !ad) return { error: "That ad is no longer in this campaign." };
+  const s = cleanEdit(source);
+  if (!s) return { error: "Nothing to save." };
+  const r = await ctRender(s, { ad: adId, edit: true });
+  return r.render ? { id: r.render.id } : { error: r.error };
+}
+export async function editStatus(slug: string, key: string, adId: string, renderId: string): Promise<{ state: "working" | "done" | "failed"; image?: string; error?: string }> {
+  const me = await requireMember();
+  const { brand, p, ad } = await adOf(slug, key, adId);
+  if (!p || !ad) return { state: "failed", error: "That ad is no longer in this campaign." };
+  const r = await ctGet(renderId);
+  if ("error" in r) return { state: "failed", error: r.error };
+  if (r.status === "failed") return { state: "failed", error: r.error_message ?? "Creatomate couldn’t render it." };
+  if (r.status !== "succeeded") return { state: "working" };
+  const kept = await keepRender(brand.id, me.id, r, `${ad.headline || ad.hook} · edited`, { ad: adId, plan: key, finished: true, edit: "creatomate", product: p.c.product });
+  if (!kept.id) return { state: "failed", error: kept.error };
+  if (p.meta?.placed?.[adId]) return { state: "failed", error: "This ad went on Meta meanwhile — the edit is kept in Brand assets." };
+  // The edited picture becomes the ad's picture; its Otto score was for the old one, so it goes back to waiting for a yes.
+  await db.update(schema.ads).set({ imageUrl: `/api/assets/${kept.id}`, design: null, status: "review", updatedAt: new Date() }).where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brand.id)));
+  fresh(slug);
+  return { state: "done", image: `/api/assets/${kept.id}` };
 }
