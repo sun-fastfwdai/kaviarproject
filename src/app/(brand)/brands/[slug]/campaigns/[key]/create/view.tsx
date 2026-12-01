@@ -58,7 +58,7 @@ function Studio(props: Props) {
   const [reviews, setReviews] = useState<Quote[]>((saved?.reviews ?? []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : v)).slice(0, MAX_REVIEWS));
   const [plan, setPlan] = useState<AdPlan | null>(null);
   const [extraPics, setExtraPics] = useState<PicturePick[]>([]);
-  const allPics = useMemo(() => [...extraPics, ...pictures], [extraPics, pictures]);
+  const allPics = useMemo(() => { const seen = new Set<string>(); return [...extraPics, ...pictures].filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true))); }, [extraPics, pictures]);
   const [pics, setPics] = useState<string[]>((saved?.pictures ?? []).filter((k) => pictures.some((x) => x.key === k)).slice(0, MAX_PICS));
   const [note] = useState(props.note);
   const [count, setCount] = useState<number | null>(null);

@@ -73,7 +73,10 @@ export async function mixInputs(brandId: string, product: string, key: string): 
     source: p.meta.from === "instagram" ? "instagram" as const : p.meta.from === "shopify" ? "shopify" as const : p.meta.ai ? "kaviar" as const : "upload" as const }));
   const shop: PicturePick[] = store.slice(0, 120).map((m) => ({ key: `shopify:${m.url}`, src: m.url, name: m.alt?.trim() || m.product, mine: m.product === product, source: m.product === product ? "product" as const : "shopify" as const }));
   const gram: PicturePick[] = (ig?.posts ?? []).filter((x) => x.thumb).slice(0, 36).map((x) => ({ key: `ig:${x.id}`, src: x.thumb!, name: x.caption.split("\n")[0].slice(0, 80) || "Instagram post", mine: false, source: "instagram" as const }));
-  const pictures = [...shop.filter((x) => x.mine), ...owned.filter((x) => x.mine), ...shop.filter((x) => !x.mine), ...gram, ...owned.filter((x) => !x.mine)].slice(0, 220);
+  // A store photo can sit on several products (sets share pictures): each picture is offered once.
+  const seen = new Set<string>();
+  const pictures = [...shop.filter((x) => x.mine), ...owned.filter((x) => x.mine), ...shop.filter((x) => !x.mine), ...gram, ...owned.filter((x) => !x.mine)]
+    .filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true))).slice(0, 220);
   return { rivals, pictures, saved: saved?.mix ?? null, note: saved?.brief?.note ?? "" };
 }
 
