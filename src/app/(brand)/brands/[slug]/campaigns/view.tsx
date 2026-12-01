@@ -41,7 +41,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
   const [busy, start] = useTransition();
   const [tab, setTab] = useState<Tab>("all");
   const [q, setQ] = useState("");
-  const [view, setView] = useState<"board" | "table">("board");
+  const [view, setView] = useState<"board" | "table">("table"); // rows by default, cards on request
   const [flip, setFlip] = useState<Row | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(startNew);
@@ -70,7 +70,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
             <label className="input sm" style={{ width: 220 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search campaigns" aria-label="Search campaigns" style={{ border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%" }} /></label>
             <span className="fill" />
             <RangeTabs base={`${base}/campaigns`} days={days} />
-            <div className="seg" role="radiogroup" aria-label="View">{([["board", "squares", "Cards"], ["table", "rows", "Table"]] as const).map(([k, ic, t]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={`o${view === k ? " on" : ""}`} onClick={() => setView(k)}><Icon name={ic} size={13} />{t}</button>)}</div>
+            <div className="seg" role="radiogroup" aria-label="View">{([["table", "rows", "Rows"], ["board", "squares", "Cards"]] as const).map(([k, ic, t]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={`o${view === k ? " on" : ""}`} onClick={() => setView(k)}><Icon name={ic} size={13} />{t}</button>)}</div>
           </div>
           {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onCreate={() => setCreating(true)} empty={!rows.length} /> : <>
 
