@@ -226,7 +226,7 @@ function Preview({ v, name, hero }: { v: Identity; name: string; hero: { title: 
   const head = v.fonts.heading ? `"${v.fonts.heading}", Georgia, serif` : "Georgia, serif", body = v.fonts.body ? `"${v.fonts.body}", Inter, sans-serif` : "Inter, sans-serif";
   const line = v.use[0] ? v.use[0].replace(/^./, (x) => x.toUpperCase()) : v.claims[0]?.split(/[.,—]/)[0] ?? "Your headline";
   return (
-    <div className="col g10" style={{ width: 340, maxWidth: "100%", position: "sticky", top: 0 }}>
+    <div className="col g10" style={{ width: 340, maxWidth: "100%", position: "sticky", top: 0 }} title="Your colours and fonts together — a check of the kit, not a finished ad">
       <div style={{ aspectRatio: "4 / 5", borderRadius: 16, background: bg, overflow: "hidden", position: "relative", boxShadow: "0 0 0 1px var(--line), 0 16px 40px rgba(18,18,18,.08)", display: "flex", flexDirection: "column", padding: 24 }}>
         {v.logo ? <img src={`/api/assets/${v.logo}`} alt="" style={{ height: 20, objectFit: "contain", alignSelf: "flex-start" }} /> : <span style={{ fontFamily: head, fontSize: 15, fontWeight: 700, color: ink, letterSpacing: "0.02em" }}>{name}</span>}
         <span style={{ fontFamily: head, fontSize: 32, lineHeight: "36px", color: ink, marginTop: 20, maxWidth: "82%" }}>{line}</span>
@@ -234,8 +234,6 @@ function Preview({ v, name, hero }: { v: Identity; name: string; hero: { title: 
         {hero && <img src={hero.image} alt="" style={{ position: "absolute", right: 14, bottom: 14, width: "52%", height: "52%", objectFit: "contain" }} />}
         <span style={{ marginTop: "auto", alignSelf: "flex-start", fontFamily: body, fontSize: 12, fontWeight: 600, padding: "8px 16px", borderRadius: 99, background: accent, color: bg }}>Shop now</span>
       </div>
-      <div className="row" style={{ height: 12, borderRadius: 6, overflow: "hidden", boxShadow: "inset 0 0 0 1px var(--line)" }}>{v.colors.map((c) => <span key={c.hex} title={`${c.role} ${c.hex}`} style={{ flex: 1, background: c.hex }} />)}</div>
-      <span className="xs i3"><span className="w5 i2">Note:</span> a check that your colours and fonts work together — not a finished ad</span>
     </div>
   );
 }
