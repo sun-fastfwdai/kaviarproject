@@ -373,7 +373,7 @@ function ReviewPicker({ slug, planKey, reviews, onChange, onClose }: { slug: str
         {found && <>
           <div className="col g6"><span className="row g6 xs i2 w5"><ShopifyLogo size={11} />From your store{found.app ? ` · ${found.app}` : ""}<span className="i3" style={{ fontWeight: 400 }}>· quoted word for word</span></span>
             {found.store.length ? found.store.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
-              : <span className="xs i3" style={{ padding: "6px 2px" }}>Your product pages show no reviews yet — a review app such as Judge.me puts them there</span>}</div>
+              : <span className="xs i3" style={{ padding: "6px 2px" }}>{found.app ? `${found.app} loads its reviews in the shopper’s browser, so they aren’t in the page Kaviar reads — paste your best ones below` : "Your product pages show no reviews — a review app such as Judge.me puts them there"}</span>}</div>
           <div className="col g6"><span className="row g6 xs i2 w5"><Icon name="globe" size={11} />From the web<span className="i3" style={{ fontWeight: 400 }}>· their point, in the ad’s own words</span></span>
             {found.web.length ? found.web.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
               : <span className="xs i3" style={{ padding: "6px 2px" }}>No public reviews found for this product</span>}</div>

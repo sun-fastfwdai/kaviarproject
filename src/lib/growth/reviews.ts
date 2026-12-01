@@ -29,7 +29,7 @@ export async function findReviews(brandId: string, product: string): Promise<{ s
   // 2 · The public web, read by Iris. Only a review tied to a page she actually read is kept.
   const found = await searchWeb({
     system: `You find what real customers say about a brand's product on the public web — review sites (Trustpilot, Amazon, Sephora, Ulta, Influenster), Reddit threads, YouTube and blog comments. Search for the brand and its product. Quote customers word for word, each quote right after the page it comes from. Only genuine customer words; no marketing copy, no press, no paraphrase. If you find none, say so.`,
-    prompt: `Brand: ${brand}${host ? ` (store ${host})` : ""}. Product: ${product}. Find up to 8 customer reviews or comments.`, maxUses: 5,
+    prompt: `Brand: ${brand}${host ? ` (store ${host})` : ""}. Product: ${product}. Find up to 8 customer reviews or comments about this product; if it has too few, about the brand's other products — say which product each one is about.`, maxUses: 6,
   }).catch(() => null);
   let web: Quote[] = [];
   if (found?.sources.length) {
