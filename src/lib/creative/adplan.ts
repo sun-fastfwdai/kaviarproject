@@ -30,7 +30,8 @@ export const AD_ANGLES = [
 const STOCK = ["Elevate your routine", "Discover the difference", "Unlock your glow", "Your skin deserves", "Say goodbye to", "Game changer", "Glow like never before", "The secret to", "Transform your", "Experience the power"];
 
 /** `templates` = imported ads the brand wants its own to be built like: each concept follows one, in turn. */
-export type PlanIn = { product: string; imageUrl: string; n: number; forBatch?: string | null; look?: string | null; person?: boolean; templates?: string[] };
+/** `adIds` = plan only these ads of the batch, in this order. `templateFor` = the template for each of those ads by position (null: none). */
+export type PlanIn = { product: string; imageUrl: string; n: number; forBatch?: string | null; look?: string | null; person?: boolean; templates?: string[]; adIds?: string[]; templateFor?: (string | null)[] };
 type Line = { id: string; headline: string; hook: string; text: string };
 
 const title = (v: string) => v.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
@@ -46,7 +47,8 @@ async function inputs(brandId: string, input: PlanIn) {
     db.select({ vendor: schema.shopProducts.vendor, type: schema.shopProducts.productType }).from(schema.shopProducts).where(and(eq(schema.shopProducts.brandId, brandId), eq(schema.shopProducts.title, input.product))).limit(1),
     marketContext(brandId, input.product || null).catch(() => null),
     batch ? db.select({ id: schema.ads.id, headline: schema.ads.headline, hook: schema.ads.hook, text: schema.ads.primaryText }).from(schema.ads)
-      .where(and(eq(schema.ads.batchId, batch), eq(schema.ads.brandId, brandId), sql`${schema.ads.status} <> 'rejected'`)).orderBy(asc(schema.ads.position)).limit(8) : Promise.resolve([] as Line[]),
+      .where(and(eq(schema.ads.batchId, batch), eq(schema.ads.brandId, brandId), sql`${schema.ads.status} <> 'rejected'`, ...(input.adIds?.length ? [inArray(schema.ads.id, input.adIds.filter((v) => /^[0-9a-f-]{36}$/i.test(v)))] : [])))
+      .orderBy(asc(schema.ads.position)).limit(input.adIds?.length ? 30 : 8).then((l) => (input.adIds?.length ? input.adIds.map((id) => l.find((x) => x.id === id)).filter((x): x is Line => Boolean(x)).slice(0, 8) : l)) : Promise.resolve([] as Line[]),
     batch ? db.select({ brief: schema.adBatches.brief, audience: schema.adBatches.audience }).from(schema.adBatches).where(and(eq(schema.adBatches.id, batch), eq(schema.adBatches.brandId, brandId))) : Promise.resolve([] as { brief: string; audience: string }[]),
   ]);
   // The name on the pack and the store (its vendor) is the brand's full name; the workspace name can be a short form of it.
@@ -121,11 +123,13 @@ Plain words. No hype.`,
   const ideas = Array.from({ length: n }, (_, i) => iris.ideas[i] ?? { angle: AD_ANGLES[i % AD_ANGLES.length], insight: "", message: lines[i]?.hook ?? "" });
 
   // ---- Templates: finished ads the brand imported as layouts to follow. Remy looks at each one, so what he writes fits its structure.
-  const ids = (input.templates ?? []).filter((v) => /^[0-9a-f-]{36}$/i.test(v)).slice(0, 4);
+  const per = input.templateFor?.length ? input.templateFor.slice(0, n) : null;
+  const ids = [...new Set(per ? per.filter((v): v is string => Boolean(v)) : input.templates ?? [])].filter((v) => /^[0-9a-f-]{36}$/i.test(v)).slice(0, 4);
   const tpl = ids.length ? (await readAssets(and(eq(schema.brandAssets.brandId, brandId), inArray(schema.brandAssets.id, ids))).catch(() => []))
     .filter((a) => /^image\/(png|jpeg|webp)$/.test(a.mime)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : [];
   const shown: Block[] = tpl.flatMap((a, k) => [{ type: "text" as const, text: `Template ${k + 1}:` }, { type: "image" as const, source: { type: "base64" as const, media_type: a.mime as "image/png" | "image/jpeg" | "image/webp", data: Buffer.from(a.data).toString("base64") } }]);
-  const templateFor = (i: number) => (tpl.length ? tpl[i % tpl.length] : null);
+  // Each ad on its own template when the brand matched them (a competitor ad per ad), else the templates in turn.
+  const templateFor = (i: number) => (per ? tpl.find((a) => a.id === per[i]) ?? null : tpl.length ? tpl[i % tpl.length] : null);
 
   // ---- Art direction and copy (Remy): each idea gets its own picture and its own words. Two jobs, written together so they fit.
   const remy = await ask("remy", {
@@ -143,11 +147,11 @@ ART DIRECTION — every ad a different picture: no two share a set, a palette or
 - type: 12–25 words — the typeface style (e.g. high-contrast serif, grotesque sans), weights, case, and how headline, sub and callouts differ in size.
 - layout: 20–40 words — where the pack, the headline, the sub and the callouts sit (thirds, left/right, top/bottom), what stays empty, and one bold decision of scale or crop.
 Use only the facts given. Never invent a benefit, result, percentage, price, discount, certification, rating, award or testimonial; nothing from the "never" list; no before-and-after. If teamLook is given, at most one ad may follow it.${tpl.length ? `
-TEMPLATES. The brand imported ${tpl.length} finished ad${tpl.length > 1 ? "s" : ""} as templates, shown first. Each idea names the template it must be built on ("template"). For that ad, layout and type DESCRIBE the template's own structure exactly — where its product, headline, supporting line and callouts sit, their relative sizes, its typeface style and hierarchy, how much is left empty — and scene is the kind of picture the template uses (a flat colour field stays a flat colour field; a styled set stays a styled set), rebuilt for this product and this idea. Write only as many callouts as the template has places for. Take the structure only: never its brand, logo, words, product or people. Ads on the same template still differ in colour and scene.` : ""}`,
+TEMPLATES. The brand chose ${tpl.length} finished ad${tpl.length > 1 ? "s" : ""} as templates, shown first — its own imports or competitors' ads that kept running. Each idea that names a template ("template") must be built on it; an idea with none is free. For that ad, layout and type DESCRIBE the template's own structure exactly — where its product, headline, supporting line and callouts sit, their relative sizes, its typeface style and hierarchy, how much is left empty — and scene is the kind of picture the template uses (a flat colour field stays a flat colour field; a styled set stays a styled set), rebuilt for this product and this idea. Write only as many callouts as the template has places for. Take the structure only: never its brand, logo, words, product or people. Ads on the same template still differ in colour and scene.` : ""}`,
     content: [...shown, { type: "text" as const, text: JSON.stringify({
       brand: iris.brand || x.brand, pack: iris.pack, formula: iris.formula || null, voice: iris.voice, audience: iris.audience,
       facts: facts.map((f) => f.fact), never: iris.never, brandColours: palette, teamLook: input.look || null, withPerson: Boolean(input.person),
-      ideas: ideas.map((d, i) => ({ ad: i + 1, ...d, ...(tpl.length ? { template: (i % tpl.length) + 1 } : {}) })),
+      ideas: ideas.map((d, i) => { const t = templateFor(i); return { ad: i + 1, ...d, ...(t ? { template: tpl.indexOf(t) + 1 } : {}) }; }),
       campaignAds: lines.map((l, i) => ({ ad: i + 1, headline: l.headline, hook: l.hook })),
     }) }],
     schema: z.object({ ads: z.array(z.object({

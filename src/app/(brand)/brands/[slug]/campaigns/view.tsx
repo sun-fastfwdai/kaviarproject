@@ -1,173 +1,162 @@
 "use client";
-import { useState, useTransition } from "react";
+/* eslint-disable @next/next/no-img-element -- product photos from the store */
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
-import { AgentFace } from "@/components/agent";
 import { Modal } from "@/components/modal";
 import { Combo } from "@/components/combo";
-import { StatTile } from "@/components/bento";
-import type { Delta, Tile } from "@/lib/growth/trend";
-import { LIB_STATUS, type LibRow } from "@/lib/growth/library";
-import { REASON_NAME, STAGE_NAME, type PlanCard, type Reason } from "@/lib/growth/plans-rules";
-import { MODES, type Mode } from "@/lib/growth/pilot";
+import { RangeTabs } from "@/components/ui";
 import type { Plans } from "@/lib/growth/plans";
-import { checkNow, setMode } from "../optimize/actions";
-import { createOwnPlan, setSalesTarget } from "./actions";
+import { createOwnPlan, switchPlan } from "./actions";
 
 /**
- * Campaigns. Kaviar proposes a campaign only when there is a reason to — and says which: a holiday coming, stock sitting, buyers going
- * quiet, sales short of the target set here. Each plan is a card that opens its own page; what already runs on Meta is listed below.
+ * Campaigns as an ad platform shows them: a filter for what is running, paused, still a draft or suggested by Kaviar, and one row a
+ * campaign with its delivery, budget and real results — nothing estimated. The switch on a row turns a campaign on or off on Meta.
  */
-type Props = { slug: string; currency: string; plans: PlanCard[]; meta: LibRow[]; tiles: Tile[]; loose: number; hasMeta: boolean; sales: { value: string; delta: Delta | null; target: number | null; share: number | null };
-  options: Plans["options"]; minBudget: number; pilot: { mode: Mode; last: string | null } };
-const TONE: Record<Reason, [string, string]> = { holiday: ["#121212", "#fff"], overstock: ["var(--amber-bg)", "var(--amber)"], lapsed: ["var(--blue-bg)", "var(--blue)"], sales: ["var(--red-bg)", "var(--red)"], own: ["var(--tray-2)", "var(--ink)"] };
-const COLS = "minmax(240px, 2.4fr) 110px repeat(3, minmax(84px, 1fr)) 132px";
+export type Status = "active" | "paused" | "review" | "ready" | "draft" | "recommended";
+export type Row = {
+  key: string; href: string; external?: boolean; name: string; sub: string; image: string | null; status: Status;
+  reason: string | null; urgent: boolean; ads: number; review: number; daily: number | null;
+  results: { spend: number; orders: number; revenue: number; clicks: number } | null; // null: it has never been on Meta
+  toggle: { on: boolean; daily: number; days: number; spent: number } | null; // Kaviar can switch it on or off
+  action: { label: string; href: string } | null;
+};
+const STATUS: Record<Status, { label: string; dot: string; color: string }> = {
+  active: { label: "Active", dot: "#34C77B", color: "var(--green)" },
+  paused: { label: "Paused", dot: "#B5B2AC", color: "var(--ink-2)" },
+  review: { label: "Ads to review", dot: "#E9B949", color: "var(--amber)" },
+  ready: { label: "Ready to publish", dot: "#4C7BD9", color: "var(--blue)" },
+  draft: { label: "Draft", dot: "#D9D6D1", color: "var(--ink-3)" },
+  recommended: { label: "Recommended", dot: "#121212", color: "var(--ink)" },
+};
+const TABS = [["all", "All"], ["active", "Active"], ["paused", "Paused"], ["draft", "Drafts"], ["recommended", "Recommended"]] as const;
+type Tab = (typeof TABS)[number][0];
+const inTab = (r: Row, t: Tab) => t === "all" || (t === "draft" ? ["draft", "review", "ready"].includes(r.status) : r.status === t);
+const COLS = "48px minmax(260px, 2.6fr) 136px 72px 104px 96px 72px 104px 80px 124px";
 
-const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
-export function CampaignsView({ slug, currency, plans, meta, tiles, loose, hasMeta, sales, options, minBudget, pilot, startNew = false }: Props & { startNew?: boolean }) {
+type Props = { slug: string; currency: string; days: number; rows: Row[]; startNew: boolean; hasMeta: boolean; options: Plans["options"]; minBudget: number };
+export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, options, minBudget }: Props) {
   const base = `/brands/${slug}`, router = useRouter();
   const [busy, start] = useTransition();
-  const [editing, setEditing] = useState(false);
-  const [target, setTarget] = useState(sales.target ? String(sales.target) : "");
-  const usd = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(Math.round(v));
-  const save = (v: number | null) => start(async () => { await setSalesTarget(slug, v); setEditing(false); router.refresh(); });
-  // Newest first in every row: the campaign just started or just moved on is the one the brand is looking for.
-  const newest = (l: typeof plans) => [...l].sort((a, b) => (b.touched ?? "").localeCompare(a.touched ?? ""));
-  const live = newest(plans.filter((p) => p.stage === "live")), under = newest(plans.filter((p) => p.stage !== "suggested" && p.stage !== "live")), fresh = newest(plans.filter((p) => p.stage === "suggested"));
-  // A campaign of the brand's own: what to sell, to whom, for how much.
-  const [creating, setCreating] = useState(startNew);
-  const [mode, setM] = useState<Mode>(pilot.mode);
-  const [form, setForm] = useState({ name: "", product: options.products[0]?.title ?? "", audience: options.audiences[0]?.key ?? "new", budget: String(minBudget), days: 14 });
+  const [tab, setTab] = useState<Tab>("all");
+  const [q, setQ] = useState("");
+  const [flip, setFlip] = useState<Row | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const create = () => { setErr(null); start(async () => { const r = await createOwnPlan(slug, { ...form, budget: Number(form.budget) }); if (r.error || !r.key) setErr(r.error ?? "Couldn’t start it"); else router.push(`${base}/campaigns/${encodeURIComponent(r.key)}`); }); };
-
-  const Card = (p: PlanCard, i: number, first: boolean) => { const m = p.out[1]; return (
-    <Link key={p.key} href={`${base}/campaigns/${encodeURIComponent(p.key)}`} className="col hv rise" style={{ padding: "16px 18px 14px", gap: 10, borderRadius: 18, background: "#fff", boxShadow: first ? "0 0 0 1.5px var(--ink), 0 12px 32px rgba(18,18,18,.07)" : "0 0 0 1px var(--line)", minWidth: 0, ["--i" as string]: i }}>
-      <div className="row between g8">
-        <span style={{ height: 22, padding: "0 8px", borderRadius: 6, fontSize: 11, fontWeight: 600, lineHeight: "22px", background: TONE[p.reason][0], color: TONE[p.reason][1] }}>{REASON_NAME[p.reason]}{p.when ? ` · ${p.when}` : ""}</span>
-        <span className="xs" style={{ color: p.stage === "suggested" ? "var(--ink-3)" : "var(--green)", fontWeight: p.stage === "suggested" ? 400 : 600 }}>{STAGE_NAME[p.stage]}</span>
-      </div>
-      <div className="col g2"><span style={{ fontSize: 18, lineHeight: "24px", fontWeight: 600, letterSpacing: "-0.015em" }}>{p.title}</span><span className="xs i3 ell" title={p.why}>{p.why}</span></div>
-      <div className="row g12" style={{ alignItems: "center" }}>
-        {p.ads?.thumbs.length ? <span className="row" style={{ flexShrink: 0 }}>{p.ads.thumbs.slice(0, 3).map((u, k) => (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={u} src={u} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ width: 40, height: 50, borderRadius: 8, objectFit: "cover", marginLeft: k ? -10 : 0, background: "var(--tray-2)", boxShadow: "0 0 0 2px #fff" }} />))}</span>
-          // eslint-disable-next-line @next/next/no-img-element
-          : p.image ? <img src={p.image} alt="" loading="lazy" style={{ width: 40, height: 50, borderRadius: 8, objectFit: "cover", flexShrink: 0, background: "var(--tray-2)", boxShadow: "0 0 0 1px var(--line)" }} /> : null}
-        <span className="row g10" style={{ alignItems: "baseline", minWidth: 0 }}>
-          <span className="col"><span className="tnum" style={{ fontSize: 20, lineHeight: "26px", fontWeight: 600, color: "var(--ink-2)" }}>{usd(p.budget)}</span><span className="xs i3">you spend</span></span>
-          <span aria-hidden style={{ fontSize: 18, color: "#B5B2AC" }}>→</span>
-          <span className="col"><span className="tnum" style={{ fontSize: 28, lineHeight: "30px", fontWeight: 600, letterSpacing: "-0.015em" }}>{usd(m.revenue)}</span><span className="xs i3">likely back · {p.days} days</span></span>
-        </span>
-      </div>
-      <div className="row between g12" style={{ marginTop: "auto", paddingTop: 10, borderTop: "1px solid var(--line)" }}>
-        {/* The forecast is the agent's, said in words. The face on the card is whoever really made or approved the campaign. */}
-        <span className="row g6 xs i3" style={{ minWidth: 0 }}><span style={{ flexShrink: 0 }}>{p.reason === "overstock" ? "Otto" : "Iris"} expects</span><span className="tnum ell" style={{ color: m.profit >= 0 ? "var(--green)" : "var(--red)", fontWeight: 600 }}>{m.profit >= 0 ? "+" : "−"}{usd(Math.abs(m.profit))} profit</span></span>
-        <span className="row g10" style={{ flexShrink: 0 }}>
-          {p.approvedBy
-            ? <span className="row g6 xs i2" title={`${p.reason === "own" ? "Started" : "Approved"} by ${p.approvedBy}`}><span className="av k" style={{ width: 22, height: 22, fontSize: 10 }}>{initials(p.approvedBy)}</span>{p.approvedBy.split(" ")[0]}</span>
-            : <span className="row g6 xs i3" title={`Suggested by ${p.reason === "overstock" ? "Otto" : "Iris"} · not approved yet`}><AgentFace kind={p.reason === "overstock" ? "qa" : "analyst"} size={22} />{p.reason === "overstock" ? "Otto" : "Iris"}</span>}
-          <span className={`btn sm${first ? " dark" : ""}`}>{p.stage === "suggested" ? "Review plan" : "Open plan"}<Icon name="arrow-r" size={11} color={first ? "#fff" : undefined} /></span>
-        </span>
-      </div>
-    </Link>); };
+  const [creating, setCreating] = useState(startNew);
+  const usd = (v: number, cents = false) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: cents ? 2 : 0, minimumFractionDigits: 0 }).format(v);
+  const shown = useMemo(() => rows.filter((r) => inTab(r, tab) && (!q || `${r.name} ${r.sub}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
+  const sum = shown.reduce((a, r) => (r.results ? { spend: a.spend + r.results.spend, orders: a.orders + r.results.orders, revenue: a.revenue + r.results.revenue } : a), { spend: 0, orders: 0, revenue: 0 });
+  const back = (spend: number, revenue: number) => (spend > 0 ? revenue / spend : null);
 
   return (
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
       <div className="col g16">
-        {/* ---- what runs by itself, and the two things a brand comes here to do: see results, start a campaign */}
-        <div className="row g10" style={{ flexWrap: "wrap" }}>
-          <div className="row g10" style={{ padding: "6px 8px 6px 8px", borderRadius: 10, background: "#fff", boxShadow: "0 0 0 1px var(--line)", flexWrap: "wrap" }} title={`Otto watches every ad on Meta, every day. ${MODES[mode].line}`}>
-            <span className="row g8 sm w5"><AgentFace kind="qa" size={24} mood="happy" />Autopilot</span>
-            <div className="seg" role="radiogroup" aria-label="How much Autopilot may decide alone">
-              {(Object.keys(MODES) as Mode[]).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={busy} className={`o${mode === m ? " on" : ""}`} title={MODES[m].line} onClick={() => { setM(m); start(async () => { await setMode(slug, m); router.refresh(); }); }}>{MODES[m].name}</button>)}
+        <div className="row between g12" style={{ flexWrap: "wrap" }}>
+          <h1 className="h2" style={{ fontWeight: 600 }}>Campaigns</h1>
+          <button type="button" className="btn dark" onClick={() => { setErr(null); setCreating(true); }}><Icon name="plus" size={13} color="#fff" />Create campaign</button>
+        </div>
+
+        <div className="card" style={{ overflow: "hidden" }}>
+          <div className="row g10" style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
+            <div className="seg" role="tablist" aria-label="Which campaigns">
+              {TABS.map(([k, label]) => { const n = rows.filter((r) => inTab(r, k)).length; return (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} className={`o${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{label}<span className="tnum" style={{ color: "var(--ink-3)" }}>{n}</span></button>); })}
             </div>
-            <span className="xs i3">{pilot.last ? `Checked ${pilot.last}` : "First check within the hour"}</span>
-            <button type="button" className="btn quiet sm" style={{ borderRadius: 99 }} disabled={busy} onClick={() => start(async () => { await checkNow(slug); router.refresh(); })}><Icon name="refresh" size={12} />Check now</button>
+            <label className="input sm" style={{ width: 220 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search campaigns" aria-label="Search campaigns" style={{ border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%" }} /></label>
+            <span className="fill" />
+            <RangeTabs base={`${base}/campaigns`} days={days} />
           </div>
-          <span className="fill" />
-          <Link className="btn" href={`${base}/performance`}><Icon name="trend-up" size={14} />Running ads</Link>
-          <button type="button" className="btn dark" onClick={() => { setErr(null); setCreating(true); }}><Icon name="plus" size={13} color="#fff" />New campaign</button>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
-          {/* the bar the plans answer to: sales against the target the brand sets */}
-          <button type="button" onClick={() => setEditing(true)} className="bt rise" title="Falling short of your target is a reason to advertise" style={{ padding: "12px 16px 12px", gap: 2, textAlign: "left" }}>
-            <span className="row between g8"><span style={{ fontSize: 13, color: "var(--ink-2)" }}>Sales · 30 days</span><Icon name="pencil" size={13} color="#8B8883" /></span>
-            <span className="row g6" style={{ alignItems: "baseline" }}><span className="bt-n" style={{ fontSize: 28, lineHeight: "36px" }}>{sales.value}</span>{sales.delta && <span className="xs tnum w5" style={{ color: sales.delta.good ? "var(--green)" : sales.delta.good === false ? "var(--red)" : "var(--ink-3)" }}>{sales.delta.dir === "up" ? "↗" : sales.delta.dir === "down" ? "↘" : "→"} {sales.delta.text}</span>}</span>
-            {sales.target ? <><span className="xs i3 tnum">{sales.share}% of your {usd(sales.target)} target</span><span style={{ height: 6, borderRadius: 99, background: "var(--tray-2)", overflow: "hidden", marginTop: 8 }}><span style={{ display: "block", height: "100%", width: `${Math.max(2, Math.min(100, sales.share ?? 0))}%`, borderRadius: 99, background: (sales.share ?? 0) >= 100 ? "#34C77B" : "#E9B949" }} /></span></>
-              : <span className="xs" style={{ color: "var(--blue)" }}>Set a monthly target</span>}
-          </button>
-          {tiles.map((k, i) => <StatTile key={k.label} k={k} tray={i % 2 === 0} i={i + 1} />)}
-        </div>
 
-        {plans.length === 0 ? (
-          <div className="row g12" style={{ padding: 22, background: "#fff", borderRadius: 18, boxShadow: "0 0 0 1px var(--line)" }}><AgentFace kind="analyst" size={36} mood="happy" />
-            <span className="col fill"><span style={{ fontSize: 20, fontWeight: 600 }}>No reason to advertise today</span><span className="sm i3">No holiday in the next five weeks, stock is moving, buyers are coming back and sales are holding</span></span>
-            <button type="button" className="btn" onClick={() => setCreating(true)}>Start one anyway</button></div>
-        ) : <>
-          {live.length > 0 && <div className="col g10">
-            <span className="xs i3" style={{ fontWeight: 500 }}>On Meta · {live.length}</span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 380px), 1fr))", gap: 12 }}>{live.map((p, i) => Card(p, i, false))}</div>
-          </div>}
-          {under.length > 0 && <div className="col g10">
-            <span className="xs i3" style={{ fontWeight: 500 }}>Under way · {under.length}</span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 380px), 1fr))", gap: 12 }}>{under.map((p, i) => Card(p, i, i === 0))}</div>
-          </div>}
-          {fresh.length > 0 && <div className="col g10">
-            <span className="xs i3" style={{ fontWeight: 500 }}>Suggested · {fresh.length}</span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 380px), 1fr))", gap: 12 }}>{fresh.map((p, i) => Card(p, i + under.length, !under.length && i === 0))}</div>
-          </div>}
-        </>}
-
-        {(meta.length > 0 || hasMeta) && <div className="card" style={{ padding: "14px 16px 6px" }}>
-          <div className="row between g12" style={{ paddingBottom: 8 }}><span className="h3">On Meta</span><Link className="btn sm quiet" href={`${base}/performance`}>Running ads<Icon name="arrow-r" size={11} /></Link></div>
-          {meta.length === 0 ? <span className="sm i3" style={{ padding: "6px 0 14px" }}>Nothing is running</span> : <div style={{ overflowX: "auto" }}><div style={{ minWidth: 780 }}>
-            <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
-              <span className="xs i3">Campaign</span><span className="xs i3">Status</span><span className="xs i3" style={{ textAlign: "right" }}>Budget</span><span className="xs i3" style={{ textAlign: "right" }}>Spent · 30 days</span><span className="xs i3" style={{ textAlign: "right" }} title="Shopify sales from this campaign ÷ what it spent">Back per $1</span><span />
+          <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1100 }}>
+            <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
+              {["On", "Campaign", "Delivery", "Ads", "Budget", "Spent", "Orders", "Sales", "Return", ""].map((h, i) => (
+                <span key={i} className="xs i3" style={{ textAlign: i >= 3 && i <= 8 ? "right" : "left" }} title={h === "Return" ? "Sales from this campaign ÷ what it spent" : h === "Orders" || h === "Sales" ? "Shopify orders that came from this campaign’s ads" : undefined}>{h}</span>))}
             </div>
-            {meta.map((r) => (
-              <div key={r.key} style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
-                <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell" title={r.name}>{r.name}</span><span className="xs i3 ell">{r.sub}</span></span>
-                <span><span className={`pill ${r.status === "live" ? "green" : ""}`} style={{ height: 22, fontSize: 11 }}>{LIB_STATUS[r.status]}</span></span>
-                <span className="sm tnum" style={{ textAlign: "right" }}>{r.perDay ? `${usd(r.perDay)}/day` : "–"}</span>
-                <span className="sm tnum i2" style={{ textAlign: "right" }}>{r.spend ? usd(r.spend) : "–"}</span>
-                <span className="sm tnum w5" style={{ textAlign: "right", color: r.back == null ? "var(--ink-3)" : r.back >= 1 ? "#1F7A52" : "#B4532A" }}>{r.back == null ? "–" : `${r.back.toFixed(2)}×`}</span>
-                <span style={{ display: "flex", justifyContent: "flex-end" }}><Link className="btn sm" href={r.next.href ?? base}>{r.next.label}<Icon name="arrow-r" size={11} /></Link></span>
-              </div>))}
-          </div></div>}
-        </div>}
-
-        {loose > 0 && <Link href={`${base}/creative?tab=ads`} className="row g10 hv" style={{ padding: "12px 16px", borderRadius: 14, background: "var(--tray)" }}>
-          <Icon name="folder" size={15} color="#8B8883" /><span className="sm i2 fill">{loose} earlier batch{loose === 1 ? "" : "es"} of ads belong{loose === 1 ? "s" : ""} to no plan</span><span className="xs i3 row g4">Creative studio<Icon name="arrow-r" size={11} /></span>
-        </Link>}
+            {shown.length === 0 && <div className="col g8" style={{ padding: "40px 16px", alignItems: "center" }}>
+              <span className="sm i2">{rows.length ? "Nothing here" : "No campaigns yet"}</span>
+              {!rows.length && <button type="button" className="btn dark sm" onClick={() => setCreating(true)}><Icon name="plus" size={12} color="#fff" />Create campaign</button>}
+            </div>}
+            {shown.map((r) => { const s = STATUS[r.status], x = r.results, ret = x ? back(x.spend, x.revenue) : null; return (
+              <div key={r.key} className="hv" style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "0 12px", minHeight: 60, alignItems: "center", borderBottom: "1px solid var(--line)", position: "relative" }}>
+                <span>{r.toggle
+                  ? <button type="button" role="switch" aria-checked={r.toggle.on} aria-label={r.toggle.on ? "Pause this campaign" : "Switch this campaign on"} className={`switch${r.toggle.on ? " on" : ""}`} disabled={busy} onClick={() => { setErr(null); setFlip(r); }} style={{ background: r.toggle.on ? "#34C77B" : undefined }}><span className="k" /></button>
+                  : <span className="switch" aria-hidden style={{ opacity: 0.35 }} title={r.external ? "Switch it in Ads Manager" : "Publish it first"}><span className="k" /></span>}</span>
+                <Link href={r.href} target={r.external ? "_blank" : undefined} rel={r.external ? "noreferrer" : undefined} className="row g10" style={{ minWidth: 0 }}>
+                  {r.image ? <img src={r.image} alt="" width={36} height={36} style={{ borderRadius: 8, objectFit: "cover", flexShrink: 0, background: "var(--tray-2)", boxShadow: "0 0 0 1px var(--line)" }} />
+                    : <span style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0, background: "var(--tray-2)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={r.external ? "facebook" : "megaphone"} size={15} color="#8B8883" /></span>}
+                  <span className="col" style={{ minWidth: 0 }}>
+                    <span className="row g6" style={{ minWidth: 0 }}><span className="sm w5 ell" style={{ color: "var(--ink)" }} title={r.name}>{r.name}</span>{r.external && <Icon name="external" size={11} color="#8B8883" />}</span>
+                    <span className="row g6 xs i3" style={{ minWidth: 0 }}>{r.reason && <span style={{ flexShrink: 0, padding: "0 6px", borderRadius: 4, lineHeight: "16px", background: r.urgent ? "var(--amber-bg)" : "var(--tray-2)", color: r.urgent ? "var(--amber)" : "var(--ink-2)" }}>{r.reason}</span>}<span className="ell">{r.sub}</span></span>
+                  </span>
+                </Link>
+                <span className="row g6 sm" style={{ color: s.color, fontWeight: r.status === "recommended" ? 600 : 500 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: s.dot, flexShrink: 0 }} />{s.label}</span>
+                <span className="sm tnum" style={{ textAlign: "right" }}>{r.ads ? <>{r.ads}{r.review ? <span className="xs" style={{ color: "var(--amber)" }}> · {r.review} new</span> : null}</> : <span className="i3">–</span>}</span>
+                <span className="sm tnum" style={{ textAlign: "right" }}>{r.daily ? <>{usd(r.daily)}<span className="xs i3">/day</span></> : <span className="i3">–</span>}</span>
+                <span className="sm tnum" style={{ textAlign: "right" }}>{x ? usd(x.spend) : <span className="i3">–</span>}</span>
+                <span className="sm tnum" style={{ textAlign: "right" }}>{x ? x.orders : <span className="i3">–</span>}</span>
+                <span className="sm tnum w5" style={{ textAlign: "right" }}>{x ? usd(x.revenue) : <span className="i3">–</span>}</span>
+                <span className="sm tnum w5" style={{ textAlign: "right", color: ret == null ? "var(--ink-3)" : ret >= 1 ? "var(--green)" : "var(--red)" }}>{ret == null ? "–" : `${ret.toFixed(2)}×`}</span>
+                <span style={{ display: "flex", justifyContent: "flex-end" }}>{r.action ? <Link className={`btn sm${r.status === "recommended" ? " dark" : ""}`} href={r.action.href}>{r.action.label}</Link> : <Link className="btn quiet sm" href={r.href} target={r.external ? "_blank" : undefined} rel={r.external ? "noreferrer" : undefined}>Open<Icon name={r.external ? "external" : "arrow-r"} size={11} /></Link>}</span>
+              </div>); })}
+            {shown.some((r) => r.results) && (() => { const ret = back(sum.spend, sum.revenue); return (
+              <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "0 12px", minHeight: 44, alignItems: "center", background: "var(--tray)" }}>
+                <span /><span className="xs i2 w5">Total · last {days} days</span><span /><span /><span />
+                <span className="sm tnum w5" style={{ textAlign: "right" }}>{usd(sum.spend)}</span>
+                <span className="sm tnum w5" style={{ textAlign: "right" }}>{sum.orders}</span>
+                <span className="sm tnum w5" style={{ textAlign: "right" }}>{usd(sum.revenue)}</span>
+                <span className="sm tnum w5" style={{ textAlign: "right", color: ret == null ? "var(--ink-3)" : ret >= 1 ? "var(--green)" : "var(--red)" }}>{ret == null ? "–" : `${ret.toFixed(2)}×`}</span><span />
+              </div>); })()}
+          </div></div>
+        </div>
+        {!hasMeta && <Link href={`${base}/integrations`} className="row g8 sm i2" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--tray)" }}><Icon name="facebook" size={14} />Connect Meta to publish campaigns and see their results<Icon name="arrow-r" size={11} /></Link>}
       </div>
-      {creating && <Modal icon={<Icon name="megaphone" size={16} />} title="New campaign" sub="Yours to start: pick what to sell and who should see it. Remy writes its ads on the next screen." onClose={() => setCreating(false)} width={500}
-        footer={<><button type="button" className="btn quiet" onClick={() => setCreating(false)}>Cancel</button><button type="button" className="btn dark" disabled={busy || !form.product || !(Number(form.budget) >= 50)} onClick={create}>{busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : null}Start campaign</button></>}>
-        <div className="col g12">
-          <div className="col g4"><span className="xs i2 w5">What to sell</span>
-            <Combo label="What to sell" searchText="Search products" value={form.product} onChange={(v) => setForm({ ...form, product: v })}
-              items={options.products.map((x) => ({ value: x.title, label: x.title, image: x.image, sub: usd(x.price), right: x.stock > 0 ? `${x.stock.toLocaleString("en-US")} in stock` : "Out of stock", ...(x.stock > 0 ? {} : { tone: "warn" as const }) }))} /></div>
-          <div className="col g4"><span className="xs i2 w5">Who should see it</span>
-            <Combo label="Who should see it" searchText="Search audiences" value={form.audience} onChange={(v) => setForm({ ...form, audience: v })}
-              items={options.audiences.map((x) => ({ value: x.key, label: x.label.split(" · ")[0], icon: x.kind === "warm" ? "repeat" : x.kind === "lookalike" ? "users" : "globe",
-                sub: x.kind === "warm" ? "Your own customers" : x.kind === "lookalike" ? "Meta finds people who resemble them" : x.key === "new" ? "Meta finds them — the widest reach" : "New to you · a buyer group from market research",
-                ...(x.size ? { right: `${x.size >= 1e6 ? `${(x.size / 1e6).toFixed(1)}M` : x.size.toLocaleString("en-US")} people` } : {}) }))} /></div>
-          <div className="row g10">
-            <label className="col g4 fill"><span className="xs i2 w5">Budget</span><input className="input" inputMode="numeric" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value.replace(/[^0-9]/g, "").slice(0, 7) })} /></label>
-            <label className="col g4"><span className="xs i2 w5">Over</span>
-              <div className="seg">{[7, 14, 28].map((d) => <button key={d} type="button" className={`o${form.days === d ? " on" : ""}`} style={{ height: 30 }} onClick={() => setForm({ ...form, days: d })}>{d} days</button>)}</div></label>
-          </div>
-          <label className="col g4"><span className="xs i2 w5">Name <span className="i3" style={{ fontWeight: 400 }}>· optional</span></span><input className="input" placeholder="e.g. New serum launch" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          {err && <span className="xs" style={{ color: "#B4532A" }}>{err}</span>}
+
+      {flip?.toggle && <Modal icon={<Icon name={flip.toggle.on ? "pause" : "play"} size={16} />} title={flip.toggle.on ? "Pause this campaign" : "Switch this campaign on"} sub={flip.name} onClose={() => setFlip(null)} width={440}
+        footer={<><button type="button" className="btn quiet" onClick={() => setFlip(null)}>Cancel</button>
+          <button type="button" className="btn dark" disabled={busy} onClick={() => start(async () => { const r = await switchPlan(slug, flip.key, !flip.toggle!.on); if (r.error) setErr(r.error); else { setFlip(null); router.refresh(); } })}>
+            {busy && <Icon name="spinner" size={13} className="spin" color="#fff" />}{flip.toggle.on ? "Pause it" : `Start spending ${usd(flip.toggle.daily)} a day`}</button></>}>
+        <div className="col g8">
+          {flip.toggle.on ? <span className="sm i2">Meta stops showing its ads. {flip.toggle.spent ? `${usd(flip.toggle.spent)} spent so far.` : ""}</span>
+            : <span className="sm i2">{usd(flip.toggle.daily)} a day for {flip.toggle.days} days, then Meta stops it by itself.</span>}
+          {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
         </div>
       </Modal>}
-      {editing && <Modal icon={<Icon name="target" size={16} />} title="Monthly sales target" sub="Falling short of it is a reason for Kaviar to suggest a campaign" onClose={() => setEditing(false)} width={420}
-        footer={<>{sales.target != null && <button type="button" className="btn quiet" style={{ marginRight: "auto" }} disabled={busy} onClick={() => save(null)}>Remove target</button>}<button type="button" className="btn quiet" onClick={() => setEditing(false)}>Cancel</button><button type="button" className="btn dark" disabled={busy || !(Number(target) > 0)} onClick={() => save(Number(target))}>{busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : null}Save</button></>}>
-        <label className="col g4"><span className="xs i2 w5">Sales you want in 30 days</span>
-          <input className="input" inputMode="numeric" placeholder="5000" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^0-9]/g, "").slice(0, 9))} onKeyDown={(e) => { if (e.key === "Enter" && Number(target) > 0) save(Number(target)); }} autoFocus style={{ fontSize: 18, height: 42 }} />
-          <span className="xs i3">The last 30 days brought {sales.value}</span></label>
-      </Modal>}
+      {creating && <NewCampaign slug={slug} usd={usd} options={options} minBudget={minBudget} onClose={() => setCreating(false)} />}
     </div>
+  );
+}
+
+/** A campaign of the brand's own, set up the way an ad platform asks: what it sells, who sees it, a daily budget and how long. The ads come next. */
+function NewCampaign({ slug, usd, options, minBudget, onClose }: { slug: string; usd: (v: number) => string; options: Plans["options"]; minBudget: number; onClose: () => void }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  const [f, setF] = useState({ name: "", product: options.products[0]?.title ?? "", audience: options.audiences.find((a) => a.key === "new")?.key ?? options.audiences[0]?.key ?? "new", daily: String(Math.max(5, Math.round(minBudget / 14))), days: 14 });
+  const total = (Number(f.daily) || 0) * f.days, ok = Boolean(f.product) && total >= 50;
+  const create = () => { setErr(null); start(async () => { const r = await createOwnPlan(slug, { name: f.name, product: f.product, audience: f.audience, budget: total, days: f.days }); if (r.error || !r.key) setErr(r.error ?? "Couldn’t create it"); else router.push(`/brands/${slug}/campaigns/${encodeURIComponent(r.key)}/create`); }); };
+  return (
+    <Modal icon={<Icon name="megaphone" size={16} />} title="Create campaign" onClose={onClose} width={500}
+      footer={<><button type="button" className="btn quiet" onClick={onClose}>Cancel</button><button type="button" className="btn dark" disabled={busy || !ok} onClick={create}>{busy && <Icon name="spinner" size={13} className="spin" color="#fff" />}Next: create ads<Icon name="arrow-r" size={12} color="#fff" /></button></>}>
+      <div className="col g12">
+        <div className="col g4"><span className="xs i2 w5">Product</span>
+          <Combo label="Product" searchText="Search products" value={f.product} onChange={(v) => setF({ ...f, product: v })}
+            items={options.products.map((x) => ({ value: x.title, label: x.title, image: x.image, sub: usd(x.price), right: x.stock > 0 ? `${x.stock.toLocaleString("en-US")} in stock` : "Out of stock", ...(x.stock > 0 ? {} : { tone: "warn" as const }) }))} /></div>
+        <div className="col g4"><span className="xs i2 w5">Audience</span>
+          <Combo label="Audience" searchText="Search audiences" value={f.audience} onChange={(v) => setF({ ...f, audience: v })}
+            items={options.audiences.map((x) => ({ value: x.key, label: x.label.split(" · ")[0], icon: x.kind === "warm" ? "repeat" : x.kind === "lookalike" ? "users" : "globe",
+              sub: x.kind === "warm" ? "Your own customers" : x.kind === "lookalike" ? "People like your buyers" : x.key === "new" ? "Meta finds them" : "A buyer group from market research",
+              ...(x.size ? { right: `${x.size >= 1e6 ? `${(x.size / 1e6).toFixed(1)}M` : x.size.toLocaleString("en-US")}` } : {}) }))} /></div>
+        <div className="row g10" style={{ alignItems: "flex-end" }}>
+          <label className="col g4 fill"><span className="xs i2 w5">Daily budget</span>
+            <span className="input"><span className="i3">$</span><input inputMode="numeric" value={f.daily} onChange={(e) => setF({ ...f, daily: e.target.value.replace(/[^0-9]/g, "").slice(0, 6) })} style={{ border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%" }} /><span className="xs i3">a day</span></span></label>
+          <div className="col g4"><span className="xs i2 w5">Run for</span>
+            <div className="seg">{[7, 14, 28].map((d) => <button key={d} type="button" className={`o${f.days === d ? " on" : ""}`} style={{ height: 32 }} onClick={() => setF({ ...f, days: d })}>{d} days</button>)}</div></div>
+        </div>
+        <span className="xs tnum" style={{ color: total >= 50 ? "var(--ink-3)" : "var(--red)" }}>{total >= 50 ? `${usd(total)} in all · nothing is spent until you publish and switch it on` : `At least ${usd(50)} in all`}</span>
+        <label className="col g4"><span className="xs i2 w5">Name <span className="i3" style={{ fontWeight: 400 }}>· optional</span></span><input className="input" placeholder="e.g. Christmas · serum" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+        {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
+      </div>
+    </Modal>
   );
 }

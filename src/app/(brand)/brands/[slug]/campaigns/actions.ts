@@ -17,6 +17,9 @@ import type { PlaceAdvice } from "@/lib/meta/places-rules";
 import { META_URL_PARAMS } from "@/lib/sync/attribution";
 import { readAssets } from "@/lib/assets/storage";
 import { createPausedCampaign } from "@/lib/meta/apply";
+import { mixInputs, writeMix } from "@/lib/growth/mix";
+import { planAds as planCreative } from "@/lib/creative/adplan";
+import type { AdPlan } from "@/lib/db/schema";
 
 /** A picture's width and height, in the words an asset keeps them in. */
 const dims = (b: Buffer) => { const z = imageSize(b); return z ? { width: z.w, height: z.h } : {}; };
@@ -354,4 +357,42 @@ export async function studioAds(slug: string, key: string): Promise<StudioAds | 
   if (!p) return null;
   const [ads, brief] = await Promise.all([p.ads ? planAds(p.ads.batchId).catch(() => []) : Promise.resolve([]), briefView(brand.id, key)]);
   return { plan: { key: p.key, title: p.title, product: p.c.product, image: p.image, onMeta: Boolean(p.meta), approved: Boolean(p.approvedAt), budget: p.budget, days: p.days }, ads, brief, batchId: p.ads?.batchId ?? null, placed: p.meta?.placed ?? {} };
+}
+
+// ---------------------------------------------------------------- create ads: competitor ads × customer words × the brand's pictures
+/**
+ * Remy writes one ad per pairing the brand picked (competitor ad × review), then Iris and Remy art-direct each picture on its competitor
+ * ad's layout. Returns the creative plan and, for each ad, which concept it is and the brand picture its look comes from — the screen then
+ * has every picture drawn at once through /api/campaign-ads (one request an ad, side by side), so no single request runs long.
+ */
+export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: string[]; pictures: string[]; note: string; count: number }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null }[] }> {
+  const me = await requireMember();
+  if (!aiReady()) return { error: "Remy needs the Claude API key." };
+  const { brand, p } = await planOf(slug, key);
+  if (!p) return { error: "That campaign is no longer there." };
+  if (!p.image?.startsWith("https://")) return { error: "This product has no photo on Shopify — add one there first." };
+  const have = await mixInputs(brand.id, p.c.product, key);
+  const rivals = input.rivals.map((id) => have.rivals.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => Boolean(r)).slice(0, 4);
+  const reviews = (Array.isArray(input.reviews) ? input.reviews : []).map((v) => String(v).replace(/\s+/g, " ").trim().slice(0, 400)).filter((v) => v.length >= 8).slice(0, 4);
+  const pictures = (Array.isArray(input.pictures) ? input.pictures : []).filter((id) => have.pictures.some((x) => x.id === id)).slice(0, 3);
+  const note = String(input.note ?? "").trim().slice(0, 600), count = Math.min(6, Math.max(1, Math.round(Number(input.count) || 3)));
+  const b = await planBrief(brand.id, key);
+  if (note !== b.note) await savePlanChoice(brand.id, key, { brief: { ...b, note } });
+  const w = await writeMix(brand.id, me.id, p, { rivals, reviews, pictures, note, count });
+  if ("error" in w) return { error: w.error };
+  const plan = await planCreative(brand.id, { product: p.c.product, imageUrl: p.image, n: w.adIds.length, forBatch: w.batchId, adIds: w.adIds, templateFor: w.templateFor });
+  fresh(slug);
+  return { plan, items: w.adIds.map((adId, i) => ({ i: plan.concepts.findIndex((c) => c.adId === adId) >= 0 ? plan.concepts.findIndex((c) => c.adId === adId) : i, adId, ref: w.templateFor[i] ? null : w.refs[i] })) };
+}
+
+/** A competitor's ad the brand saw somewhere (a screenshot), added to pick from. Kept in Brand assets as a competitor picture. */
+export async function addRivalShot(slug: string, form: FormData): Promise<{ id?: string; error?: string }> {
+  const me = await requireMember();
+  const brand = await getBrand(slug), f = form.get("file"), who = String(form.get("competitor") ?? "").trim().slice(0, 60);
+  if (!(f instanceof File) || !f.size) return { error: "Pick a picture." };
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return { error: `${f.name} isn’t a PNG, JPG or WebP picture.` };
+  if (f.size > MAX_REF) return { error: `${f.name} is over 4 MB.` };
+  const buf = Buffer.from(await f.arrayBuffer());
+  const [row] = await saveAsset({ brandId: brand.id, kind: "competitor", name: `${who || "Competitor"} · ad`.slice(0, 80), mime: f.type, size: f.size, data: buf, meta: { ...dims(buf), competitor: who || "Added by you", from: "campaign" }, createdBy: me.id });
+  return { id: `asset:${row.id}` };
 }

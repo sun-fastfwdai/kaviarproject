@@ -1,14 +1,13 @@
 import { notFound } from "next/navigation";
 import { getBrand } from "@/lib/queries/brands";
 import { getPlans, planExtras } from "@/lib/growth/plans";
-import { ago } from "@/lib/format";
 import { Bar } from "@/components/shell/parts";
 import { PlanView } from "./view";
 
 export const metadata = { title: "Campaign" };
-export const maxDuration = 300; // "Make the ads" has Remy write them while the brand waits on this page
+export const maxDuration = 300; // putting the ads on Meta goes piece by piece from this page
 
-/** One campaign, whole: why now, its budget and what should come back, its ads, its launch, its results and what Autopilot is doing — all here. */
+/** One campaign: its settings, what it alone has brought back, and its ads — each with its own results — made and published from here. */
 export default async function PlanPage({ params }: PageProps<"/brands/[slug]/campaigns/[key]">) {
   const { slug, key } = await params;
   const brand = await getBrand(slug);
@@ -19,8 +18,7 @@ export default async function PlanPage({ params }: PageProps<"/brands/[slug]/cam
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: plan.title }]} />
-      <PlanView slug={slug} currency={plans.currency} plan={plan} input={plans.input} minBudget={plans.minBudget} level={plans.level}
-        ads={x.ads} facts={x.facts} shop={plans.shop} results={x.results} brief={x.brief} productPhoto={x.productPhoto} unitPrice={plans.options.products.find((q) => q.title === plan.c.product)?.price ?? null} audiences={plans.options.audiences} pilot={{ mode: x.pilot.mode, last: x.pilot.last ? ago(new Date(x.pilot.last)) : null, canAct: x.pilot.canAct, changes: x.pilot.changes }} />
+      <PlanView slug={slug} currency={plans.currency} plan={plan} ads={x.ads} results={x.results} adStats={x.adStats} made={x.made} changes={x.pilot.changes} />
     </>
   );
 }

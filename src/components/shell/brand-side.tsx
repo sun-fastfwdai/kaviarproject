@@ -61,8 +61,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         <NavLink href={`${base}/today`} icon={<Icon name="lightning" />} label="Today" />
         {/* A number always means "this many things are waiting for you" — never a step number. */}
         <NavGroup href={`${base}/campaigns`} match={ADS} icon={<Icon name="megaphone" />} label="Campaigns" count={wait.changes || undefined}>
-          <NavLink href={`${base}/campaigns`} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`]} label="All campaigns" />
-          <NavLink href={`${base}/performance`} also={[`${base}/optimize`, `${base}/meta`]} label="Running ads" count={wait.changes || undefined} />
+          {/* Each campaign shows its own ads and results on its page, so there is no separate list of every running ad. */}
+          <NavLink href={`${base}/campaigns`} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`]} label="All campaigns" />
           <NavLink href={`${base}/plan`} label="Budget" />
         </NavGroup>
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>

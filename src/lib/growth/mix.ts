@@ -1,0 +1,160 @@
+import "server-only";
+import { z } from "zod";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db, schema } from "../db";
+import { ask, type Block } from "../ai/client";
+import { readAssets } from "../assets/storage";
+import { brandContext } from "../creative/remy";
+import { cleanPlan } from "../creative/adplan";
+import { checkShot, shoot } from "../creative/shoots";
+import type { AdCheck } from "../creative/rubric";
+import { marketContext } from "../research/context";
+import { read } from "../seo/run";
+import type { KeptAd, LibAd, ManualAd, RivalAds } from "../research/types";
+import { daysRan, mixCombos, PROVEN_DAYS } from "./mix-rules";
+import { savePlanChoice } from "./plans";
+import type { Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
+
+/**
+ * Making a campaign's ads from what the brand picks, the way an agency would brief them: competitor ads that kept running (their hook,
+ * angle and layout), what real customers said (the proof), the brand's own pictures (the look) and its guidelines. Remy writes each ad
+ * from its own pairing; the pictures are then art-directed on the competitor ad's layout and rendered (adplan.ts, shoots.ts).
+ */
+export type RivalPick = {
+  id: string; // the Ad Library id, or "asset:<id>" for a screenshot the brand added
+  page: string; text: string; title: string | null; days: number | null; running: boolean; reach: number | null;
+  asset: string | null; kind: "image" | "video" | "carousel" | "text"; proven: boolean;
+};
+export type PicturePick = { id: string; name: string; ai: boolean; mine: boolean };
+export type MixInputs = { rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string };
+
+const clean = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+/** Every competitor ad Kaviar has for the brand — the live ones read from the Ad Library, the ones they ran longest, and screenshots — longest-running first. */
+export async function mixInputs(brandId: string, product: string, key: string): Promise<MixInputs> {
+  const R = schema.marketResearch, A = schema.brandAssets;
+  const [rows, shots, pics, saved] = await Promise.all([
+    db.select({ rivals: R.rivals, manual: R.manual }).from(R).where(eq(R.brandId, brandId)).orderBy(desc(R.updatedAt)).limit(6),
+    db.select({ id: A.id, meta: A.meta, at: A.createdAt }).from(A).where(and(eq(A.brandId, brandId), eq(A.kind, "competitor"), sql`${A.meta}->>'from' = 'campaign'`)).orderBy(desc(A.createdAt)).limit(24),
+    db.select({ id: A.id, name: A.name, meta: A.meta }).from(A).where(and(eq(A.brandId, brandId), eq(A.kind, "imagery"), sql`${A.mime} like 'image/%'`, sql`coalesce(${A.meta}->>'edit', '') <> 'card'`)).orderBy(desc(A.createdAt)).limit(60),
+    read<SavedPlans>(brandId, "plans").then((x) => x?.plans?.[key] ?? null),
+  ]);
+  const out = new Map<string, RivalPick>(), said = new Set<string>();
+  const add = (p: Omit<RivalPick, "proven">) => {
+    const sig = p.text.toLowerCase().slice(0, 80);
+    if (out.has(p.id) || (!p.asset && p.text.length < 12) || (sig && said.has(sig))) return;
+    if (sig) said.add(sig);
+    out.set(p.id, { ...p, proven: (p.days ?? 0) >= PROVEN_DAYS });
+  };
+  const lib = (a: LibAd, page?: string) => add({ id: a.id, page: clean(page ?? a.page, 60), text: clean(a.bodies?.[0] ?? a.captions?.[0], 600), title: clean(a.titles?.[0], 120) || null,
+    days: daysRan(a.start, a.stop), running: !a.stop, reach: a.reach ?? null, asset: a.media?.asset ?? null, kind: a.media?.kind ?? "text" });
+  for (const s of shots) add({ id: `asset:${s.id}`, page: clean(s.meta.competitor || "Added by you", 60), text: clean(s.meta.note, 600), title: null, days: null, running: false, reach: null, asset: s.id, kind: "image" });
+  for (const r of rows) {
+    for (const m of (r.manual as ManualAd[]) ?? []) for (const a of m.ads ?? []) lib(a, m.competitor);
+    for (const x of (r.rivals as RivalAds[]) ?? []) {
+      for (const a of x.ads ?? []) lib(a);
+      for (const k of (x.stats?.past?.kept ?? []) as KeptAd[]) add({ id: k.id, page: clean(x.name, 60), text: clean(k.text, 600), title: clean(k.title, 120) || null, days: k.days, running: k.open, reach: k.reach, asset: null, kind: "text" });
+    }
+  }
+  const rivals = [...out.values()].sort((a, b) => (b.days ?? -1) - (a.days ?? -1) || Number(Boolean(b.asset)) - Number(Boolean(a.asset))).slice(0, 60);
+  // The brand's own pictures: of this product first, then what the brand shot or uploaded itself before what was generated.
+  const pictures = pics.map((p) => ({ id: p.id, name: p.name, ai: Boolean(p.meta.ai), mine: p.meta.product === product }))
+    .sort((a, b) => Number(b.mine) - Number(a.mine) || Number(a.ai) - Number(b.ai)).slice(0, 24);
+  return { rivals, pictures, saved: saved?.mix ?? null, note: saved?.brief?.note ?? "" };
+}
+
+const MixOut = z.object({
+  audience: z.string().describe("Who these ads are for, in Meta's terms, one line"),
+  ads: z.array(z.object({
+    borrowed: z.string().describe("What this ad takes from its competitor ad — the kind of hook, the angle, the layout idea — under 12 words; empty when it has none"),
+    hook: z.string().describe("The words on the picture. Under 8 words."),
+    headline: z.string().describe("Under 40 characters"),
+    primaryText: z.string().describe("Meta primary text. The first 125 characters must stand alone."),
+    cta: z.enum(["Shop now", "Learn more", "Get offer", "Order now", "See more"]),
+  })),
+});
+const letter = (i: number) => String.fromCharCode(65 + i);
+
+/**
+ * Remy writes one ad per pairing and files them in the campaign's batch (a new one when it has none), each with where it came from.
+ * Returns the new ads in order, the competitor picture each ad's layout follows, and the brand picture it takes its look from.
+ */
+export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: string[]; pictures: string[]; note: string; count: number }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[] } | { error: string }> {
+  const combos = mixCombos(pick.rivals.length, pick.reviews.length, pick.count);
+  const [ctx, market, shown] = await Promise.all([
+    brandContext(brandId), marketContext(brandId, p.c.product).catch(() => null),
+    pick.rivals.some((r) => r.asset) ? readAssets(and(eq(schema.brandAssets.brandId, brandId), inArray(schema.brandAssets.id, pick.rivals.map((r) => r.asset).filter((x): x is string => Boolean(x))))).catch(() => []) : Promise.resolve([]),
+  ]);
+  const blocks: Block[] = [];
+  if (p.image?.startsWith("https://")) blocks.push({ type: "text", text: `The product, ${p.c.product}:` }, { type: "image", source: { type: "url", url: p.image } });
+  pick.rivals.forEach((r, i) => {
+    const a = shown.find((x) => x.id === r.asset && /^image\/(png|jpeg|webp)$/.test(x.mime));
+    if (a) blocks.push({ type: "text", text: `Competitor ad ${letter(i)} — ${r.page}${r.days != null ? `, ran ${r.days} days` : ""}:` }, { type: "image", source: { type: "base64", media_type: a.mime as "image/png" | "image/jpeg" | "image/webp", data: Buffer.from(a.data).toString("base64") } });
+  });
+  const out = await ask("remy", {
+    system: `You are Remy, Kaviar's creative director. You write ${combos.length} static Facebook and Instagram ads for one campaign of a brand. The brand chose what to build them from, and each ad has its own recipe in "ads":
+- competitorAd: an ad a competitor kept paying for (it ran for the days shown — the nearest public sign it sells). Take its STRUCTURE only: the kind of hook (a question, a blunt claim, a problem called out, a number, a routine), its angle and the order of its ideas. Never copy its sentences, brand, product, claims or offer. When its picture is shown, this ad's picture will be built on that layout — write words that fit it.
+- review: words a real customer wrote about this brand. Use them as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. Never change, merge or invent what a customer said; never add a name or a star rating.
+- With neither, choose a distinct angle yourself.
+Rules: this brand's product and facts only; no medical, cure or guaranteed-result claims; no invented discount, number, award or rating; the brand's guidelines come first; every ad a different hook; plain, specific words in the brand's voice. Write in English.`,
+    content: [...blocks, { type: "text", text: JSON.stringify({
+      brand: ctx.brand, product: p.c.product, campaign: { title: p.title, why: p.why, audience: p.c.why },
+      guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
+      ads: combos.map((c, i) => ({ ad: i + 1,
+        competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title } : null,
+        review: c.review != null ? pick.reviews[c.review] : null })),
+    }) }],
+    schema: MixOut,
+    maxTokens: 6000,
+  });
+  if (!out?.ads.length) return { error: "Remy couldn’t write the ads right now — try again." };
+
+  // Into the campaign's own batch, after the ads it already has; a campaign with none gets its batch now.
+  let batchId = p.ads?.batchId ?? null, start = 0;
+  if (batchId) start = Number((await db.execute(sql`select coalesce(max(position), -1)::int + 1 as n from ads where batch_id = ${batchId}`)).rows[0]?.n ?? 0);
+  else {
+    const [b] = await db.insert(schema.adBatches).values({ brandId, signal: p.c.signal ?? p.key, title: p.title.slice(0, 120), brief: clean(`${p.why}${pick.note ? ` · ${pick.note}` : ""}`, 600), audience: clean(out.audience, 300), evidence: [], createdBy: memberId })
+      .returning({ id: schema.adBatches.id });
+    batchId = b.id;
+  }
+  const list = combos.map((c, i) => ({ c, a: out.ads[i] ?? out.ads[i % out.ads.length] }));
+  const made = await db.insert(schema.ads).values(list.map(({ c, a }, i) => ({
+    batchId: batchId!, brandId, position: start + i, format: "static" as const, hook: clean(a.hook, 120), primaryText: clean(a.primaryText, 1200), headline: clean(a.headline, 80),
+    cta: a.cta, offer: "No offer", product: p.c.product, imageUrl: p.image,
+    why: clean([c.rival != null ? `${a.borrowed || "Hook and layout"} from ${pick.rivals[c.rival].page}${pick.rivals[c.rival].days != null ? ` (ran ${pick.rivals[c.rival].days} days)` : ""}` : "", c.review != null ? `proof from a customer review` : ""].filter(Boolean).join(" · ") || "Remy’s own angle", 240),
+  }))).returning({ id: schema.ads.id });
+  const adIds = made.map((m) => m.id);
+  const sources: Record<string, MixSource> = Object.fromEntries(list.map(({ c }, i) => [adIds[i], {
+    ...(c.rival != null ? { rival: { page: pick.rivals[c.rival].page, days: pick.rivals[c.rival].days, text: pick.rivals[c.rival].text.slice(0, 160), asset: pick.rivals[c.rival].asset } } : {}),
+    ...(c.review != null ? { review: pick.reviews[c.review] } : {}),
+  }]));
+  const was = (await read<SavedPlans>(brandId, "plans"))?.plans?.[p.key]?.mix;
+  await savePlanChoice(brandId, p.key, { mix: { rivals: pick.rivals.map((r) => r.id), reviews: pick.reviews, pictures: pick.pictures, at: new Date().toISOString(), made: { ...(was?.made ?? {}), ...sources } } });
+  return {
+    batchId: batchId!, adIds,
+    templateFor: list.map(({ c }) => (c.rival != null ? pick.rivals[c.rival].asset : null)),
+    refs: list.map((_, i) => (pick.pictures.length ? pick.pictures[i % pick.pictures.length] : null)),
+  };
+}
+
+/**
+ * One ad's picture: rendered from its concept on its competitor ad's layout (or in the look of the brand picture `ref`), put on the ad,
+ * and checked by Otto against the real product. `revise` = what Otto sent an earlier render back for.
+ */
+export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, input: { plan: unknown; i: number; ref: string | null; revise?: unknown }): Promise<{ error?: string; image?: string; check?: AdCheck | null }> {
+  if (!p.ads || !p.image?.startsWith("https://")) return { error: "That campaign has no ads to draw." };
+  const plan = cleanPlan(input.plan), i = Math.round(Number(input.i)), c = plan?.concepts[i];
+  if (!plan || !c?.adId) return { error: "Nothing to draw for this ad." };
+  const [ad] = await db.select({ id: schema.ads.id }).from(schema.ads).where(and(eq(schema.ads.id, c.adId), eq(schema.ads.brandId, brandId), eq(schema.ads.batchId, p.ads.batchId)));
+  if (!ad) return { error: "That ad is no longer in this campaign." };
+  const ref = input.ref && /^[0-9a-f-]{36}$/i.test(input.ref) ? input.ref : null;
+  const revise = (Array.isArray(input.revise) ? input.revise : []).slice(0, 4).map((v) => String(v).slice(0, 220)).filter(Boolean);
+  const r = await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: "4:5", n: 1, model: "ads", referenceId: ref, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
+  const id = r.made?.[0]?.id ?? r.ids[0];
+  if (!id) return { error: r.error ?? "The picture didn’t come back — try again." };
+  // Made for this campaign at the brand's request: shown as the ad's picture everywhere (not swapped for the Shopify photo).
+  await db.update(schema.brandAssets).set({ meta: sql`${schema.brandAssets.meta} || ${JSON.stringify({ plan: p.key })}::jsonb` }).where(and(eq(schema.brandAssets.id, id), eq(schema.brandAssets.brandId, brandId)));
+  await db.update(schema.ads).set({ imageUrl: `/api/assets/${id}`, design: null, updatedAt: new Date() }).where(eq(schema.ads.id, ad.id));
+  const check = await checkShot(brandId, id, p.image, p.c.product).catch(() => null);
+  return { image: `/api/assets/${id}`, check };
+}

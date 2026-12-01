@@ -25,7 +25,11 @@ export type PlanCard = {
 };
 /** What the brand gives Remy to work from for one plan: its own pictures, its own words, and whether new pictures should be shot in their style. */
 export type Brief = { refs: string[]; note: string; shoot: boolean };
-export type SavedPlans = { target?: number; plans?: Record<string, { budget?: number; days?: number; approvedAt?: string; by?: string; meta?: OnMeta; brief?: Brief }>; own?: OwnPlan[] };
+/** Where one ad of a campaign came from: the competitor ad it borrows its hook and layout from, and the customer's words it uses as proof. */
+export type MixSource = { rival?: { page: string; days: number | null; text: string; asset: string | null }; review?: string };
+/** What the brand picked to make a campaign's ads from — competitor ads (Ad Library ids or screenshot assets), reviews, its own pictures — and where each ad made came from. */
+export type Mix = { rivals: string[]; reviews: string[]; pictures: string[]; at?: string; made?: Record<string, MixSource> };
+export type SavedPlans = { target?: number; plans?: Record<string, { budget?: number; days?: number; approvedAt?: string; by?: string; meta?: OnMeta; brief?: Brief; mix?: Mix }>; own?: OwnPlan[] };
 
 // ---------------------------------------------------------------- the calendar
 export type Moment = { key: string; name: string; date: string; days: number };

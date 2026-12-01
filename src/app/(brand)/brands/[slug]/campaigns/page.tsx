@@ -1,34 +1,50 @@
 import { getBrand, getConnections } from "@/lib/queries/brands";
 import { getPlans } from "@/lib/growth/plans";
-import { library } from "@/lib/growth/campaigns";
-import { summary } from "@/lib/queries/growth";
-import { pctDelta, type Tile } from "@/lib/growth/trend";
-import { ago, money } from "@/lib/format";
-import { getPilot } from "@/lib/growth/autopilot";
+import { campaignLines } from "@/lib/queries/growth";
+import { parseRange } from "@/lib/queries/common";
+import { REASON_NAME } from "@/lib/growth/plans-rules";
 import { Bar } from "@/components/shell/parts";
-import { CampaignsView } from "./view";
+import { CampaignsView, type Row } from "./view";
 
 export const metadata = { title: "Campaigns" };
 
-/** Campaigns: the plans Kaviar suggests — each with the reason behind it — the ones under way, and what is running on Meta. */
+/**
+ * Campaigns, the way an ad platform lists them: one row a campaign — Kaviar's own and anything else on the ad account — with its delivery,
+ * budget and what it really brought back over the chosen days (spend from Meta, orders and sales from Shopify). Kaviar's suggestions sit
+ * in the same table, marked Recommended. Each Kaviar campaign opens its own page; one made elsewhere opens in Ads Manager.
+ */
 export default async function CampaignsPage({ params, searchParams }: PageProps<"/brands/[slug]/campaigns">) {
   const { slug } = await params, sp = await searchParams;
-  const brand = await getBrand(slug), conns = await getConnections(brand.id), ref = { id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, base = `/brands/${slug}`;
-  const [plans, lib, s, pilot] = await Promise.all([getPlans(ref), library(ref, slug), summary(brand.id, brand.timezone, 30), getPilot(brand.id)]);
-  const cur = brand.currency ?? "USD", meta = lib.rows.filter((r) => r.where === "Meta");
-  const tiles: Tile[] = [
-    { label: "Live campaigns", icon: "megaphone", value: String(lib.live), sub: "running on Meta now", href: `${base}/performance` },
-    ...(s.spend > 0 ? [
-      { label: "Ad spend", icon: "receipt", value: money(s.spend, cur), sub: "last 30 days", href: `${base}/performance` } as Tile,
-      { label: "Back per $1", icon: "trend-up", value: `${(s.metaRevenue / s.spend).toFixed(2)}×`, sub: "Shopify sales from ads ÷ spend", href: `${base}/performance` } as Tile,
-    ] : []),
-  ];
+  const days = parseRange(sp.days);
+  const brand = await getBrand(slug), conns = await getConnections(brand.id), base = `/brands/${slug}`;
+  const [plans, lines] = await Promise.all([getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }), campaignLines(brand.id, brand.timezone, days).catch(() => [])]);
+  const account = conns.meta?.externalId ? conns.meta.externalId.replace(/^act_/, "") : null;
+  const ours = new Set(plans.list.map((p) => p.meta?.campaignId).filter(Boolean) as string[]);
+  const rows: Row[] = [];
+  for (const p of plans.list) {
+    const line = p.meta ? lines.find((l) => l.id === p.meta!.campaignId) : undefined, placed = Object.keys(p.meta?.placed ?? {}).length;
+    const status: Row["status"] = p.meta ? (line?.status === "ACTIVE" ? "active" : "paused") : p.stage === "review" ? "review" : p.stage === "ready" ? "ready" : p.stage === "suggested" && p.reason !== "own" ? "recommended" : "draft";
+    const ads = p.ads ? p.ads.review + p.ads.approved : 0, page = `${base}/campaigns/${encodeURIComponent(p.key)}`;
+    rows.push({
+      key: p.key, href: page, name: p.title, sub: p.c.product, image: p.image, status,
+      reason: p.reason === "own" ? null : REASON_NAME[p.reason], urgent: p.urgent,
+      ads, review: p.ads?.review ?? 0, daily: line?.daily ?? p.meta?.daily ?? p.budget / Math.max(1, p.days),
+      results: line ? { spend: line.spend, orders: line.orders, revenue: line.revenue, clicks: line.clicks } : null,
+      toggle: p.meta && placed ? { on: status === "active", daily: p.meta.daily, days: p.days, spent: line?.spend ?? 0 } : null,
+      action: status === "recommended" || (status === "draft" && !ads) ? { label: "Create ads", href: `${page}/create` } : status === "review" ? { label: `Review ${p.ads?.review ?? ""}`.trim(), href: page } : status === "ready" ? { label: "Publish", href: page } : null,
+    });
+  }
+  // What runs on the ad account that Kaviar didn't make: listed too, so the table is the whole account.
+  for (const l of lines) if (!ours.has(l.id)) rows.push({
+    key: `m:${l.id}`, href: `https://adsmanager.facebook.com/adsmanager/manage/campaigns?${account ? `act=${account}&` : ""}selected_campaign_ids=${l.id}`, external: true,
+    name: l.name, sub: "Made in Ads Manager", image: null, status: l.status === "ACTIVE" ? "active" : "paused", reason: null, urgent: false,
+    ads: l.ads, review: 0, daily: l.daily, results: { spend: l.spend, orders: l.orders, revenue: l.revenue, clicks: l.clicks }, toggle: null, action: null,
+  });
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: base }, { label: "Campaigns" }]} />
-      <CampaignsView startNew={sp.new === "1"} slug={slug} currency={cur} plans={plans.list} meta={meta} tiles={tiles} loose={plans.loose} hasMeta={Boolean(conns.meta)} options={plans.options} minBudget={plans.minBudget}
-        pilot={{ mode: pilot.mode, last: pilot.runs[0] ? ago(new Date(pilot.runs[0].at)) : null }}
-        sales={{ value: money(plans.sales.cur, cur), delta: pctDelta(plans.sales.cur, plans.sales.prev) ?? null, target: plans.target, share: plans.target ? Math.round((plans.sales.cur / plans.target) * 100) : null }} />
+      <CampaignsView slug={slug} currency={brand.currency ?? "USD"} days={days} rows={rows} startNew={sp.new === "1"} hasMeta={Boolean(conns.meta)}
+        options={plans.options} minBudget={plans.minBudget} />
     </>
   );
 }

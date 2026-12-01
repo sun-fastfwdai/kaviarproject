@@ -10,14 +10,15 @@ import { planData } from "./plan-data";
 import { planFor } from "./plan-for";
 import { halves, sumOf, type Day } from "./trend";
 import { levelOf, type Candidate, type PlanInput } from "./plan";
-import { forecast, inDays, moments, rankPlans, salesReason, stageOf, type Brief, type OnMeta, type OwnPlan, type PlanAds, type PlanCard, type Reason, type SavedPlans } from "./plans-rules";
-import { campaigns } from "../queries/growth";
+import { forecast, inDays, moments, rankPlans, salesReason, stageOf, type Brief, type Mix, type MixSource, type OnMeta, type OwnPlan, type PlanAds, type PlanCard, type Reason, type SavedPlans } from "./plans-rules";
+import { adResults, campaignResults, type Results } from "../queries/growth";
 import { SALE } from "../queries/common";
 import { rivalAds } from "../seo/bench";
 import type { AdsRead } from "../research/types";
 import type { Audit } from "../seo/types";
 import { getPilot } from "./autopilot";
 import type { Mode } from "./pilot";
+import type { AdCheck } from "../creative/rubric";
 
 /**
  * The brand's plans, worked out from its own data: each one a reason to advertise, a budget, what that should bring back, and where
@@ -138,10 +139,10 @@ export async function briefView(brandId: string, key: string): Promise<{ note: s
   const refs = b.refs.length ? (await db.select({ id: schema.brandAssets.id, name: schema.brandAssets.name }).from(schema.brandAssets).where(sql`${schema.brandAssets.brandId} = ${brandId} and ${schema.brandAssets.id}::text in (${sql.join(b.refs.map((x) => sql`${x}`), sql`, `)})`).catch(() => [])) : [];
   return { note: b.note, shoot: b.shoot, refs: b.refs.map((id) => refs.find((r) => r.id === id)).filter((r): r is { id: string; name: string } => Boolean(r)) };
 }
-export async function savePlanChoice(brandId: string, key: string, v: { budget?: number; days?: number; approve?: boolean; by?: string; meta?: OnMeta; brief?: Brief }): Promise<void> {
+export async function savePlanChoice(brandId: string, key: string, v: { budget?: number; days?: number; approve?: boolean; by?: string; meta?: OnMeta; brief?: Brief; mix?: Mix }): Promise<void> {
   const cur = (await read<SavedPlans>(brandId, KEY)) ?? {}, was = cur.plans?.[key] ?? {};
   const budget = v.budget && Number.isFinite(v.budget) ? Math.min(1_000_000, Math.max(50, Math.round(v.budget))) : was.budget, days = v.days && Number.isFinite(v.days) ? Math.min(90, Math.max(3, Math.round(v.days))) : was.days;
-  await write(brandId, KEY, { ...cur, plans: { ...(cur.plans ?? {}), [key]: { ...was, budget, days, ...(v.approve ? { approvedAt: new Date().toISOString(), by: v.by } : {}), ...(v.meta ? { meta: v.meta } : {}), ...(v.brief ? { brief: { refs: v.brief.refs.slice(0, 8), note: v.brief.note.slice(0, 600), shoot: v.brief.shoot } } : {}) } } });
+  await write(brandId, KEY, { ...cur, plans: { ...(cur.plans ?? {}), [key]: { ...was, budget, days, ...(v.approve ? { approvedAt: new Date().toISOString(), by: v.by } : {}), ...(v.meta ? { meta: v.meta } : {}), ...(v.brief ? { brief: { refs: v.brief.refs.slice(0, 8), note: v.brief.note.slice(0, 600), shoot: v.brief.shoot } } : {}), ...(v.mix ? { mix: v.mix } : {}) } } });
 }
 export async function saveTarget(brandId: string, target: number | null): Promise<void> {
   const cur = (await read<SavedPlans>(brandId, KEY)) ?? {};
@@ -168,7 +169,8 @@ export async function removeOwnPlan(brandId: string, key: string): Promise<void>
 }
 
 /** Everything one plan's page shows beyond the plan itself: its ads, what its Meta campaign has done, and what Autopilot is doing about it. */
-export type PlanAd = { id: string; status: "review" | "approved" | "rejected"; hook: string; headline: string; text: string; cta: string; image: string | null; designed: boolean }; // designed: its picture is a card Kaviar drew, available in three sizes
+export type PlanAd = { id: string; status: "review" | "approved" | "rejected"; hook: string; headline: string; text: string; cta: string; image: string | null; designed: boolean; // designed: its picture is a card Kaviar drew, available in three sizes
+  why: string; check: AdCheck | null }; // check: Otto's sheet on its picture, when the picture is a finished ad he scored
 /** What a plan rests on, source by source. Each is something Kaviar read — from the store, its customers, last year, competitors' ads, the product page. */
 export type PlanFacts = {
   store: { units30: number; inventory: number; runway: number | null } | null; // Shopify: how the product sells and how long its stock lasts
@@ -179,15 +181,18 @@ export type PlanFacts = {
 export type PlanExtras = {
   ads: PlanAd[]; facts: PlanFacts;
   brief: { note: string; shoot: boolean; refs: { id: string; name: string }[] }; productPhoto: string | null;
-  results: { status: string | null; spend: number; orders: number; revenue: number } | null; // null until the campaign is on Meta
+  results: { status: string | null; spend: number; orders: number; revenue: number; impressions: number; clicks: number } | null; // since it started; null until the campaign is on Meta
+  adStats: Record<string, Results & { status: string | null }>; // each of its ads on Meta, by the plan's ad id
+  made: Record<string, MixSource>; // where each ad came from, when it was mixed from competitor ads and reviews
   pilot: { mode: Mode; last: string | null; canAct: boolean; changes: { id: string; kind: string; title: string; why: string; before: string; after: string }[] };
 };
 /** A plan's ads as the brand sees them — the same words and the same picture that go to Meta. */
 export async function planAds(batchId: string): Promise<PlanAd[]> {
-  const r = await db.execute(sql`select a.id, a.status, a.hook, a.headline, a.primary_text as text, a.cta, ${realPic} as image,
-      (a.design->>'card' is not null and a.image_url = a.design->>'card') as designed from ads a
+  const r = await db.execute(sql`select a.id, a.status, a.hook, a.headline, a.primary_text as text, a.cta, ${realPic} as image, a.why,
+      (a.design->>'card' is not null and a.image_url = a.design->>'card') as designed,
+      (select x.meta->'check' from brand_assets x where a.image_url = '/api/assets/' || x.id::text) as "check" from ads a
     left join brand_assets ai on a.image_url = '/api/assets/' || ai.id::text and coalesce((ai.meta->>'ai')::boolean, false) and ai.meta->>'plan' is null
-    where a.batch_id = ${batchId} and a.status in ('review', 'approved') order by a.position limit 12`);
+    where a.batch_id = ${batchId} and a.status in ('review', 'approved') order by a.position limit 30`);
   return r.rows as PlanAd[];
 }
 /** The product page an ad sends people to, on the store's own address. Null when Kaviar doesn't know it. */
@@ -203,13 +208,17 @@ export async function planMarket(brandId: string): Promise<string | null> {
   return (r.rows[0] as { market: string } | undefined)?.market ?? null;
 }
 export async function planExtras(brand: { id: string; timezone: string }, p: PlanCard): Promise<PlanExtras> {
-  const [ads, pilot, camps, changes] = await Promise.all([
+  const placed = p.meta?.placed ?? {};
+  const [ads, pilot, life, changes, perAd, saved] = await Promise.all([
     p.ads ? planAds(p.ads.batchId).catch(() => []) : Promise.resolve([] as PlanAd[]),
     getPilot(brand.id),
-    p.meta ? campaigns(brand.id, brand.timezone, 90).catch(() => []) : Promise.resolve([]),
+    p.meta ? campaignResults(brand.id, p.meta.campaignId).catch(() => null) : Promise.resolve(null),
     p.meta ? db.execute(sql`select id, kind, title, why, before, after from optimize_changes where brand_id = ${brand.id} and status = 'proposed' and target->>'campaignId' = ${p.meta.campaignId} order by created_at desc limit 5`)
       .then((r) => r.rows as PlanExtras["pilot"]["changes"]).catch(() => []) : Promise.resolve([]),
+    adResults(brand.id, Object.values(placed)).catch(() => ({} as Record<string, Results & { status: string | null }>)),
+    read<SavedPlans>(brand.id, KEY).then((x) => x?.plans?.[p.key]?.mix ?? null).catch(() => null),
   ]);
+  const adStats = Object.fromEntries(Object.entries(placed).filter(([, m]) => perAd[m]).map(([id, m]) => [id, perAd[m]]));
   // What the plan rests on. Each read fails on its own: a missing source leaves its block out, never the page.
   const R = schema.marketResearch;
   const [stock, lastYear, rivals, said, fixes, audit] = await Promise.all([
@@ -234,7 +243,7 @@ export async function planExtras(brand: { id: string; timezone: string }, p: Pla
     page: audit?.at && fixes != null ? { open: fixes, stars: audit.site?.find((x) => x.key === "reviews")?.ok ?? null } : null,
   };
   const brief = await briefView(brand.id, p.key);
-  const c = p.meta ? camps.find((x) => x.id === p.meta!.campaignId) : undefined;
-  return { ads, facts, brief, productPhoto: p.image, results: p.meta ? { status: c?.status ?? null, spend: c?.spend ?? 0, orders: c?.verifiedOrders ?? 0, revenue: c?.verifiedRevenue ?? 0 } : null,
+  return { ads, facts, brief, productPhoto: p.image, adStats, made: saved?.made ?? {},
+    results: p.meta ? { status: life?.status ?? null, spend: life?.spend ?? 0, orders: life?.orders ?? 0, revenue: life?.revenue ?? 0, impressions: life?.impressions ?? 0, clicks: life?.clicks ?? 0 } : null,
     pilot: { mode: pilot.mode, last: pilot.runs[0]?.at ?? null, canAct: pilot.canAct, changes } };
 }

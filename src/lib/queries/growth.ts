@@ -152,3 +152,60 @@ export function trend(brandId: string, tz: string, days: number) {
       coalesce(f.n, 0)::int as "fresh", coalesce(s.spend, 0)::float8 as "spend"
     from d left join o using (day) left join f using (day) left join s using (day) order by d.day`);
 }
+
+/** What one set of numbers on a campaign or ad row is: Meta's spend, views and link clicks, and the Shopify orders and sales that carry it. */
+export type Results = { spend: number; impressions: number; clicks: number; orders: number; revenue: number };
+const NO_RESULTS: Results = { spend: 0, impressions: 0, clicks: 0, orders: 0, revenue: 0 };
+
+/**
+ * Every campaign on the ad account with its results over the window (`days` null = since it started), paused and empty ones too — the
+ * table an ad platform shows. Orders and sales are Shopify's: orders that carry the campaign's id (or its exact name) in their tags.
+ */
+export type CampaignLine = Results & { id: string; name: string; status: string | null; daily: number | null; ads: number; created: string | null };
+export function campaignLines(brandId: string, tz: string, days: number | null) {
+  const from = days ? sql`and date >= ${sinceDate(tz, days)}` : sql``, after = days ? sql`and o.created_at >= ${since(tz, days)}` : sql``;
+  return rows<CampaignLine>(sql`
+    with ins as (
+      select campaign_id, sum(spend) spend, sum(impressions) impr, sum(clicks) clicks
+      from meta_insights_daily where brand_id = ${brandId} ${from} group by 1
+    ),
+    v as (
+      select c.id, count(o.id) as orders, sum(o.total - o.refunded) as revenue
+      from meta_campaigns c join shop_orders o on o.brand_id = c.brand_id and o.channel = 'meta' and ${SALE} ${after}
+        and (o.meta_campaign_id = c.id or (o.meta_campaign_id is null and lower(o.utm_campaign) = lower(c.name)))
+      where c.brand_id = ${brandId} group by c.id
+    ),
+    n as (select campaign_id, count(*) as ads from meta_ads where brand_id = ${brandId} group by 1)
+    select c.id, c.name, c.effective_status as "status", c.daily_budget::float8 as "daily", c.created_time::text as "created", coalesce(n.ads, 0)::int as "ads",
+      coalesce(ins.spend, 0)::float8 as "spend", coalesce(ins.impr, 0)::float8 as "impressions", coalesce(ins.clicks, 0)::float8 as "clicks",
+      coalesce(v.orders, 0)::int as "orders", coalesce(v.revenue, 0)::float8 as "revenue"
+    from meta_campaigns c left join ins on ins.campaign_id = c.id left join v on v.id = c.id left join n on n.campaign_id = c.id
+    where c.brand_id = ${brandId}
+    order by (c.effective_status = 'ACTIVE') desc, c.created_time desc nulls last`);
+}
+
+/** One campaign's results since it started. */
+export async function campaignResults(brandId: string, campaignId: string): Promise<Results & { status: string | null }> {
+  const r = await one<(Results & { status: string | null }) | undefined>(sql`
+    select (select effective_status from meta_campaigns where brand_id = ${brandId} and id = ${campaignId}) as "status",
+      coalesce((select sum(spend) from meta_insights_daily where brand_id = ${brandId} and campaign_id = ${campaignId}), 0)::float8 as "spend",
+      coalesce((select sum(impressions) from meta_insights_daily where brand_id = ${brandId} and campaign_id = ${campaignId}), 0)::float8 as "impressions",
+      coalesce((select sum(clicks) from meta_insights_daily where brand_id = ${brandId} and campaign_id = ${campaignId}), 0)::float8 as "clicks",
+      (select count(*) from shop_orders o where o.brand_id = ${brandId} and ${SALE} and o.channel = 'meta' and o.meta_campaign_id = ${campaignId})::int as "orders",
+      coalesce((select sum(o.total - o.refunded) from shop_orders o where o.brand_id = ${brandId} and ${SALE} and o.channel = 'meta' and o.meta_campaign_id = ${campaignId}), 0)::float8 as "revenue"`);
+  return r ?? { ...NO_RESULTS, status: null };
+}
+
+/** Each ad's results since it started, by its id on Meta, with the state Meta last reported. */
+export async function adResults(brandId: string, ids: string[]): Promise<Record<string, Results & { status: string | null }>> {
+  const list = [...new Set(ids.filter((x) => /^\d+$/.test(x)))];
+  if (!list.length) return {};
+  const arr = sql`array[${sql.join(list.map((x) => sql`${x}`), sql`, `)}]::text[]`;
+  const r = await rows<Results & { id: string; status: string | null }>(sql`
+    with ins as (select ad_id, sum(spend) spend, sum(impressions) impr, sum(clicks) clicks from meta_insights_daily where brand_id = ${brandId} and ad_id = any(${arr}) group by 1),
+    v as (select o.meta_ad_id as id, count(*) as orders, sum(o.total - o.refunded) as revenue from shop_orders o where o.brand_id = ${brandId} and ${SALE} and o.meta_ad_id = any(${arr}) group by 1)
+    select x.id, a.effective_status as "status", coalesce(ins.spend, 0)::float8 as "spend", coalesce(ins.impr, 0)::float8 as "impressions", coalesce(ins.clicks, 0)::float8 as "clicks",
+      coalesce(v.orders, 0)::int as "orders", coalesce(v.revenue, 0)::float8 as "revenue"
+    from unnest(${arr}) as x(id) left join meta_ads a on a.brand_id = ${brandId} and a.id = x.id left join ins on ins.ad_id = x.id left join v on v.id = x.id`);
+  return Object.fromEntries(r.map(({ id, ...rest }) => [id, rest]));
+}
