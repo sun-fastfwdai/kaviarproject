@@ -148,7 +148,7 @@ export function Editor({ slug, planKey, adId, onClose }: { slug: string; planKey
           <button type="button" className="btn quiet" onClick={onClose} disabled={Boolean(saving)}>Cancel</button>
           <button type="button" className="btn dark" disabled={!ready || Boolean(saving)} onClick={() => void save()}>{saving && <Icon name="spinner" size={13} className="spin" color="#fff" />}{saving ? "Saving…" : "Save to the ad"}</button>
         </div>
-        <div className="row fill" style={{ minHeight: 0 }}>
+        <div className="row fill" style={{ minHeight: 0, alignItems: "stretch" }}>
           <div className="fill" style={{ position: "relative", background: "#F3F2EF", minWidth: 0 }}>
             <div ref={box} style={{ position: "absolute", inset: 20 }} />
             {!ready && !err && <span className="row g8 sm i2" style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><Icon name="spinner" size={14} className="spin" />Opening the editor…</span>}
