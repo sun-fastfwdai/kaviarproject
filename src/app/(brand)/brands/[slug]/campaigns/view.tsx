@@ -16,7 +16,7 @@ import { createOwnPlan, switchPlan } from "./actions";
  */
 export type Status = "active" | "paused" | "review" | "ready" | "draft" | "recommended";
 export type Row = {
-  key: string; href: string; external?: boolean; name: string; sub: string; image: string | null; status: Status;
+  key: string; href: string; external?: boolean; name: string; sub: string; image: string | null; status: Status; thumbs: string[]; // its ads' pictures
   reason: string | null; urgent: boolean; ads: number; review: number; daily: number | null;
   results: { spend: number; orders: number; revenue: number; clicks: number } | null; // null: it has never been on Meta
   toggle: { on: boolean; daily: number; days: number; spent: number } | null; // Kaviar can switch it on or off
@@ -41,6 +41,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
   const [busy, start] = useTransition();
   const [tab, setTab] = useState<Tab>("all");
   const [q, setQ] = useState("");
+  const [view, setView] = useState<"board" | "table">("board");
   const [flip, setFlip] = useState<Row | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(startNew);
@@ -53,7 +54,10 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
       <div className="col g16">
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
-          <h1 className="h2" style={{ fontWeight: 600 }}>Campaigns</h1>
+          <div className="col g2">
+            <h1 className="h2" style={{ fontWeight: 600 }}>Campaigns</h1>
+            <span className="sm i3 tnum">{rows.length} campaigns · {rows.filter((r) => r.status === "active").length} running · {rows.reduce((k, r) => k + (r.status === "review" ? r.review : 0), 0)} ads waiting for you · {usd(rows.reduce((k, r) => k + (r.results?.spend ?? 0), 0))} spent in {days} days</span>
+          </div>
           <button type="button" className="btn dark" onClick={() => { setErr(null); setCreating(true); }}><Icon name="plus" size={13} color="#fff" />Create campaign</button>
         </div>
 
@@ -66,7 +70,9 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
             <label className="input sm" style={{ width: 220 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search campaigns" aria-label="Search campaigns" style={{ border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%" }} /></label>
             <span className="fill" />
             <RangeTabs base={`${base}/campaigns`} days={days} />
+            <div className="seg" role="radiogroup" aria-label="View">{([["board", "squares", "Cards"], ["table", "rows", "Table"]] as const).map(([k, ic, t]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={`o${view === k ? " on" : ""}`} onClick={() => setView(k)}><Icon name={ic} size={13} />{t}</button>)}</div>
           </div>
+          {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onCreate={() => setCreating(true)} empty={!rows.length} /> : <>
 
           <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1000 }}>
             <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
@@ -108,6 +114,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
                 <span className="sm tnum w5" style={{ textAlign: "right", color: ret == null ? "var(--ink-3)" : ret >= 1 ? "var(--green)" : "var(--red)" }}>{ret == null ? "–" : `${ret.toFixed(2)}×`}</span><span />
               </div>); })()}
           </div></div>
+          </>}
         </div>
         {!hasMeta && <Link href={`${base}/integrations`} className="row g8 sm i2" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--tray)" }}><Icon name="facebook" size={14} />Connect Meta to publish campaigns and see their results<Icon name="arrow-r" size={11} /></Link>}
       </div>
@@ -158,5 +165,59 @@ function NewCampaign({ slug, usd, options, minBudget, onClose }: { slug: string;
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Campaigns as cards, the way Cuttable shows briefs: each one's own ads as pictures, where it stands, and what it has brought back.
+ * The switch turns a published campaign on or off; the button is its next step.
+ */
+function Board({ rows, usd, busy, onFlip, onCreate, empty }: { rows: Row[]; usd: (v: number, cents?: boolean) => string; busy: boolean; onFlip: (r: Row) => void; onCreate: () => void; empty: boolean }) {
+  if (!rows.length) return <div className="col g8" style={{ padding: "48px 16px", alignItems: "center" }}>
+    <span className="sm i2">{empty ? "No campaigns yet" : "Nothing here"}</span>{empty && <button type="button" className="btn dark sm" onClick={onCreate}><Icon name="plus" size={12} color="#fff" />Create campaign</button>}</div>;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 360px), 1fr))", gap: 16, padding: 16, background: "var(--tray)" }}>
+      {rows.map((r) => {
+        const s = STATUS[r.status], x = r.results, ret = x && x.spend > 0 ? x.revenue / x.spend : null, more = Math.max(0, r.ads - 4);
+        const go = { href: r.href, target: r.external ? "_blank" : undefined, rel: r.external ? "noreferrer" : undefined };
+        return (
+          <div key={r.key} className="col" style={{ background: "#fff", borderRadius: 16, boxShadow: "0 0 0 1px var(--line), 0 6px 18px rgba(18,18,18,.04)", overflow: "hidden" }}>
+            <div className="row between g8" style={{ padding: "12px 14px 0" }}>
+              <span className="row g6 xs w5" style={{ color: s.color }}><span style={{ width: 7, height: 7, borderRadius: 99, background: s.dot }} />{s.label}{r.reason && <span style={{ marginLeft: 4, padding: "0 6px", borderRadius: 4, lineHeight: "18px", fontWeight: 500, background: r.urgent ? "var(--amber-bg)" : "var(--tray-2)", color: r.urgent ? "var(--amber)" : "var(--ink-2)" }}>{r.reason}</span>}</span>
+              {r.toggle && <button type="button" role="switch" aria-checked={r.toggle.on} aria-label={r.toggle.on ? "Pause this campaign" : "Switch this campaign on"} className={`switch${r.toggle.on ? " on" : ""}`} disabled={busy} onClick={() => onFlip(r)} style={{ background: r.toggle.on ? "#34C77B" : undefined }}><span className="k" /></button>}
+            </div>
+            <Link {...go} className="col g2" style={{ padding: "6px 14px 10px" }}>
+              <span className="row g6" style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, color: "var(--ink)" }}><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{r.name}</span>{r.external && <Icon name="external" size={12} color="#8B8883" />}</span>
+              <span className="xs i3 ell">{r.sub}</span>
+            </Link>
+            <Link {...go} style={{ padding: "0 14px" }}>
+              {r.thumbs.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+                {r.thumbs.slice(0, 4).map((u, i) => (
+                  <span key={u + i} style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 8, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
+                    <img src={u.startsWith("/api/assets/") ? `${u}?w=480` : u} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    {i === 3 && more > 0 && <span style={{ position: "absolute", inset: 0, background: "rgba(18,18,18,.55)", color: "#fff", fontSize: 18, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>+{more}</span>}
+                  </span>))}
+                {Array.from({ length: Math.max(0, 4 - r.thumbs.length) }, (_, i) => <span key={`e${i}`} style={{ aspectRatio: "4 / 5", borderRadius: 8, border: "1px dashed var(--line-2)" }} />)}
+              </div>
+                : <div className="row g10" style={{ height: 112, borderRadius: 10, border: "1px dashed var(--line-2)", padding: "0 14px" }}>
+                  {r.image ? <img src={r.image} alt="" style={{ width: 56, height: 70, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} /> : <Icon name="image" size={18} color="#C9C5BF" />}
+                  <span className="col"><span className="sm w5 i2">No ads yet</span><span className="xs i3">Remy makes them from winning competitor ads and your reviews</span></span>
+                </div>}
+            </Link>
+            <div className="row" style={{ margin: "12px 14px 0", borderRadius: 10, background: "var(--tray)" }}>
+              {(x ? [["Spent", usd(x.spend)], ["Orders", String(x.orders)], ["Sales", usd(x.revenue)], ["Return", ret == null ? "–" : `${ret.toFixed(2)}×`]] : [["Budget", r.daily ? `${usd(r.daily)}/day` : "–"], ["Ads", r.ads ? String(r.ads) : "–"], ["Results", "Not live yet"]]).map(([k, v], i) => (
+                <span key={k} className="col fill" style={{ padding: "8px 10px", borderLeft: i ? "1px solid var(--line)" : undefined, minWidth: 0 }}>
+                  <span className="xs i3">{k}</span>
+                  <span className="sm w5 tnum ell" style={{ color: k === "Return" && ret != null ? (ret >= 1 ? "var(--green)" : "var(--red)") : k === "Results" ? "var(--ink-3)" : "var(--ink)", fontWeight: k === "Results" ? 400 : 600 }}>{v}</span>
+                </span>))}
+            </div>
+            <div className="row between g8" style={{ padding: "12px 14px 14px", marginTop: "auto" }}>
+              <span className="xs i3 tnum">{x && r.daily ? `${usd(r.daily)}/day` : r.review ? `${r.review} new ad${r.review === 1 ? "" : "s"} to review` : ""}</span>
+              {r.action ? <Link className={`btn sm${r.status === "recommended" || r.status === "review" || r.status === "ready" ? " dark" : ""}`} href={r.action.href}>{r.action.label}<Icon name="arrow-r" size={11} color={r.status === "recommended" || r.status === "review" || r.status === "ready" ? "#fff" : undefined} /></Link>
+                : <Link className="btn sm" {...go}>Open<Icon name={r.external ? "external" : "arrow-r"} size={11} /></Link>}
+            </div>
+          </div>);
+      })}
+    </div>
   );
 }
