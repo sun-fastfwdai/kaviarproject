@@ -17,7 +17,7 @@ import type { Ready } from "@/lib/meta/place";
 import type { Results } from "@/lib/queries/growth";
 import { decide } from "../../optimize/actions";
 import { setAdStatus } from "../../creative/actions";
-import { approvePlanFor, changeBudgetOnMeta, deleteOwnPlan, metaCheck, placeStep, sendPictures, setPlanBudget, switchPlan } from "../actions";
+import { approvePlanFor, changeBudgetOnMeta, deleteOwnPlan, makeEditable, metaCheck, placeStep, sendPictures, setPlanBudget, switchPlan } from "../actions";
 import { Editor } from "./creatomate";
 import { AdSheet } from "./ad-sheet";
 
@@ -231,7 +231,8 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
         const a = ads.find((x) => x.id === open.id) ?? open, st = adStats[a.id], on = Boolean(p.meta?.placed?.[a.id]);
         return <AdSheet ad={a} brand={brand} site={site} usd={usd} stats={st} src={made[a.id]} placed={on} metaState={on ? META_STATE[st?.status ?? ""] ?? null : null} variants={variants[a.id]} ct={ct}
           slug={slug} planKey={p.key} studio={p.ads ? `${base}/creative/${p.ads.batchId}` : null} busy={busy}
-          onApprove={() => { review(a.id, "approved"); setOpen(null); }} onReject={() => { review(a.id, "rejected"); setOpen(null); }} onEdit={() => { setEditing(a.id); setOpen(null); }} onClose={() => setOpen(null)} />;
+          onApprove={() => { review(a.id, "approved"); setOpen(null); }} onReject={() => { review(a.id, "rejected"); setOpen(null); }} onEdit={() => { setEditing(a.id); setOpen(null); }} onClose={() => setOpen(null)}
+          onSplit={async () => { const r = await makeEditable(slug, p.key, a.id); if (r.ok) router.refresh(); return r; }} />;
       })()}
 
       {confirm === "budget" && (() => { const total = (Number(daily) || 0) * days; return (

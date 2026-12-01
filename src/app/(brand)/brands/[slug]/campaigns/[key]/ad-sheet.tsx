@@ -21,10 +21,15 @@ type Props = {
   placed: boolean; metaState: [string, string] | null; variants: PlanExtras["variants"][string] | undefined; ct: { ready: boolean; editor: boolean };
   slug: string; planKey: string; studio: string | null; busy: boolean;
   onApprove: () => void; onReject: () => void; onEdit: () => void; onClose: () => void;
+  onSplit: () => Promise<{ ok?: true; error?: string }>; // take the ad apart into its picture and its pieces of type
 };
 type Tab = "results" | "made" | "sizes";
 
-export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaState, variants, ct, slug, planKey, studio, busy, onApprove, onReject, onEdit, onClose }: Props) {
+export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaState, variants, ct, slug, planKey, studio, busy, onApprove, onReject, onEdit, onClose, onSplit }: Props) {
+  const [splitting, setSplitting] = useState(false);
+  const [splitErr, setSplitErr] = useState<string | null>(null);
+  const split = () => { setSplitting(true); setSplitErr(null); onSplit().then((r) => { if (r.ok) onEdit(); else setSplitErr(r.error ?? "Couldn’t take it apart"); }).catch((e: Error) => setSplitErr(e.message)).finally(() => setSplitting(false)); };
+  const flat = !ad.layers && /^\/api\/assets\//.test(ad.image ?? "");
   const [tab, setTab] = useState<Tab>(st ? "results" : src?.rival || src?.review || ad.check ? "made" : "sizes");
   const [shape, setShape] = useState<"feed" | "story" | "square">("feed");
   const c = ad.check, score = c?.scores ? totalOf(c.scores) : null, ret = st && st.spend > 0 ? st.revenue / st.spend : null;
@@ -123,8 +128,11 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
         </div>
 
         <div className="row g8" style={{ padding: "12px 16px", borderTop: "1px solid var(--line)", flexShrink: 0 }}>
-          {ct.editor && !placed ? <button type="button" className="btn" onClick={onEdit}><Icon name="pencil" size={12} />Final touch</button>
-            : studio ? <Link className="btn quiet" href={studio}><Icon name="pencil" size={12} />Edit in studio</Link> : null}
+          {ct.editor && !placed && flat ? <button type="button" className="btn" disabled={splitting} onClick={split} title="Otto reads each piece of type, the picture is painted without it, and the ad becomes layers you can edit one by one">
+              {splitting ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="layers" size={12} />}{splitting ? "Taking it apart — about a minute…" : "Make it editable"}</button>
+            : ct.editor && !placed ? <button type="button" className="btn" onClick={onEdit}><Icon name="pencil" size={12} />Final touch{ad.layers ? <span className="xs i3">· {ad.layers} layers</span> : null}</button> : null}
+          {studio && <Link className="btn quiet" href={studio}><Icon name="pencil" size={12} />Kaviar editor</Link>}
+          {splitErr && <span className="xs" style={{ color: "var(--red)", maxWidth: 260 }}>{splitErr}</span>}
           <span className="fill" />
           {ad.status === "review" ? <><button type="button" className="btn" disabled={busy} onClick={onReject}>Reject</button><button type="button" className="btn dark" disabled={busy} onClick={onApprove}><Icon name="check" size={12} color="#fff" />Approve</button></>
             : <button type="button" className="btn dark" onClick={onClose}>Done</button>}

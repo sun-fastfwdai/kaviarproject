@@ -427,6 +427,8 @@ export type AdDesign = {
   fit?: { x: number; y: number; w: number; h: number } | null; bg?: string | null;
   /** Where the product is inside that photo (fractions of the photo) and the photo's width ÷ height: the product is drawn to fill the box, not the photo's empty margins. */
   crop?: { x: number; y: number; w: number; h: number; ar: number } | null;
+  /** The ad as Creatomate's editor last saved it (RenderScript), its pictures written as "asset:<id>" — so it reopens as layers, not one picture. */
+  script?: Record<string, unknown> | null;
 };
 export const adBatches = pgTable(
   "ad_batches",

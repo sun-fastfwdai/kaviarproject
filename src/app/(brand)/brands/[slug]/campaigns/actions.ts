@@ -24,6 +24,8 @@ import { planAds as planCreative } from "@/lib/creative/adplan";
 import { ctGet, ctReady, ctRender, ctToken, publicPicture, type CtRender } from "@/lib/creative/creatomate";
 import { cleanEdit, editScript, lookOf, variantScript, VARIANT_KEYS, VARIANTS, type Variant } from "@/lib/creative/variants";
 import { getIdentity } from "@/lib/brand/identity";
+import { designScript, splitAd } from "@/lib/creative/split";
+import { read, write } from "@/lib/seo/run";
 import type { AdPlan } from "@/lib/db/schema";
 
 /** A picture's width and height, in the words an asset keeps them in. */
@@ -465,9 +467,35 @@ export async function editorSource(slug: string, key: string, adId: string): Pro
   const { brand, p, ad } = await adOf(slug, key, adId);
   if (!p || !ad) return { error: "That ad is no longer in this campaign." };
   if (p.meta?.placed?.[adId]) return { error: "This ad is already on Meta — its picture can’t change there. Make a new ad instead." };
+  // An ad taken apart opens as its layers — the clean picture and each piece of type; one that isn't opens as its single picture.
+  const [row] = await db.select({ design: schema.ads.design }).from(schema.ads).where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brand.id)));
+  const d = row?.design;
+  // What the brand last saved in this editor: its pictures re-linked for the hour.
+  if (d?.script && Array.isArray(d.script.elements)) {
+    const els = await Promise.all((d.script.elements as Record<string, unknown>[]).map(async (el) => {
+      const m = typeof el.source === "string" ? /^asset:([0-9a-f-]{36})$/.exec(el.source) : null;
+      return m ? { ...el, source: await publicPicture(brand.id, `/api/assets/${m[1]}`) } : el;
+    }));
+    if (els.every((el) => el.type !== "image" || el.source)) return { source: { ...d.script, elements: els }, token };
+  }
+  if (d?.image && d.layers?.length) {
+    const plate = await publicPicture(brand.id, d.image);
+    if (plate) return { source: designScript(plate, d.layers), token };
+  }
   const picture = await publicPicture(brand.id, ad.image);
   if (!picture) return { error: "This ad has no picture yet." };
   return { source: editScript(picture), token };
+}
+/** Take a finished ad apart into its picture and its pieces of type, so each can be edited. */
+export async function makeEditable(slug: string, key: string, adId: string): Promise<{ ok?: true; error?: string }> {
+  const me = await requireMember();
+  const { brand, p, ad } = await adOf(slug, key, adId);
+  if (!p || !ad) return { error: "That ad is no longer in this campaign." };
+  if (p.meta?.placed?.[adId]) return { error: "This ad is already on Meta — make a new one to change it." };
+  const r = await splitAd(brand.id, me.id, adId, key);
+  if (r.error) return { error: r.error };
+  fresh(slug);
+  return { ok: true };
 }
 /** Render what the brand made in the editor; `editStatus` puts it on the ad when it is ready. */
 export async function saveEdit(slug: string, key: string, adId: string, source: unknown): Promise<{ id?: string; error?: string }> {
@@ -477,7 +505,13 @@ export async function saveEdit(slug: string, key: string, adId: string, source: 
   const s = cleanEdit(source);
   if (!s) return { error: "Nothing to save." };
   const r = await ctRender(s, { ad: adId, edit: true });
-  return r.render ? { id: r.render.id } : { error: r.error };
+  if (!r.render) return { error: r.error };
+  // Kept to reopen as layers: the bottom picture written as the asset it came from (its link only lasts an hour).
+  const [row] = await db.select({ design: schema.ads.design, image: schema.ads.imageUrl }).from(schema.ads).where(eq(schema.ads.id, adId));
+  const base = /^\/api\/assets\/([0-9a-f-]{36})/.exec(row?.design?.image ?? row?.image ?? "")?.[1];
+  const keep = { ...s, elements: (s.elements as Record<string, unknown>[]).map((el) => (el.type === "image" && el.name === "Picture" && base ? { ...el, source: `asset:${base}` } : el)) };
+  await write((await getBrand(slug)).id, `edit:${r.render.id}`, { script: keep });
+  return { id: r.render.id };
 }
 export async function editStatus(slug: string, key: string, adId: string, renderId: string): Promise<{ state: "working" | "done" | "failed"; image?: string; error?: string }> {
   const me = await requireMember();
@@ -491,7 +525,10 @@ export async function editStatus(slug: string, key: string, adId: string, render
   if (!kept.id) return { state: "failed", error: kept.error };
   if (p.meta?.placed?.[adId]) return { state: "failed", error: "This ad went on Meta meanwhile — the edit is kept in Brand assets." };
   // The edited picture becomes the ad's picture; its Otto score was for the old one, so it goes back to waiting for a yes.
-  await db.update(schema.ads).set({ imageUrl: `/api/assets/${kept.id}`, design: null, status: "review", updatedAt: new Date() }).where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brand.id)));
+  const saved = await read<{ script?: Record<string, unknown> }>(brand.id, `edit:${renderId}`).catch(() => null);
+  const [was] = await db.select({ design: schema.ads.design }).from(schema.ads).where(eq(schema.ads.id, adId));
+  const design = saved?.script ? { ...(was?.design ?? { image: null, overlay: 0, layers: [] }), card: null, script: saved.script } : null;
+  await db.update(schema.ads).set({ imageUrl: `/api/assets/${kept.id}`, design, status: "review", updatedAt: new Date() }).where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brand.id)));
   fresh(slug);
   return { state: "done", image: `/api/assets/${kept.id}` };
 }
