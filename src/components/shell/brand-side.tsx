@@ -26,8 +26,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/seo`, "Store", "store", STORE],
-    [`${base}/creative`, "Creative studio", "palette", STUDIO], [`${base}/brand`, "Brand", "swatches", [`${base}/brand`]],
+    [base, "Overview", "home"], [`${base}/brand`, "Brand", "swatches", [`${base}/brand`]], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/seo`, "Store", "store", STORE],
+    [`${base}/creative`, "Creative studio", "palette", STUDIO],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -58,6 +58,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         <div className="nav-h ell">{brand.name}</div>
         {/* The page a brand opens on: it has its own item, so there is always a way back to it. */}
         <NavLink href={base} exact icon={<Icon name="home" />} label="Overview" />
+        {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. */}
+        <NavLink href={`${base}/brand`} icon={<Icon name="swatches" />} label="Brand" />
         <NavLink href={`${base}/today`} icon={<Icon name="lightning" />} label="Today" />
         {/* A number always means "this many things are waiting for you" — never a step number. */}
         <NavGroup href={`${base}/campaigns`} match={ADS} icon={<Icon name="megaphone" />} label="Campaigns" count={wait.changes || undefined}>
@@ -70,8 +72,6 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/shopify`} label="Orders & products" />
         </NavGroup>
         <NavLink href={`${base}/creative`} also={[`${base}/assets`]} icon={<Icon name="palette" />} label="Creative studio" />
-        {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. */}
-        <NavLink href={`${base}/brand`} icon={<Icon name="swatches" />} label="Brand" />
         <NavGroup href={`${base}/competitors`} match={MARKET} icon={<Icon name="globe" />} label="Market">
           <NavLink href={`${base}/competitors`} label="Competitors" />
           <NavLink href={`${base}/research`} label="Market research" />
