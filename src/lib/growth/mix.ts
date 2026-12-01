@@ -14,6 +14,9 @@ import type { KeptAd, LibAd, ManualAd, RivalAds } from "../research/types";
 import { daysRan, mixCombos, PROVEN_DAYS } from "./mix-rules";
 import { savePlanChoice } from "./plans";
 import type { Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
+import { storeImages } from "../shopify/media";
+import { keepInstagramPost, type IgFeed } from "../meta/instagram";
+import { saveAsset } from "../assets/storage";
 
 /**
  * Making a campaign's ads from what the brand picks, the way an agency would brief them: competitor ads that kept running (their hook,
@@ -25,7 +28,13 @@ export type RivalPick = {
   page: string; text: string; title: string | null; days: number | null; running: boolean; reach: number | null;
   asset: string | null; kind: "image" | "video" | "carousel" | "text"; proven: boolean;
 };
-export type PicturePick = { id: string; name: string; ai: boolean; mine: boolean };
+/**
+ * A picture the brand can give Remy for the look, from wherever it lives: its Brand assets (made by Kaviar or uploaded), every photo on
+ * its Shopify store, and its Instagram. `key` is the asset id, or "shopify:<url>" / "ig:<post id>" for one not copied in yet — it is
+ * copied into Brand assets only when an ad uses it.
+ */
+export type PicSource = "product" | "shopify" | "instagram" | "kaviar" | "upload";
+export type PicturePick = { key: string; src: string; name: string; source: PicSource; mine: boolean };
 export type MixInputs = { rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string };
 
 const clean = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -36,7 +45,7 @@ export async function mixInputs(brandId: string, product: string, key: string): 
   const [rows, shots, pics, saved] = await Promise.all([
     db.select({ rivals: R.rivals, manual: R.manual }).from(R).where(eq(R.brandId, brandId)).orderBy(desc(R.updatedAt)).limit(6),
     db.select({ id: A.id, meta: A.meta, at: A.createdAt }).from(A).where(and(eq(A.brandId, brandId), eq(A.kind, "competitor"), sql`${A.meta}->>'from' = 'campaign'`)).orderBy(desc(A.createdAt)).limit(24),
-    db.select({ id: A.id, name: A.name, meta: A.meta }).from(A).where(and(eq(A.brandId, brandId), eq(A.kind, "imagery"), sql`${A.mime} like 'image/%'`, sql`coalesce(${A.meta}->>'edit', '') <> 'card'`)).orderBy(desc(A.createdAt)).limit(60),
+    db.select({ id: A.id, name: A.name, meta: A.meta }).from(A).where(and(eq(A.brandId, brandId), eq(A.kind, "imagery"), sql`${A.mime} like 'image/%'`, sql`coalesce(${A.meta}->>'edit', '') <> 'card'`, sql`${A.meta}->>'variant' is null`)).orderBy(desc(A.createdAt)).limit(80),
     read<SavedPlans>(brandId, "plans").then((x) => x?.plans?.[key] ?? null),
   ]);
   const out = new Map<string, RivalPick>(), said = new Set<string>();
@@ -58,8 +67,12 @@ export async function mixInputs(brandId: string, product: string, key: string): 
   }
   const rivals = [...out.values()].sort((a, b) => (b.days ?? -1) - (a.days ?? -1) || Number(Boolean(b.asset)) - Number(Boolean(a.asset))).slice(0, 60);
   // The brand's own pictures: of this product first, then what the brand shot or uploaded itself before what was generated.
-  const pictures = pics.map((p) => ({ id: p.id, name: p.name, ai: Boolean(p.meta.ai), mine: p.meta.product === product }))
-    .sort((a, b) => Number(b.mine) - Number(a.mine) || Number(a.ai) - Number(b.ai)).slice(0, 24);
+  const [store, ig] = await Promise.all([storeImages(brandId).catch(() => []), read<IgFeed>(brandId, "instagram").catch(() => null)]);
+  const owned: PicturePick[] = pics.map((p) => ({ key: p.id, src: `/api/assets/${p.id}?w=480`, name: p.name, mine: p.meta.product === product,
+    source: p.meta.from === "instagram" ? "instagram" as const : p.meta.from === "shopify" ? "shopify" as const : p.meta.ai ? "kaviar" as const : "upload" as const }));
+  const shop: PicturePick[] = store.slice(0, 120).map((m) => ({ key: `shopify:${m.url}`, src: m.url, name: m.alt?.trim() || m.product, mine: m.product === product, source: m.product === product ? "product" as const : "shopify" as const }));
+  const gram: PicturePick[] = (ig?.posts ?? []).filter((x) => x.thumb).slice(0, 36).map((x) => ({ key: `ig:${x.id}`, src: x.thumb!, name: x.caption.split("\n")[0].slice(0, 80) || "Instagram post", mine: false, source: "instagram" as const }));
+  const pictures = [...shop.filter((x) => x.mine), ...owned.filter((x) => x.mine), ...shop.filter((x) => !x.mine), ...gram, ...owned.filter((x) => !x.mine)].slice(0, 220);
   return { rivals, pictures, saved: saved?.mix ?? null, note: saved?.brief?.note ?? "" };
 }
 
@@ -157,4 +170,34 @@ export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, 
   await db.update(schema.ads).set({ imageUrl: `/api/assets/${id}`, design: null, updatedAt: new Date() }).where(eq(schema.ads.id, ad.id));
   const check = await checkShot(brandId, id, p.image, p.c.product).catch(() => null);
   return { image: `/api/assets/${id}`, check };
+}
+
+/**
+ * The pictures the brand picked, as Brand assets the image model can use: an asset is used as it is; a Shopify photo or an Instagram post
+ * is copied in now (once — the same photo picked again is found by where it came from).
+ */
+export async function pictureAssets(brandId: string, memberId: string, keys: string[]): Promise<string[]> {
+  const A = schema.brandAssets, out: string[] = [];
+  for (const k of keys.slice(0, 3)) {
+    if (/^[0-9a-f-]{36}$/i.test(k)) { out.push(k); continue; }
+    if (k.startsWith("shopify:")) {
+      const url = k.slice(8);
+      if (!/^https:\/\/cdn\.shopify\.com\//.test(url)) continue;
+      const [had] = await db.select({ id: A.id }).from(A).where(and(eq(A.brandId, brandId), sql`${A.meta}->>'from' = 'shopify'`, sql`${A.meta}->>'note' = ${url}`)).limit(1);
+      if (had) { out.push(had.id); continue; }
+      const r = await fetch(url, { cache: "no-store" }).catch(() => null);
+      const mime = r?.headers.get("content-type")?.split(";")[0] ?? "";
+      if (!r?.ok || !/^image\/(png|jpeg|webp)$/.test(mime)) continue;
+      const data = Buffer.from(await r.arrayBuffer());
+      const [row] = await saveAsset({ brandId, kind: "imagery", name: "Shopify photo", mime, size: data.byteLength, data, meta: { from: "shopify", note: url }, createdBy: memberId });
+      out.push(row.id);
+    } else if (k.startsWith("ig:")) {
+      const post = k.slice(3);
+      const [had] = await db.select({ id: A.id }).from(A).where(and(eq(A.brandId, brandId), sql`${A.meta}->'ig'->>'id' = ${post}`)).limit(1);
+      if (had) { out.push(had.id); continue; }
+      const r = await keepInstagramPost(brandId, memberId, post).catch(() => null);
+      if (r?.id) out.push(r.id);
+    }
+  }
+  return out;
 }

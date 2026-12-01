@@ -17,7 +17,7 @@ import type { PlaceAdvice } from "@/lib/meta/places-rules";
 import { META_URL_PARAMS } from "@/lib/sync/attribution";
 import { readAssets } from "@/lib/assets/storage";
 import { createPausedCampaign } from "@/lib/meta/apply";
-import { mixInputs, writeMix } from "@/lib/growth/mix";
+import { mixInputs, pictureAssets, writeMix } from "@/lib/growth/mix";
 import { planAds as planCreative } from "@/lib/creative/adplan";
 import { ctGet, ctReady, ctRender, ctToken, publicPicture, type CtRender } from "@/lib/creative/creatomate";
 import { cleanEdit, editScript, lookOf, variantScript, VARIANT_KEYS, VARIANTS, type Variant } from "@/lib/creative/variants";
@@ -377,7 +377,7 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   const have = await mixInputs(brand.id, p.c.product, key);
   const rivals = input.rivals.map((id) => have.rivals.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => Boolean(r)).slice(0, 4);
   const reviews = (Array.isArray(input.reviews) ? input.reviews : []).map((v) => String(v).replace(/\s+/g, " ").trim().slice(0, 400)).filter((v) => v.length >= 8).slice(0, 4);
-  const pictures = (Array.isArray(input.pictures) ? input.pictures : []).filter((id) => have.pictures.some((x) => x.id === id)).slice(0, 3);
+  const pictures = await pictureAssets(brand.id, me.id, (Array.isArray(input.pictures) ? input.pictures : []).filter((k) => have.pictures.some((x) => x.key === k)).slice(0, 3));
   const note = String(input.note ?? "").trim().slice(0, 600), count = Math.min(6, Math.max(1, Math.round(Number(input.count) || 3)));
   const b = await planBrief(brand.id, key);
   if (note !== b.note) await savePlanChoice(brand.id, key, { brief: { ...b, note } });
@@ -490,4 +490,16 @@ export async function editStatus(slug: string, key: string, adId: string, render
   await db.update(schema.ads).set({ imageUrl: `/api/assets/${kept.id}`, design: null, status: "review", updatedAt: new Date() }).where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brand.id)));
   fresh(slug);
   return { state: "done", image: `/api/assets/${kept.id}` };
+}
+
+/** A picture the brand uploads for the look of its ads, kept in Brand assets. */
+export async function uploadPicture(slug: string, form: FormData): Promise<{ key?: string; error?: string }> {
+  const me = await requireMember();
+  const brand = await getBrand(slug), f = form.get("file");
+  if (!(f instanceof File) || !f.size) return { error: "Pick a picture." };
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return { error: `${f.name} isn’t a PNG, JPG or WebP picture.` };
+  if (f.size > MAX_REF) return { error: `${f.name} is over 4 MB.` };
+  const buf = Buffer.from(await f.arrayBuffer());
+  const [row] = await saveAsset({ brandId: brand.id, kind: "imagery", name: f.name.slice(0, 120), mime: f.type, size: f.size, data: buf, meta: { ...dims(buf), ref: true }, createdBy: me.id });
+  return { key: row.id };
 }

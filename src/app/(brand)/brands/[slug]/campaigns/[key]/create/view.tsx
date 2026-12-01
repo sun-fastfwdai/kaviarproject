@@ -12,10 +12,10 @@ import { ShopifyLogo } from "@/components/logos";
 import { Working, type Work } from "@/components/working";
 import { mixCombos, mixCount, splitReviews, type Combo } from "@/lib/growth/mix-rules";
 import type { Mix } from "@/lib/growth/plans-rules";
-import type { PicturePick, RivalPick } from "@/lib/growth/mix";
+import type { PicSource, PicturePick, RivalPick } from "@/lib/growth/mix";
 import type { AdPlan } from "@/lib/db/schema";
 import { passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
-import { addRivalShot, mixAds } from "../../actions";
+import { addRivalShot, mixAds, uploadPicture } from "../../actions";
 
 /**
  * Create ads as a pipeline on a canvas, the way Shoots works: every data source is a node — the product from Shopify, competitor ads that
@@ -38,7 +38,7 @@ const COLOR: Record<Src | "director" | "ads", string> = { product: "#22A46E", ri
 const SEL = "#1AA7C8";
 
 type Api = {
-  props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: string[]; pics: string[]; draws: Draw[];
+  props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: string[]; pics: PicturePick[]; draws: Draw[];
   setCount: (n: number) => void; open: (k: "rivals" | "reviews" | "pictures") => void; review: () => void; empty: (k: Src) => boolean;
 };
 const Ctx = createContext<Api | null>(null);
@@ -55,7 +55,9 @@ function Studio(props: Props) {
   const rivals = useMemo(() => [...extra, ...all], [extra, all]);
   const [picked, setPicked] = useState<string[]>((saved?.rivals ?? []).filter((id) => all.some((r) => r.id === id)).slice(0, MAX_RIVALS));
   const [reviews, setReviews] = useState<string[]>((saved?.reviews ?? []).slice(0, MAX_REVIEWS));
-  const [pics, setPics] = useState<string[]>((saved?.pictures ?? []).filter((id) => pictures.some((x) => x.id === id)).slice(0, MAX_PICS));
+  const [extraPics, setExtraPics] = useState<PicturePick[]>([]);
+  const allPics = useMemo(() => [...extraPics, ...pictures], [extraPics, pictures]);
+  const [pics, setPics] = useState<string[]>((saved?.pictures ?? []).filter((k) => pictures.some((x) => x.key === k)).slice(0, MAX_PICS));
   const [note] = useState(props.note);
   const [count, setCount] = useState<number | null>(null);
   const [phase, setPhase] = useState<Phase>("pick");
@@ -96,7 +98,7 @@ function Studio(props: Props) {
     router.refresh();
   };
 
-  const api: Api = { props, phase, n, combos, chosen, reviews, pics, draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
+  const api: Api = { props, phase, n, combos, chosen, reviews, pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
   const nodes: PipeNodeT[] = useMemo(() => ([
     ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 548], ["brand", 0, 706], ["results", 0, 866],
@@ -139,7 +141,7 @@ function Studio(props: Props) {
 
       {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
       {picker === "reviews" && <ReviewPicker reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} />}
-      {picker === "pictures" && <PicturePicker slug={slug} image={image} pictures={pictures} picked={pics} onChange={setPics} onClose={() => setPicker(null)} />}
+      {picker === "pictures" && <PicturePicker slug={slug} product={props.product} image={image} pictures={allPics} picked={pics} onChange={setPics} onAdd={(x) => { setExtraPics((v) => [x, ...v]); setPics((v) => (v.length >= MAX_PICS ? v : [...v, x.key])); }} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
     </div>
   );
@@ -196,7 +198,7 @@ function Body({ id }: { id: string }) {
       {s.reviews.length > 3 && <span className="xs i3">+{s.reviews.length - 3} more</span>}</div>)
     : <Hint icon="msg" text="Real reviews, used word for word" onClick={() => s.open("reviews")} />;
   if (id === "pictures") return s.pics.length ? (
-    <div className="row g6">{s.pics.map((x) => <img key={x} src={`/api/assets/${x}?w=480`} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />)}<span className="xs i3">The look</span></div>)
+    <div className="row g6">{s.pics.map((x) => <img key={x.key} src={x.src} alt="" title={x.name} style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />)}<span className="xs i3">The look</span></div>)
     : <Hint icon="image" text="Your own photos, for the look" onClick={() => s.open("pictures")} />;
   if (id === "brand") return p.identity ? (
     <div className="col g6">
@@ -349,18 +351,48 @@ function ReviewPicker({ reviews, onChange, onClose }: { reviews: string[]; onCha
     </Modal>);
 }
 
-function PicturePicker({ slug, image, pictures, picked, onChange, onClose }: { slug: string; image: string | null; pictures: PicturePick[]; picked: string[]; onChange: (v: string[]) => void; onClose: () => void }) {
+const PIC_TABS: [PicSource | "all", string][] = [["all", "All"], ["product", "This product"], ["shopify", "Shopify store"], ["instagram", "Instagram"], ["kaviar", "Made by Kaviar"], ["upload", "Your uploads"]];
+/** The brand's pictures by where they live, like a media library: pick up to three for the look and light of the ads. */
+function PicturePicker({ slug, product, image, pictures, picked, onChange, onAdd, onClose }: { slug: string; product: string; image: string | null; pictures: PicturePick[]; picked: string[]; onChange: (v: string[]) => void; onAdd: (x: PicturePick) => void; onClose: () => void }) {
+  const [tab, setTab] = useState<PicSource | "all">("all");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const count = (t: PicSource | "all") => (t === "all" ? pictures.length : pictures.filter((x) => x.source === t).length);
+  const list = pictures.filter((x) => tab === "all" || x.source === tab);
+  const upload = async (f?: File) => {
+    if (!f) return;
+    setBusy(true); setErr(null);
+    const fd = new FormData(); fd.set("file", f);
+    const r = await uploadPicture(slug, fd).catch((e: Error) => ({ error: e.message, key: undefined }));
+    setBusy(false);
+    if (r.error || !r.key) { setErr(r.error ?? "Couldn’t add it"); return; }
+    onAdd({ key: r.key, src: `/api/assets/${r.key}?w=480`, name: f.name, source: "upload", mine: false });
+    setTab("upload");
+  };
+  const LABEL: Record<PicSource, string> = { product: "Product", shopify: "Shopify", instagram: "Instagram", kaviar: "Kaviar", upload: "Upload" };
   return (
-    <Modal icon={<Icon name="image" size={16} color={COLOR.pictures} />} title="Your pictures" sub={`The product photo is always used. Pick up to ${MAX_PICS} more for the look and light.`} onClose={onClose} width={760}
-      footer={<><span className="xs i3 tnum" style={{ marginRight: "auto" }}>{picked.length} of {MAX_PICS}</span><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 10, maxHeight: "60vh", overflowY: "auto", padding: 2 }}>
-        {image && <span style={{ position: "relative" }}><img src={image} alt="" style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 10, objectFit: "cover", boxShadow: "0 0 0 2px var(--ink)", display: "block" }} /><span style={{ position: "absolute", left: 6, bottom: 6, padding: "0 5px", borderRadius: 4, fontSize: 10, lineHeight: "16px", background: "rgba(18,18,18,.8)", color: "#fff" }}>Product · always</span></span>}
-        {pictures.map((x) => { const on = picked.includes(x.id); return (
-          <button key={x.id} type="button" title={x.name} disabled={!on && picked.length >= MAX_PICS} onClick={() => onChange(on ? picked.filter((y) => y !== x.id) : [...picked, x.id])} style={{ position: "relative", borderRadius: 10, opacity: !on && picked.length >= MAX_PICS ? 0.45 : 1 }}>
-            <img src={`/api/assets/${x.id}?w=480`} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 10, objectFit: "cover", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", display: "block" }} />
-            {on && <span style={{ position: "absolute", top: 6, right: 6, width: 20, height: 20, borderRadius: 99, background: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" /></span>}
-          </button>); })}
-        {!pictures.length && <Link className="btn quiet sm" href={`/brands/${slug}/assets`}>Add pictures in Brand assets<Icon name="arrow-r" size={11} /></Link>}
+    <Modal icon={<Icon name="image" size={16} color={COLOR.pictures} />} title="Your pictures" sub={`For the look and light of the ads — pick up to ${MAX_PICS}. The product photo is always used.`} onClose={onClose} width={1000}
+      footer={<><button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()} style={{ marginRight: "auto" }}>{busy ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="upload" size={12} />}Upload</button>
+        <span className="xs i3 tnum">{picked.length} of {MAX_PICS}</span><button type="button" className="btn dark" onClick={onClose}>Done</button>
+        <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} /></>}>
+      <div className="col g12">
+        <div className="row g6" style={{ flexWrap: "wrap" }}>
+          {PIC_TABS.map(([t, label]) => { const n = count(t); return (
+            <button key={t} type="button" className="chip" disabled={!n && t !== "all"} onClick={() => setTab(t)} style={{ height: 30, opacity: !n && t !== "all" ? 0.45 : 1, ...(tab === t ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }}>
+              {t === "shopify" || t === "product" ? <ShopifyLogo size={11} /> : t === "instagram" ? <Icon name="instagram" size={12} color={tab === t ? "#fff" : undefined} /> : null}{label}<span className="v" style={{ color: tab === t ? "rgba(255,255,255,.6)" : undefined }}>{n}</span></button>); })}
+        </div>
+        {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
+        {tab === "instagram" && !count("instagram") && <span className="sm i3">Connect Instagram in Brand assets to pick from your posts</span>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 10, maxHeight: "58vh", overflowY: "auto", padding: 2 }}>
+          {(tab === "all" || tab === "product") && image && <span style={{ position: "relative" }} title={product}><img src={image} alt="" style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 10, objectFit: "cover", boxShadow: "0 0 0 2px var(--ink)", display: "block" }} /><span style={{ position: "absolute", left: 6, bottom: 6, padding: "0 5px", borderRadius: 4, fontSize: 10, lineHeight: "16px", background: "rgba(18,18,18,.8)", color: "#fff" }}>Product · always</span></span>}
+          {list.filter((x) => x.src !== image).map((x) => { const on = picked.includes(x.key); return (
+            <button key={x.key} type="button" title={x.name} disabled={!on && picked.length >= MAX_PICS} onClick={() => onChange(on ? picked.filter((y) => y !== x.key) : [...picked, x.key])} style={{ position: "relative", borderRadius: 10, opacity: !on && picked.length >= MAX_PICS ? 0.45 : 1 }}>
+              <img src={x.src} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 10, objectFit: "cover", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", display: "block", background: "var(--tray)" }} />
+              {tab === "all" && <span style={{ position: "absolute", left: 6, bottom: 6, padding: "0 5px", borderRadius: 4, fontSize: 10, lineHeight: "16px", background: "rgba(255,255,255,.92)", color: "var(--ink-2)" }}>{LABEL[x.source]}</span>}
+              {on && <span style={{ position: "absolute", top: 6, right: 6, width: 20, height: 20, borderRadius: 99, background: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" /></span>}
+            </button>); })}
+        </div>
       </div>
     </Modal>);
 }
