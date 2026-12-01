@@ -34,7 +34,7 @@ const META_STATE: Record<string, [string, string]> = {
   ACTIVE: ["Active", "var(--green)"], PAUSED: ["Paused", "var(--ink-2)"], CAMPAIGN_PAUSED: ["Paused", "var(--ink-2)"], ADSET_PAUSED: ["Paused", "var(--ink-2)"],
   PENDING_REVIEW: ["In Meta’s review", "var(--amber)"], IN_PROCESS: ["In Meta’s review", "var(--amber)"], DISAPPROVED: ["Rejected by Meta", "var(--red)"], WITH_ISSUES: ["Has issues", "var(--red)"],
 };
-const COLS = "minmax(300px, 3fr) 132px 60px 88px 68px 96px 72px 168px";
+const COLS = "minmax(260px, 3fr) 120px 52px 80px 60px 88px 64px 150px";
 
 export function PlanView({ slug, currency, plan: p, ads, results, adStats, made, changes }: Props) {
   const base = `/brands/${slug}`, router = useRouter(), create = `${base}/campaigns/${encodeURIComponent(p.key)}/create`;
@@ -187,15 +187,15 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
               <span className="sm i3" style={{ maxWidth: 420 }}>Pick competitor ads that kept running and what your customers say — Remy mixes them into ads for this campaign</span>
               <Link className="btn dark" href={create}><Icon name="plus" size={13} color="#fff" />Create ads</Link>
             </div>
-          ) : <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1020 }}>
-            <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "0 16px", minHeight: 34, alignItems: "center", background: "var(--tray)", borderBottom: "1px solid var(--line)" }}>
+          ) : <div style={{ overflowX: "auto" }}><div style={{ minWidth: 940 }}>
+            <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 16px", minHeight: 34, alignItems: "center", background: "var(--tray)", borderBottom: "1px solid var(--line)" }}>
               {["Ad", "Status", "Otto", "Spent", "Orders", "Sales", "Return", ""].map((h, i) => <span key={i} className="xs i3" style={{ textAlign: i >= 2 && i <= 6 ? "right" : "left" }} title={h === "Otto" ? "Otto’s score for the picture, out of 100 — 85 passes" : undefined}>{h}</span>)}
             </div>
             {ads.map((a) => {
               const st = adStats[a.id], on = p.meta?.placed?.[a.id], src = made[a.id], score = a.check?.scores ? totalOf(a.check.scores) : null, r = st && st.spend > 0 ? st.revenue / st.spend : null;
               const [label, color] = on ? META_STATE[st?.status ?? ""] ?? ["On Meta", "var(--ink-2)"] : a.status === "review" ? ["To review", "var(--amber)"] : p.meta ? ["Not on Meta yet", "var(--blue)"] : ["Approved", "var(--green)"];
               return (
-                <div key={a.id} className="hv" style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "8px 16px", alignItems: "center", borderBottom: "1px solid var(--line)" }}>
+                <div key={a.id} className="hv" style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "8px 16px", alignItems: "center", borderBottom: "1px solid var(--line)" }}>
                   <button type="button" className="row g12" style={{ minWidth: 0, textAlign: "left" }} onClick={() => setOpen(a)}>
                     <span style={{ width: 48, height: 60, borderRadius: 8, overflow: "hidden", flexShrink: 0, background: "var(--tray-2)", boxShadow: "0 0 0 1px var(--line)" }}>{a.image && <img src={a.image.startsWith("/api/assets/") ? `${a.image}?w=480` : a.image} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}</span>
                     <span className="col g2" style={{ minWidth: 0 }}>

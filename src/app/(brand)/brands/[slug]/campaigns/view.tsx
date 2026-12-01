@@ -33,7 +33,7 @@ const STATUS: Record<Status, { label: string; dot: string; color: string }> = {
 const TABS = [["all", "All"], ["active", "Active"], ["paused", "Paused"], ["draft", "Drafts"], ["recommended", "Recommended"]] as const;
 type Tab = (typeof TABS)[number][0];
 const inTab = (r: Row, t: Tab) => t === "all" || (t === "draft" ? ["draft", "review", "ready"].includes(r.status) : r.status === t);
-const COLS = "48px minmax(260px, 2.6fr) 136px 72px 104px 96px 72px 104px 80px 124px";
+const COLS = "40px minmax(220px, 2.6fr) 124px 56px 88px 80px 60px 88px 64px 108px";
 
 type Props = { slug: string; currency: string; days: number; rows: Row[]; startNew: boolean; hasMeta: boolean; options: Plans["options"]; minBudget: number };
 export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, options, minBudget }: Props) {
@@ -68,8 +68,8 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
             <RangeTabs base={`${base}/campaigns`} days={days} />
           </div>
 
-          <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1100 }}>
-            <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
+          <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1000 }}>
+            <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
               {["On", "Campaign", "Delivery", "Ads", "Budget", "Spent", "Orders", "Sales", "Return", ""].map((h, i) => (
                 <span key={i} className="xs i3" style={{ textAlign: i >= 3 && i <= 8 ? "right" : "left" }} title={h === "Return" ? "Sales from this campaign ÷ what it spent" : h === "Orders" || h === "Sales" ? "Shopify orders that came from this campaign’s ads" : undefined}>{h}</span>))}
             </div>
@@ -78,7 +78,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
               {!rows.length && <button type="button" className="btn dark sm" onClick={() => setCreating(true)}><Icon name="plus" size={12} color="#fff" />Create campaign</button>}
             </div>}
             {shown.map((r) => { const s = STATUS[r.status], x = r.results, ret = x ? back(x.spend, x.revenue) : null; return (
-              <div key={r.key} className="hv" style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "0 12px", minHeight: 60, alignItems: "center", borderBottom: "1px solid var(--line)", position: "relative" }}>
+              <div key={r.key} className="hv" style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 60, alignItems: "center", borderBottom: "1px solid var(--line)", position: "relative" }}>
                 <span>{r.toggle
                   ? <button type="button" role="switch" aria-checked={r.toggle.on} aria-label={r.toggle.on ? "Pause this campaign" : "Switch this campaign on"} className={`switch${r.toggle.on ? " on" : ""}`} disabled={busy} onClick={() => { setErr(null); setFlip(r); }} style={{ background: r.toggle.on ? "#34C77B" : undefined }}><span className="k" /></button>
                   : <span className="switch" aria-hidden style={{ opacity: 0.35 }} title={r.external ? "Switch it in Ads Manager" : "Publish it first"}><span className="k" /></span>}</span>
@@ -100,7 +100,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
                 <span style={{ display: "flex", justifyContent: "flex-end" }}>{r.action ? <Link className={`btn sm${r.status === "recommended" ? " dark" : ""}`} href={r.action.href}>{r.action.label}</Link> : <Link className="btn quiet sm" href={r.href} target={r.external ? "_blank" : undefined} rel={r.external ? "noreferrer" : undefined}>Open<Icon name={r.external ? "external" : "arrow-r"} size={11} /></Link>}</span>
               </div>); })}
             {shown.some((r) => r.results) && (() => { const ret = back(sum.spend, sum.revenue); return (
-              <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "0 12px", minHeight: 44, alignItems: "center", background: "var(--tray)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 44, alignItems: "center", background: "var(--tray)" }}>
                 <span /><span className="xs i2 w5">Total · last {days} days</span><span /><span /><span />
                 <span className="sm tnum w5" style={{ textAlign: "right" }}>{usd(sum.spend)}</span>
                 <span className="sm tnum w5" style={{ textAlign: "right" }}>{sum.orders}</span>
