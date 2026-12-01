@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getBrand } from "@/lib/queries/brands";
+import { getBrand, getConnections } from "@/lib/queries/brands";
 import { getPlans, planExtras } from "@/lib/growth/plans";
 import { Bar } from "@/components/shell/parts";
 import { ctReady, ctToken } from "@/lib/creative/creatomate";
@@ -15,11 +15,12 @@ export default async function PlanPage({ params }: PageProps<"/brands/[slug]/cam
   const plans = await getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone });
   const plan = plans.list.find((p) => p.key === decodeURIComponent(key));
   if (!plan) notFound();
-  const x = await planExtras({ id: brand.id, timezone: brand.timezone }, plan);
+  const [x, conns] = await Promise.all([planExtras({ id: brand.id, timezone: brand.timezone }, plan), getConnections(brand.id)]);
+  const site = (conns.shopify?.details as { primaryHost?: string } | undefined)?.primaryHost?.replace(/^www\./, "") ?? null;
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: plan.title }]} />
-      <PlanView slug={slug} currency={plans.currency} plan={plan} ads={x.ads} results={x.results} adStats={x.adStats} made={x.made} changes={x.pilot.changes} variants={x.variants} ct={{ ready: ctReady(), editor: Boolean(ctReady() && ctToken()) }} />
+      <PlanView slug={slug} currency={plans.currency} plan={plan} ads={x.ads} results={x.results} adStats={x.adStats} made={x.made} changes={x.pilot.changes} variants={x.variants} ct={{ ready: ctReady(), editor: Boolean(ctReady() && ctToken()) }} brand={brand.name} site={site} />
     </>
   );
 }

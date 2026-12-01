@@ -18,7 +18,8 @@ import type { Results } from "@/lib/queries/growth";
 import { decide } from "../../optimize/actions";
 import { setAdStatus } from "../../creative/actions";
 import { approvePlanFor, changeBudgetOnMeta, deleteOwnPlan, metaCheck, placeStep, sendPictures, setPlanBudget, switchPlan } from "../actions";
-import { Editor, Variants } from "./creatomate";
+import { Editor } from "./creatomate";
+import { AdSheet } from "./ad-sheet";
 
 /**
  * One campaign, laid out the way an ad platform shows it: its name and delivery, its settings, what this campaign alone has brought back,
@@ -29,6 +30,7 @@ type Props = {
   slug: string; currency: string; plan: PlanCard; ads: PlanAd[]; results: PlanExtras["results"];
   adStats: Record<string, Results & { status: string | null }>; made: Record<string, MixSource>; changes: PlanExtras["pilot"]["changes"];
   variants: PlanExtras["variants"]; ct: { ready: boolean; editor: boolean }; // Creatomate: rendering, and its editor
+  brand: string; site: string | null; // the store's address, as the ad's link shows it
 };
 const AUDIENCE = { warm: "Your buyers", lookalike: "People like your buyers", cold: "New people" } as const;
 /** What Meta says about one ad, in plain words. */
@@ -38,7 +40,7 @@ const META_STATE: Record<string, [string, string]> = {
 };
 const COLS = "minmax(260px, 3fr) 120px 52px 80px 60px 88px 64px 150px";
 
-export function PlanView({ slug, currency, plan: p, ads, results, adStats, made, changes, variants, ct }: Props) {
+export function PlanView({ slug, currency, plan: p, ads, results, adStats, made, changes, variants, ct, brand, site }: Props) {
   const base = `/brands/${slug}`, router = useRouter(), create = `${base}/campaigns/${encodeURIComponent(p.key)}/create`;
   const [busy, start] = useTransition();
   const [doing, setDoing] = useState<string | null>(null);
@@ -226,38 +228,10 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
       </div>
 
       {open && (() => {
-        const a = ads.find((x) => x.id === open.id) ?? open, st = adStats[a.id], src = made[a.id], on = p.meta?.placed?.[a.id], c = a.check;
-        const r = st && st.spend > 0 ? st.revenue / st.spend : null;
-        return (
-          <Modal icon={<AgentFace kind="builder" size={18} />} title={a.headline || a.hook} sub={a.status === "review" ? "Waiting for your yes" : on ? "On Meta" : "Approved"} onClose={() => setOpen(null)} width={820}
-            footer={<>{ct.editor && !on ? <button type="button" className="btn" style={{ marginRight: "auto" }} onClick={() => { setEditing(a.id); setOpen(null); }}><Icon name="pencil" size={12} />Final touch</button>
-                : p.ads && <Link className="btn quiet" href={`${base}/creative/${p.ads.batchId}`} style={{ marginRight: "auto" }}><Icon name="pencil" size={12} />Edit in studio</Link>}
-              {a.status === "review" ? <><button type="button" className="btn" disabled={busy} onClick={() => { review(a.id, "rejected"); setOpen(null); }}>Reject</button><button type="button" className="btn dark" disabled={busy} onClick={() => { review(a.id, "approved"); setOpen(null); }}><Icon name="check" size={12} color="#fff" />Approve</button></>
-                : <button type="button" className="btn dark" onClick={() => setOpen(null)}>Close</button>}</>}>
-            <div className="row top g20" style={{ flexWrap: "wrap" }}>
-              <div style={{ width: 300, maxWidth: "100%", aspectRatio: "4 / 5", borderRadius: 12, overflow: "hidden", background: "var(--tray-2)", boxShadow: "0 0 0 1px var(--line)", flexShrink: 0 }}>
-                {a.image && <img src={a.image} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
-              </div>
-              <div className="col g14 fill" style={{ minWidth: 260 }}>
-                <div className="col g6">
-                  <span className="xs i3">Primary text</span><span className="sm" style={{ whiteSpace: "pre-wrap" }}>{a.text}</span>
-                  <span className="row g8 sm" style={{ paddingTop: 4 }}><span className="w5">{a.headline || a.hook}</span><span className="pill" style={{ height: 22 }}>{a.cta}</span></span>
-                </div>
-                {st && <div className="col g6"><span className="xs i3">Results since it started</span>
-                  <div className="row g8" style={{ flexWrap: "wrap" }}>{([["Spent", usd(st.spend)], ["Views", st.impressions.toLocaleString("en-US")], ["Clicks", `${st.clicks.toLocaleString("en-US")}${st.impressions ? ` · ${((st.clicks / st.impressions) * 100).toFixed(1)}%` : ""}`], ["Orders", String(st.orders)], ["Sales", usd(st.revenue)], ["Return", r == null ? "–" : `${r.toFixed(2)}×`]] as const).map(([k, v]) => (
-                    <span key={k} className="col" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)", minWidth: 92 }}><span className="xs i3">{k}</span><span className="sm w5 tnum">{v}</span></span>))}</div></div>}
-                {(src?.rival || src?.review) && <div className="col g6"><span className="xs i3">Made from</span>
-                  {src.rival && <span className="row top g10" style={{ padding: 10, borderRadius: 10, background: "var(--tray)" }}>
-                    {src.rival.asset ? <img src={`/api/assets/${src.rival.asset}?w=480`} alt="" style={{ width: 44, height: 55, borderRadius: 6, objectFit: "cover", flexShrink: 0 }} /> : <Icon name="megaphone" size={16} color="#8B8883" style={{ marginTop: 2 }} />}
-                    <span className="col" style={{ minWidth: 0 }}><span className="xs w5">{src.rival.page}{src.rival.days != null ? ` · ran ${src.rival.days} days` : ""}</span><span className="xs i3" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{src.rival.text}</span><span className="xs i2">Its hook and layout</span></span></span>}
-                  {src.review && <span className="col" style={{ padding: 10, borderRadius: 10, background: "var(--tray)" }}><span className="xs i2">“{src.review}”</span><span className="xs i3">A customer’s words — the proof</span></span>}
-                </div>}
-                {ct.ready && a.image && <Variants slug={slug} planKey={p.key} adId={a.id} have={variants[a.id] ?? {}} />}
-                {c?.scores && <div className="row g10" style={{ padding: 10, borderRadius: 10, background: passes(c) ? "var(--green-bg)" : "var(--amber-bg)" }}>
-                  <AgentFace kind="qa" size={22} /><span className="col fill"><span className="sm w5 tnum" style={{ color: passes(c) ? "var(--green)" : "var(--amber)" }}>Otto · {totalOf(c.scores)} of 100</span>{c.note && <span className="xs i2">{c.note}</span>}</span></div>}
-              </div>
-            </div>
-          </Modal>);
+        const a = ads.find((x) => x.id === open.id) ?? open, st = adStats[a.id], on = Boolean(p.meta?.placed?.[a.id]);
+        return <AdSheet ad={a} brand={brand} site={site} usd={usd} stats={st} src={made[a.id]} placed={on} metaState={on ? META_STATE[st?.status ?? ""] ?? null : null} variants={variants[a.id]} ct={ct}
+          slug={slug} planKey={p.key} studio={p.ads ? `${base}/creative/${p.ads.batchId}` : null} busy={busy}
+          onApprove={() => { review(a.id, "approved"); setOpen(null); }} onReject={() => { review(a.id, "rejected"); setOpen(null); }} onEdit={() => { setEditing(a.id); setOpen(null); }} onClose={() => setOpen(null)} />;
       })()}
 
       {confirm === "budget" && (() => { const total = (Number(daily) || 0) * days; return (
