@@ -1,4 +1,5 @@
 import { outcome, type Candidate, type Outcome, type PlanInput } from "./plan";
+import type { Quote } from "./reviews-rules";
 
 /**
  * Plans. Kaviar never proposes ads for their own sake: every plan starts from a reason found in the brand's own numbers or the calendar —
@@ -28,7 +29,7 @@ export type Brief = { refs: string[]; note: string; shoot: boolean };
 /** Where one ad of a campaign came from: the competitor ad it borrows its hook and layout from, and the customer's words it uses as proof. */
 export type MixSource = { rival?: { page: string; days: number | null; text: string; asset: string | null }; review?: string };
 /** What the brand picked to make a campaign's ads from — competitor ads (Ad Library ids or screenshot assets), reviews, its own pictures — and where each ad made came from. */
-export type Mix = { rivals: string[]; reviews: string[]; pictures: string[]; at?: string; made?: Record<string, MixSource> };
+export type Mix = { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; at?: string; made?: Record<string, MixSource> }; // a review: a pasted line (older) or a found one with its source
 export type SavedPlans = { target?: number; plans?: Record<string, { budget?: number; days?: number; approvedAt?: string; by?: string; meta?: OnMeta; brief?: Brief; mix?: Mix }>; own?: OwnPlan[] };
 
 // ---------------------------------------------------------------- the calendar

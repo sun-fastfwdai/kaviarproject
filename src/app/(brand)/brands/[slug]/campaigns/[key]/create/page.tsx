@@ -33,7 +33,7 @@ export default async function CreateAdsPage({ params }: PageProps<"/brands/[slug
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: p.title, href: page }, { label: "Create ads" }]} />
       <CreateAds slug={slug} planKey={p.key} title={p.title} product={p.c.product} price={p.c.price} image={p.image} back={page} ai={aiReady()} audience={audience} currency={brand.currency ?? "USD"}
         rivals={inputs.rivals} pictures={inputs.pictures} saved={inputs.saved} note={inputs.note} each={prices?.photos.ads ?? null}
-        identity={identity ? { filled: [identity.what, identity.tone, identity.category, identity.audiences.length, identity.colors.length].filter(Boolean).length, colors: identity.colors.map((c) => c.hex), words: identity.use.slice(0, 4), audiences: identity.audiences.map((a) => a.name).slice(0, 3) } : null}
+        identity={identity ? { filled: [identity.what, identity.tone, identity.category, identity.audiences.length, identity.colors.length].filter(Boolean).length, colors: identity.colors.map((c) => c.hex), words: identity.use.slice(0, 8), avoid: identity.avoid.slice(0, 8), audiences: identity.audiences.slice(0, 5) } : null}
         lessons={(notes?.lessons ?? []).filter((l) => l.strength !== "Weak").map((l) => l.lesson).slice(0, 3)} />
     </>
   );

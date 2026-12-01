@@ -14,6 +14,7 @@ import type { KeptAd, LibAd, ManualAd, RivalAds } from "../research/types";
 import { daysRan, mixCombos, PROVEN_DAYS } from "./mix-rules";
 import { savePlanChoice } from "./plans";
 import type { Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
+import type { Quote } from "./reviews-rules";
 import { storeImages } from "../shopify/media";
 import { keepInstagramPost, type IgFeed } from "../meta/instagram";
 import { saveAsset } from "../assets/storage";
@@ -92,7 +93,7 @@ const letter = (i: number) => String.fromCharCode(65 + i);
  * Remy writes one ad per pairing and files them in the campaign's batch (a new one when it has none), each with where it came from.
  * Returns the new ads in order, the competitor picture each ad's layout follows, and the brand picture it takes its look from.
  */
-export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: string[]; pictures: string[]; note: string; count: number }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[] } | { error: string }> {
+export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[] } | { error: string }> {
   const combos = mixCombos(pick.rivals.length, pick.reviews.length, pick.count);
   const [ctx, market, shown] = await Promise.all([
     brandContext(brandId), marketContext(brandId, p.c.product).catch(() => null),
@@ -107,7 +108,7 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
   const out = await ask("remy", {
     system: `You are Remy, Kaviar's creative director. You write ${combos.length} static Facebook and Instagram ads for one campaign of a brand. The brand chose what to build them from, and each ad has its own recipe in "ads":
 - competitorAd: an ad a competitor kept paying for (it ran for the days shown — the nearest public sign it sells). Take its STRUCTURE only: the kind of hook (a question, a blunt claim, a problem called out, a number, a routine), its angle and the order of its ideas. Never copy its sentences, brand, product, claims or offer. When its picture is shown, this ad's picture will be built on that layout — write words that fit it.
-- review: words a real customer wrote about this brand. Use them as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. Never change, merge or invent what a customer said; never add a name or a star rating.
+- review: what a real customer said about this brand. When "mayQuote" is true (the brand's own store published it), use it as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. When it is false (a public site such as Trustpilot or Reddit), take its point as the proof but say it in the ad's own words — no quotation marks, never name the site or the person. Never change, merge or invent what a customer said; never add a name or a star rating.
 - With neither, choose a distinct angle yourself.
 Rules: this brand's product and facts only; no medical, cure or guaranteed-result claims; no invented discount, number, award or rating; the brand's guidelines come first; every ad a different hook; plain, specific words in the brand's voice. Write in English.`,
     content: [...blocks, { type: "text", text: JSON.stringify({
@@ -115,7 +116,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
       guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
       ads: combos.map((c, i) => ({ ad: i + 1,
         competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title } : null,
-        review: c.review != null ? pick.reviews[c.review] : null })),
+        review: c.review != null ? { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source } : null })),
     }) }],
     schema: MixOut,
     maxTokens: 6000,
@@ -134,12 +135,12 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
   const made = await db.insert(schema.ads).values(list.map(({ c, a }, i) => ({
     batchId: batchId!, brandId, position: start + i, format: "static" as const, hook: clean(a.hook, 120), primaryText: clean(a.primaryText, 1200), headline: clean(a.headline, 80),
     cta: a.cta, offer: "No offer", product: p.c.product, imageUrl: p.image,
-    why: clean([c.rival != null ? `${a.borrowed || "Hook and layout"} from ${pick.rivals[c.rival].page}${pick.rivals[c.rival].days != null ? ` (ran ${pick.rivals[c.rival].days} days)` : ""}` : "", c.review != null ? `proof from a customer review` : ""].filter(Boolean).join(" · ") || "Remy’s own angle", 240),
+    why: clean([c.rival != null ? `${a.borrowed || "Hook and layout"} from ${pick.rivals[c.rival].page}${pick.rivals[c.rival].days != null ? ` (ran ${pick.rivals[c.rival].days} days)` : ""}` : "", c.review != null ? (pick.reviews[c.review].quotable ? "proof from a customer review" : `proof from a ${pick.reviews[c.review].source} review`) : ""].filter(Boolean).join(" · ") || "Remy’s own angle", 240),
   }))).returning({ id: schema.ads.id });
   const adIds = made.map((m) => m.id);
   const sources: Record<string, MixSource> = Object.fromEntries(list.map(({ c }, i) => [adIds[i], {
     ...(c.rival != null ? { rival: { page: pick.rivals[c.rival].page, days: pick.rivals[c.rival].days, text: pick.rivals[c.rival].text.slice(0, 160), asset: pick.rivals[c.rival].asset } } : {}),
-    ...(c.review != null ? { review: pick.reviews[c.review] } : {}),
+    ...(c.review != null ? { review: pick.reviews[c.review].text } : {}),
   }]));
   const was = (await read<SavedPlans>(brandId, "plans"))?.plans?.[p.key]?.mix;
   await savePlanChoice(brandId, p.key, { mix: { rivals: pick.rivals.map((r) => r.id), reviews: pick.reviews, pictures: pick.pictures, at: new Date().toISOString(), made: { ...(was?.made ?? {}), ...sources } } });

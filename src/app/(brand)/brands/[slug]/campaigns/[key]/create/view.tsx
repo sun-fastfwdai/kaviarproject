@@ -13,9 +13,10 @@ import { Working, type Work } from "@/components/working";
 import { mixCombos, mixCount, splitReviews, type Combo } from "@/lib/growth/mix-rules";
 import type { Mix } from "@/lib/growth/plans-rules";
 import type { PicSource, PicturePick, RivalPick } from "@/lib/growth/mix";
+import type { Quote } from "@/lib/growth/reviews-rules";
 import type { AdPlan } from "@/lib/db/schema";
 import { passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
-import { addRivalShot, mixAds, uploadPicture } from "../../actions";
+import { addRivalShot, findReviewsFor, mixAds, uploadPicture } from "../../actions";
 
 /**
  * Create ads as a pipeline on a canvas, the way Shoots works: every data source is a node — the product from Shopify, competitor ads that
@@ -26,7 +27,7 @@ import { addRivalShot, mixAds, uploadPicture } from "../../actions";
 type Props = {
   slug: string; planKey: string; title: string; product: string; price: number; image: string | null; back: string; ai: boolean; audience: string; currency: string;
   rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string; each: number | null;
-  identity: { filled: number; colors: string[]; words: string[]; audiences: string[] } | null; lessons: string[];
+  identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
 };
 type Draw = { adId: string; i: number; ref: string | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string };
 type Phase = "pick" | "write" | "draw" | "done";
@@ -38,7 +39,7 @@ const COLOR: Record<Src | "director" | "ads", string> = { product: "#22A46E", ri
 const SEL = "#1AA7C8";
 
 type Api = {
-  props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: string[]; pics: PicturePick[]; draws: Draw[];
+  props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: Quote[]; pics: PicturePick[]; draws: Draw[]; plan: AdPlan | null;
   setCount: (n: number) => void; open: (k: "rivals" | "reviews" | "pictures") => void; review: () => void; empty: (k: Src) => boolean;
 };
 const Ctx = createContext<Api | null>(null);
@@ -54,7 +55,8 @@ function Studio(props: Props) {
   const [extra, setExtra] = useState<RivalPick[]>([]);
   const rivals = useMemo(() => [...extra, ...all], [extra, all]);
   const [picked, setPicked] = useState<string[]>((saved?.rivals ?? []).filter((id) => all.some((r) => r.id === id)).slice(0, MAX_RIVALS));
-  const [reviews, setReviews] = useState<string[]>((saved?.reviews ?? []).slice(0, MAX_REVIEWS));
+  const [reviews, setReviews] = useState<Quote[]>((saved?.reviews ?? []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : v)).slice(0, MAX_REVIEWS));
+  const [plan, setPlan] = useState<AdPlan | null>(null);
   const [extraPics, setExtraPics] = useState<PicturePick[]>([]);
   const allPics = useMemo(() => [...extraPics, ...pictures], [extraPics, pictures]);
   const [pics, setPics] = useState<string[]>((saved?.pictures ?? []).filter((k) => pictures.some((x) => x.key === k)).slice(0, MAX_PICS));
@@ -81,6 +83,7 @@ function Studio(props: Props) {
     const r = await mixAds(slug, planKey, { rivals: picked, reviews, pictures: pics, note, count: n }).catch((e: Error) => ({ error: e.message, plan: undefined, items: undefined }));
     if (r.error || !r.plan || !r.items?.length) { setErr(r.error ?? "The ads didn’t come back — try again."); setWork({ done: r.error ?? "The ads didn’t come back", bad: true }); setPhase("pick"); return; }
     const plan = r.plan, start = r.items.map((x) => ({ ...x, state: "draw" as const }));
+    setPlan(plan);
     setDraws(start); setPhase("draw");
     setWork({ who: "builder", what: `Drawing ${start.length} ads at once`, usually: "Usually two to four minutes", since: Date.now() });
     const set = (k: number, v: Partial<Draw>) => setDraws((x) => x.map((d, j) => (j === k ? { ...d, ...v } : d)));
@@ -98,10 +101,10 @@ function Studio(props: Props) {
     router.refresh();
   };
 
-  const api: Api = { props, phase, n, combos, chosen, reviews, pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
+  const api: Api = { props, phase, n, combos, chosen, reviews, plan, pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
   const nodes: PipeNodeT[] = useMemo(() => ([
-    ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 548], ["brand", 0, 706], ["results", 0, 866],
+    ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 600], ["brand", 0, 760], ["results", 0, 920],
     ["director", 450, 300], ["ads", 890, 230],
   ] as const).map(([id, x, y]) => ({ id, type: "pipe", position: { x, y }, data: {} })), []);
   const edges: PipeEdgeT[] = [
@@ -140,7 +143,7 @@ function Studio(props: Props) {
       </div>
 
       {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
-      {picker === "reviews" && <ReviewPicker reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} />}
+      {picker === "reviews" && <ReviewPicker slug={slug} planKey={planKey} reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} />}
       {picker === "pictures" && <PicturePicker slug={slug} product={props.product} image={image} pictures={allPics} picked={pics} onChange={setPics} onAdd={(x) => { setExtraPics((v) => [x, ...v]); setPics((v) => (v.length >= MAX_PICS ? v : [...v, x.key])); }} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
     </div>
@@ -194,9 +197,9 @@ function Body({ id }: { id: string }) {
       <span className="xs i3">Hook and layout — never the words</span>
     </>) : <Hint icon="megaphone" text="Ads competitors kept running 30+ days" onClick={() => s.open("rivals")} />;
   if (id === "reviews") return s.reviews.length ? (
-    <div className="col g4">{s.reviews.slice(0, 3).map((v, i) => <span key={v} className="row top g6 xs"><span className="tnum w5" style={{ color: COLOR.reviews, flexShrink: 0 }}>{i + 1}</span><span className="i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{v}”</span></span>)}
+    <div className="col g4">{s.reviews.slice(0, 3).map((v, i) => <span key={v.text} className="row top g6 xs"><span className="tnum w5" style={{ color: COLOR.reviews, flexShrink: 0 }}>{i + 1}</span><span className="col" style={{ minWidth: 0 }}><span className="i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{v.text}”</span><span className="i3" style={{ fontSize: 10 }}>{v.source}{v.quotable ? "" : " · its point, not quoted"}</span></span></span>)}
       {s.reviews.length > 3 && <span className="xs i3">+{s.reviews.length - 3} more</span>}</div>)
-    : <Hint icon="msg" text="Real reviews, used word for word" onClick={() => s.open("reviews")} />;
+    : <Hint icon="msg" text="From your store and the web — Kaviar finds them" onClick={() => s.open("reviews")} />;
   if (id === "pictures") return s.pics.length ? (
     <div className="row g6">{s.pics.map((x) => <img key={x.key} src={x.src} alt="" title={x.name} style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />)}<span className="xs i3">The look</span></div>)
     : <Hint icon="image" text="Your own photos, for the look" onClick={() => s.open("pictures")} />;
@@ -207,11 +210,11 @@ function Body({ id }: { id: string }) {
       <Link href={`/brands/${p.slug}/brand`} className="nodrag row g4 xs" style={{ color: "var(--blue)", alignSelf: "flex-start" }}>Open Brand<Icon name="arrow-r" size={10} /></Link>
     </div>) : <Hint icon="swatches" text="Voice, audiences, colours" href={`/brands/${p.slug}/brand`} cta="Read my brand" />;
   if (id === "results") return p.lessons.length ? (
-    <div className="col g4">{p.lessons.map((l) => <span key={l} className="row top g6 xs i2"><Icon name="check" size={11} color="#1F8A5B" style={{ marginTop: 2, flexShrink: 0 }} /><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{l}</span></span>)}</div>)
+    <div className="col g4"><span className="xs i3">What your own ads taught Remy — he follows these</span>{p.lessons.map((l) => <span key={l} className="row top g6 xs i2"><Icon name="check" size={11} color="#1F8A5B" style={{ marginTop: 2, flexShrink: 0 }} /><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{l}</span></span>)}<Link href={`/brands/${p.slug}/creative/insights`} className="nodrag row g4 xs" style={{ color: "var(--blue)", alignSelf: "flex-start" }}>Where these come from<Icon name="arrow-r" size={10} /></Link></div>)
     : <span className="xs i3">Learns once your ads have sold</span>;
   if (id === "director") return (
     <>
-      <div className="row g4" style={{ flexWrap: "wrap" }}>{["Audience", "Angle", "Hook", "Words", "Layout"].map((t) => <span key={t} className="xs" style={{ height: 20, padding: "0 7px", borderRadius: 5, background: "var(--tray)", border: "1px solid var(--line)", lineHeight: "18px" }}>{t}</span>)}</div>
+      <Tags />
       <span className="xs i3">For <span className="i1 w5">{p.audience}</span> · one recipe an ad</span>
       <div className="col g4">{s.combos.map((c, i) => { const r = c.rival != null ? s.chosen[c.rival] : null; return (
         <span key={i} className="row g6 xs" style={{ height: 26, padding: "0 8px", borderRadius: 7, background: "var(--tray)" }}>
@@ -330,25 +333,78 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
     </Modal>);
 }
 
-function ReviewPicker({ reviews, onChange, onClose }: { reviews: string[]; onChange: (v: string[]) => void; onClose: () => void }) {
+/** What a source and a review are worth, in one small label each. */
+const QuoteRow = ({ q, i, on, onClick, disabled }: { q: Quote; i?: number; on?: boolean; onClick?: () => void; disabled?: boolean }) => (
+  <button type="button" disabled={disabled} onClick={onClick} className="row top g10" style={{ width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: 10, background: on ? "#fff" : "var(--tray)", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, cursor: onClick ? "pointer" : "default" }}>
+    {i != null ? <span className="tnum xs w5" style={{ width: 18, height: 18, borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: COLOR.reviews }}>{i + 1}</span>
+      : <span style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, background: on ? "var(--ink)" : "#fff", boxShadow: on ? "none" : "inset 0 0 0 1.5px var(--line-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>{on && <Icon name="check" size={11} color="#fff" />}</span>}
+    <span className="col g4 fill" style={{ minWidth: 0 }}>
+      <span className="sm">“{q.text}”</span>
+      <span className="row g6 xs i3">{q.stars ? <span style={{ color: "#B7791F" }}>{"★".repeat(Math.round(q.stars))}</span> : null}<span>{q.source}</span>{q.url && <a href={q.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: "var(--blue)" }}>Open<Icon name="external" size={9} /></a>}
+        {!q.quotable && <span style={{ padding: "0 5px", borderRadius: 4, background: "var(--amber-bg)", color: "var(--amber)" }} title="Quoting a public site’s review in an ad needs the site’s and the reviewer’s permission — Remy uses its point in the ad’s own words">its point, not quoted</span>}</span>
+    </span>
+  </button>);
+
+/**
+ * What customers say, found for the brand: Kaviar reads the reviews on its own product pages (whatever review app the store uses) and
+ * searches the public web — Trustpilot, Amazon, Reddit and others. The store's reviews are quoted word for word; a public site's review
+ * lends its point, said in the ad's own words. The brand can also paste its own.
+ */
+function ReviewPicker({ slug, planKey, reviews, onChange, onClose }: { slug: string; planKey: string; reviews: Quote[]; onChange: (v: Quote[]) => void; onClose: () => void }) {
   const [draft, setDraft] = useState("");
-  const add = () => { const more = splitReviews(draft); if (!more.length) return; onChange([...reviews, ...more.filter((v) => !reviews.includes(v))].slice(0, MAX_REVIEWS)); setDraft(""); };
+  const [found, setFound] = useState<{ store: Quote[]; web: Quote[]; app: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const has = (q: Quote) => reviews.some((x) => x.text === q.text);
+  const toggle = (q: Quote) => onChange(has(q) ? reviews.filter((x) => x.text !== q.text) : reviews.length >= MAX_REVIEWS ? reviews : [...reviews, q]);
+  const add = () => { const more = splitReviews(draft).map((text) => ({ text, source: "Pasted", quotable: true })); if (!more.length) return; onChange([...reviews, ...more.filter((v) => !has(v))].slice(0, MAX_REVIEWS)); setDraft(""); };
+  const find = () => { setBusy(true); setErr(null); findReviewsFor(slug, planKey).then((r) => { if (r.error) setErr(r.error); setFound({ store: r.store, web: r.web, app: r.app }); }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false)); };
   return (
-    <Modal icon={<Icon name="msg" size={16} color={COLOR.reviews} />} title="What customers say" sub="Real reviews only — their exact words become the proof, never changed or made up" onClose={onClose} width={560}
-      footer={<><span className="xs i3 tnum" style={{ marginRight: "auto" }}>{reviews.length} of {MAX_REVIEWS}</span><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
-      <div className="col g8">
-        {reviews.map((v, i) => (
-          <div key={v} className="row top g10" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)" }}>
-            <span className="tnum xs w5" style={{ width: 18, height: 18, borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: COLOR.reviews }}>{i + 1}</span>
-            <span className="sm fill">“{v}”</span>
-            <button type="button" className="btn quiet sm ic" aria-label="Remove" onClick={() => onChange(reviews.filter((y) => y !== v))}><Icon name="x" size={11} /></button>
-          </div>))}
-        {reviews.length < MAX_REVIEWS && <>
-          <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} autoFocus placeholder={"Paste reviews — one per line\nFrom your store, Amazon, emails or comments"} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit" }} />
-          <button type="button" className="btn" style={{ alignSelf: "flex-start" }} disabled={!splitReviews(draft).length} onClick={add}><Icon name="plus" size={12} />Add {splitReviews(draft).length || ""} review{splitReviews(draft).length === 1 ? "" : "s"}</button>
+    <Modal icon={<Icon name="msg" size={16} color={COLOR.reviews} />} title="What customers say" sub="Real customers only — found on your store and the web, or pasted by you" onClose={onClose} width={720}
+      footer={<><span className="xs i3 tnum" style={{ marginRight: "auto" }}>{reviews.length} of {MAX_REVIEWS} picked</span><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
+      <div className="col g14" style={{ maxHeight: "64vh", overflowY: "auto", padding: 2 }}>
+        {reviews.length > 0 && <div className="col g6"><span className="xs i2 w5">Picked</span>{reviews.map((q, i) => <div key={q.text} className="row g6"><span className="fill"><QuoteRow q={q} i={i} /></span><button type="button" className="btn quiet sm ic" aria-label="Remove" onClick={() => onChange(reviews.filter((x) => x.text !== q.text))}><Icon name="x" size={11} /></button></div>)}</div>}
+        <div className="row g10" style={{ padding: 12, borderRadius: 12, background: "var(--tray)", flexWrap: "wrap" }}>
+          <AgentFace kind="analyst" size={26} mood={busy ? "focus" : "happy"} />
+          <span className="col fill" style={{ minWidth: 220 }}><span className="sm w5">{busy ? "Iris is looking…" : found ? "Iris looked on your store and the web" : "Find reviews for this product"}</span><span className="xs i3">Your product pages, then Trustpilot, Amazon, Reddit and other public sites</span></span>
+          <button type="button" className="btn dark sm" disabled={busy} onClick={find}>{busy ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : <Icon name="search" size={12} color="#fff" />}{found ? "Look again" : "Find reviews"}</button>
+        </div>
+        {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
+        {found && <>
+          <div className="col g6"><span className="row g6 xs i2 w5"><ShopifyLogo size={11} />From your store{found.app ? ` · ${found.app}` : ""}<span className="i3" style={{ fontWeight: 400 }}>· quoted word for word</span></span>
+            {found.store.length ? found.store.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
+              : <span className="xs i3" style={{ padding: "6px 2px" }}>Your product pages show no reviews yet — a review app such as Judge.me puts them there</span>}</div>
+          <div className="col g6"><span className="row g6 xs i2 w5"><Icon name="globe" size={11} />From the web<span className="i3" style={{ fontWeight: 400 }}>· their point, in the ad’s own words</span></span>
+            {found.web.length ? found.web.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
+              : <span className="xs i3" style={{ padding: "6px 2px" }}>No public reviews found for this product</span>}</div>
         </>}
+        {reviews.length < MAX_REVIEWS && <div className="col g6"><span className="xs i2 w5">Paste your own</span>
+          <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} placeholder={"One review per line — from emails, DMs or your review app"} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit" }} />
+          <button type="button" className="btn sm" style={{ alignSelf: "flex-start" }} disabled={!splitReviews(draft).length} onClick={add}><Icon name="plus" size={12} />Add {splitReviews(draft).length || ""}</button></div>}
       </div>
     </Modal>);
+}
+
+/** The director's five parts, each opening what it will be for these ads — before Remy writes, what he will work from; after, what he wrote. */
+function Tags() {
+  const s = useApi(), p = s.props, [open, setOpen] = useState<string | null>(null);
+  const c = s.plan?.concepts ?? [];
+  const body: Record<string, React.ReactNode> = {
+    Audience: <>{s.plan?.audience ? <span>{s.plan.audience}</span> : <span>For <b>{p.audience}</b></span>}
+      {p.identity?.audiences.length ? <span className="col g2" style={{ marginTop: 4 }}>{p.identity.audiences.slice(0, 4).map((a) => <span key={a.name} className="i3"><b className="i2">{a.name}</b>{a.context ? ` — ${a.context.slice(0, 90)}` : ""}</span>)}</span> : null}</>,
+    Angle: c.length ? <span className="col g2">{c.map((x, i) => <span key={i}><b>Ad {i + 1}</b> · {x.angle}</span>)}</span>
+      : <span className="col g2">{s.combos.map((x, i) => <span key={i}><b>Ad {i + 1}</b> · {x.rival != null ? `the angle of ${s.chosen[x.rival]?.page}’s ad that ran ${s.chosen[x.rival]?.days ?? "–"} days` : "Remy picks a different one"}</span>)}</span>,
+    Hook: c.length ? <span className="col g2">{c.map((x, i) => <span key={i}><b>Ad {i + 1}</b> · “{x.headline || x.message}”</span>)}</span>
+      : <span>One per ad, under 8 words, in your voice — written when you press Create{s.chosen.length ? `; each follows the kind of opening its competitor ad used` : ""}</span>,
+    Words: p.identity ? <span className="col g2"><span><b>Use</b> · {p.identity.words.length ? p.identity.words.map((w) => `“${w}”`).join(", ") : "–"}</span><span><b>Avoid</b> · {p.identity.avoid.length ? p.identity.avoid.map((w) => `“${w}”`).join(", ") : "–"}</span></span> : <span>From your Brand page once it is read</span>,
+    Layout: <span className="col g2">{s.combos.map((x, i) => { const r = x.rival != null ? s.chosen[x.rival] : null; return <span key={i}><b>Ad {i + 1}</b> · {r?.asset ? `built on ${r.page}’s ad layout` : c[i]?.layout ? c[i].layout.slice(0, 90) : "Remy’s own layout, from your brand kit"}</span>; })}</span>,
+  };
+  return (
+    <div className="col g6">
+      <div className="row g4 nodrag" style={{ flexWrap: "wrap" }}>{Object.keys(body).map((t) => (
+        <button key={t} type="button" className="xs" onClick={() => setOpen(open === t ? null : t)} style={{ height: 22, padding: "0 8px", borderRadius: 5, background: open === t ? "var(--ink)" : "var(--tray)", color: open === t ? "#fff" : "var(--ink)", border: `1px solid ${open === t ? "var(--ink)" : "var(--line)"}`, cursor: "pointer" }}>{t}</button>))}</div>
+      {open && <div className="xs i2 nodrag" style={{ padding: "8px 10px", borderRadius: 8, background: "#fff", boxShadow: "0 0 0 1px var(--line), 0 6px 16px rgba(18,18,18,.08)", lineHeight: "16px", maxHeight: 180, overflowY: "auto" }}>{body[open]}</div>}
+    </div>);
 }
 
 const PIC_TABS: [PicSource | "all", string][] = [["all", "All"], ["product", "This product"], ["shopify", "Shopify store"], ["instagram", "Instagram"], ["kaviar", "Made by Kaviar"], ["upload", "Your uploads"]];

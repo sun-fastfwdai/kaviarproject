@@ -88,3 +88,38 @@ export async function answer(question: string, country = "US"): Promise<{ text: 
   const text = parts.join("").trim();
   return text.length > 40 ? { text, cited } : null;
 }
+
+/**
+ * A web search an agent runs and writes up: its notes (with [S#] marks after what each source said) and the pages it read. Used where
+ * Kaviar needs what the public web says — never to log in anywhere or read past a paywall.
+ */
+export async function searchWeb(opts: { system: string; prompt: string; maxUses?: number; country?: string }): Promise<{ text: string; sources: { url: string; title: string }[] } | null> {
+  if (!aiReady()) return null;
+  const tools: Anthropic.Beta.BetaToolUnion[] = [{ type: "web_search_20260209", name: "web_search", max_uses: opts.maxUses ?? 6, user_location: { type: "approximate", country: opts.country ?? "US" } }];
+  let messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: opts.prompt }];
+  const pool = new Map<string, string>(), cited: string[] = [], parts: string[] = [];
+  try {
+    for (let turn = 0; turn < 4; turn++) {
+      const msg = await api().beta.messages.stream({
+        model: AGENTS.iris.model, max_tokens: 8000, system: opts.system, messages, tools, output_config: { effort: "low" },
+        betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      }).finalMessage();
+      for (const b of msg.content) {
+        if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) if (r.type === "web_search_result" && !pool.has(r.url)) pool.set(r.url, r.title);
+        if (b.type === "text") {
+          let marks = "";
+          for (const c of b.citations ?? []) if (c.type === "web_search_result_location") {
+            if (!cited.includes(c.url)) cited.push(c.url);
+            if (!pool.has(c.url)) pool.set(c.url, c.title ?? c.url);
+            marks += ` [S${cited.indexOf(c.url) + 1}]`;
+          }
+          parts.push(b.text + marks);
+        }
+      }
+      if (msg.stop_reason !== "pause_turn") break;
+      messages = [...messages, { role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] }];
+    }
+  } catch (e) { console.error("[ai:search]", (e as Error).message?.slice(0, 160)); return null; }
+  const text = parts.join("").trim();
+  return text ? { text, sources: cited.map((u) => ({ url: u, title: (pool.get(u) ?? u).slice(0, 140) })) } : null;
+}

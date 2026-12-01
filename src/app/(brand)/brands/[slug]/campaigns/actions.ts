@@ -18,6 +18,8 @@ import { META_URL_PARAMS } from "@/lib/sync/attribution";
 import { readAssets } from "@/lib/assets/storage";
 import { createPausedCampaign } from "@/lib/meta/apply";
 import { mixInputs, pictureAssets, writeMix } from "@/lib/growth/mix";
+import { findReviews } from "@/lib/growth/reviews";
+import type { Quote } from "@/lib/growth/reviews-rules";
 import { planAds as planCreative } from "@/lib/creative/adplan";
 import { ctGet, ctReady, ctRender, ctToken, publicPicture, type CtRender } from "@/lib/creative/creatomate";
 import { cleanEdit, editScript, lookOf, variantScript, VARIANT_KEYS, VARIANTS, type Variant } from "@/lib/creative/variants";
@@ -368,7 +370,7 @@ export async function studioAds(slug: string, key: string): Promise<StudioAds | 
  * ad's layout. Returns the creative plan and, for each ad, which concept it is and the brand picture its look comes from — the screen then
  * has every picture drawn at once through /api/campaign-ads (one request an ad, side by side), so no single request runs long.
  */
-export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: string[]; pictures: string[]; note: string; count: number }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null }[] }> {
+export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; note: string; count: number }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null }[] }> {
   const me = await requireMember();
   if (!aiReady()) return { error: "Remy needs the Claude API key." };
   const { brand, p } = await planOf(slug, key);
@@ -376,7 +378,9 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   if (!p.image?.startsWith("https://")) return { error: "This product has no photo on Shopify — add one there first." };
   const have = await mixInputs(brand.id, p.c.product, key);
   const rivals = input.rivals.map((id) => have.rivals.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => Boolean(r)).slice(0, 4);
-  const reviews = (Array.isArray(input.reviews) ? input.reviews : []).map((v) => String(v).replace(/\s+/g, " ").trim().slice(0, 400)).filter((v) => v.length >= 8).slice(0, 4);
+  // A pasted review is the brand's own to quote; a found one keeps where it came from (and whether it may be quoted).
+  const reviews: Quote[] = (Array.isArray(input.reviews) ? input.reviews : []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : { text: String(v?.text ?? ""), source: String(v?.source ?? "The web").slice(0, 40), url: typeof v?.url === "string" ? v.url.slice(0, 400) : null, quotable: v?.quotable === true }))
+    .map((q) => ({ ...q, text: q.text.replace(/\s+/g, " ").trim().slice(0, 400) })).filter((q) => q.text.length >= 8).slice(0, 4);
   const pictures = await pictureAssets(brand.id, me.id, (Array.isArray(input.pictures) ? input.pictures : []).filter((k) => have.pictures.some((x) => x.key === k)).slice(0, 3));
   const note = String(input.note ?? "").trim().slice(0, 600), count = Math.min(6, Math.max(1, Math.round(Number(input.count) || 3)));
   const b = await planBrief(brand.id, key);
@@ -502,4 +506,13 @@ export async function uploadPicture(slug: string, form: FormData): Promise<{ key
   const buf = Buffer.from(await f.arrayBuffer());
   const [row] = await saveAsset({ brandId: brand.id, kind: "imagery", name: f.name.slice(0, 120), mime: f.type, size: f.size, data: buf, meta: { ...dims(buf), ref: true }, createdBy: me.id });
   return { key: row.id };
+}
+
+/** Customers' words for this campaign's product: from the brand's own product pages, and from the public web. */
+export async function findReviewsFor(slug: string, key: string): Promise<{ store: Quote[]; web: Quote[]; app: string | null; error?: string }> {
+  await requireMember();
+  const { brand, p } = await planOf(slug, key);
+  if (!p) return { store: [], web: [], app: null, error: "That campaign is no longer there." };
+  const r = await findReviews(brand.id, p.c.product).catch((e: Error) => ({ store: [], web: [], app: null, host: null, error: e.message }));
+  return { store: r.store, web: r.web, app: r.app };
 }
