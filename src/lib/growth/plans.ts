@@ -65,9 +65,10 @@ export async function getPlans(brand: { id: string; currency: string | null; tim
   const make = (c: Candidate, reason: Reason, title: string, why: string, o: { when?: string; urgent?: boolean; days?: number; at?: string } = {}): PlanCard => {
     const s = plans[c.key] ?? {}, funded = p.rows.find((r) => r.c.key === c.key);
     const budget = s.budget && s.budget > 0 ? s.budget : round(funded?.spend ?? p.minToLearn), days = s.days && s.days > 0 ? s.days : o.days ?? 14;
-    const ads = adsFor(c.signal), stage = stageOf(Boolean(s.approvedAt), ads, Boolean(s.meta));
+    // Its ads are filed under its signal — or, for a campaign with none, under its own key (as makeAds and Create ads file them).
+    const sig = c.signal ?? c.key, ads = adsFor(sig), stage = stageOf(Boolean(s.approvedAt), ads, Boolean(s.meta));
     // When the brand last moved it on: started it, approved it, or had its ads made — the newest comes first in a row of campaigns.
-    const made = c.signal ? live.find((x) => x.signal === c.signal)?.at : undefined;
+    const made = live.find((x) => x.signal === sig)?.at;
     const touched = [o.at, s.approvedAt, made ? new Date(made).toISOString() : undefined].filter((x): x is string => Boolean(x)).sort().pop() ?? null;
     return { touched, key: c.key, reason, title, why, when: o.when, c, image: pic(c.product), budget, days, out: forecast(c, budget, days, rest), stage, ads, urgent: Boolean(o.urgent) && stage !== "ready" && stage !== "live", approvedAt: s.approvedAt ?? null, approvedBy: s.by ?? null, meta: s.meta ?? null };
   };
