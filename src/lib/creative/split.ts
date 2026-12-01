@@ -28,7 +28,18 @@ const Blocks = z.object({ blocks: z.array(z.object({
   upper: z.boolean(), background: z.string().nullable().describe("Hex of a pill or box behind it, or null"),
 })) });
 
-const PLATE = "Remove every piece of graphic text from this advertisement — the headline, the supporting lines, the brand wordmark, the callouts, badges, icons beside them and any button — and fill those areas with the background that would be behind them, so it reads as a clean product photograph. Keep everything else exactly as it is: the product, its shape, its own printed label and the words on that label, the props, the light, the colours and the composition. Do not add anything.";
+const PLATE = "This is an edit, not a new picture. Remove every piece of graphic text from this advertisement — the headline, the supporting lines, the brand wordmark, the callouts, badges, icons beside them and any button — and fill only those areas with the background that would be behind them. Every other pixel stays exactly where it is: do not move, resize, re-crop, relight or recolour the product, its printed label and the words on that label, the props or the scene. Same framing, same size, same position. Do not add anything.";
+
+/** Otto holds the clean picture to the ad it came from: same product, same place and size, same scene — and no graphic type left. */
+async function samePicture(ad: { data: Buffer; mime: string }, plate: { data: Buffer; mime: string }): Promise<boolean> {
+  const img = (x: { data: Buffer; mime: string }) => ({ type: "image" as const, source: { type: "base64" as const, media_type: (/^image\/(png|jpeg|webp)$/.test(x.mime) ? x.mime : "image/png") as "image/png" | "image/jpeg" | "image/webp", data: x.data.toString("base64") } });
+  const r = await ask("otto", {
+    system: "Compare an advertisement with the same picture after its graphic type was removed. Answer whether the second keeps the product at the same position and size, the same framing and scene, and has no graphic type left (words printed on the product's own label are expected to stay).",
+    content: [{ type: "text", text: "The ad:" }, img(ad), { type: "text", text: "Without its type:" }, img(plate)],
+    schema: z.object({ sameProductPlaceAndSize: z.boolean(), sameScene: z.boolean(), typeGone: z.boolean() }), maxTokens: 400,
+  }).catch(() => null);
+  return !r || (r.sameProductPlaceAndSize && r.sameScene && r.typeGone);
+}
 
 async function cleanPlate(data: Buffer, mime: string): Promise<{ data: Buffer; mime: string } | null> {
   // Flux Kontext (through Vercel's AI Gateway) edits a picture in place, keeping what it isn't asked to change.
@@ -59,7 +70,8 @@ export async function splitAd(brandId: string, memberId: string, adId: string, p
       content: [{ type: "text", text: "The ad:" }, { type: "image", source: { type: "base64", media_type: a.mime as "image/png" | "image/jpeg" | "image/webp", data: a.data.toString("base64") } }],
       schema: Blocks, maxTokens: 3000,
     }),
-    cleanPlate(a.data, a.mime),
+    // The clean picture, checked against the ad; drawn once more if the product moved or type is left.
+    cleanPlate(a.data, a.mime).then(async (p) => (p && !(await samePicture(a, p)) ? (await cleanPlate(a.data, a.mime)) ?? p : p)),
   ]);
   if (!read?.blocks.length) return { error: "Otto couldn’t read the type on this ad." };
   if (!plate) return { error: "The picture without its words didn’t come back — try again." };
