@@ -202,7 +202,7 @@ function Body({ id }: { id: string }) {
     <div className="col g6">
       <span className="row g4">{p.identity.colors.slice(0, 6).map((c) => <span key={c} style={{ width: 18, height: 18, borderRadius: 5, background: c, boxShadow: "inset 0 0 0 1px rgba(18,18,18,.12)" }} />)}<span className="xs i3" style={{ marginLeft: 4 }}>{p.identity.filled} of 5 parts</span></span>
       {p.identity.words.length > 0 && <span className="xs i2 ell">{p.identity.words.map((w) => `“${w}”`).join(" · ")}</span>}
-      <Link href={`/brands/${p.slug}/brand`} className="nodrag xs" style={{ color: "var(--blue)" }}>Open Brand<Icon name="arrow-r" size={10} /></Link>
+      <Link href={`/brands/${p.slug}/brand`} className="nodrag row g4 xs" style={{ color: "var(--blue)", alignSelf: "flex-start" }}>Open Brand<Icon name="arrow-r" size={10} /></Link>
     </div>) : <Hint icon="swatches" text="Iris reads your voice, audiences and colours from your store" href={`/brands/${p.slug}/brand`} cta="Read my brand" />;
   if (id === "results") return p.lessons.length ? (
     <div className="col g4">{p.lessons.map((l) => <span key={l} className="row top g6 xs i2"><Icon name="check" size={11} color="#1F8A5B" style={{ marginTop: 2, flexShrink: 0 }} /><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{l}</span></span>)}</div>)
