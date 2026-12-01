@@ -179,6 +179,8 @@ function Board({ rows, usd, busy, onFlip, onCreate, empty }: { rows: Row[]; usd:
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 360px), 1fr))", gap: 16, padding: 16, background: "var(--tray)" }}>
       {rows.map((r) => {
         const s = STATUS[r.status], x = r.results, ret = x && x.spend > 0 ? x.revenue / x.spend : null, more = Math.max(0, r.ads - 4);
+        // One picture a slot for each ad it has (ads that share a picture show it each time), empty slots only past its last ad.
+        const pics = r.thumbs.length ? Array.from({ length: Math.min(4, Math.max(r.ads, r.thumbs.length)) }, (_, i) => r.thumbs[i] ?? r.thumbs[r.thumbs.length - 1]) : [];
         const go = { href: r.href, target: r.external ? "_blank" : undefined, rel: r.external ? "noreferrer" : undefined };
         return (
           <div key={r.key} className="col" style={{ background: "#fff", borderRadius: 16, boxShadow: "0 0 0 1px var(--line), 0 6px 18px rgba(18,18,18,.04)", overflow: "hidden" }}>
@@ -191,13 +193,13 @@ function Board({ rows, usd, busy, onFlip, onCreate, empty }: { rows: Row[]; usd:
               <span className="xs i3 ell">{r.sub}</span>
             </Link>
             <Link {...go} style={{ padding: "0 14px" }}>
-              {r.thumbs.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
-                {r.thumbs.slice(0, 4).map((u, i) => (
+              {pics.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+                {pics.map((u, i) => (
                   <span key={u + i} style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 8, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
                     <img src={u.startsWith("/api/assets/") ? `${u}?w=480` : u} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     {i === 3 && more > 0 && <span style={{ position: "absolute", inset: 0, background: "rgba(18,18,18,.55)", color: "#fff", fontSize: 18, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>+{more}</span>}
                   </span>))}
-                {Array.from({ length: Math.max(0, 4 - r.thumbs.length) }, (_, i) => <span key={`e${i}`} style={{ aspectRatio: "4 / 5", borderRadius: 8, border: "1px dashed var(--line-2)" }} />)}
+                {Array.from({ length: Math.max(0, 4 - pics.length) }, (_, i) => <span key={`e${i}`} style={{ aspectRatio: "4 / 5", borderRadius: 8, border: "1px dashed var(--line-2)" }} />)}
               </div>
                 : <div className="row g10" style={{ height: 112, borderRadius: 10, border: "1px dashed var(--line-2)", padding: "0 14px" }}>
                   {r.image ? <img src={r.image} alt="" style={{ width: 56, height: 70, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} /> : <Icon name="image" size={18} color="#C9C5BF" />}
