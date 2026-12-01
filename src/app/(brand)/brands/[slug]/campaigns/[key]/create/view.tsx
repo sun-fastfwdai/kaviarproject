@@ -100,7 +100,7 @@ function Studio(props: Props) {
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
   const nodes: PipeNodeT[] = useMemo(() => ([
     ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 548], ["brand", 0, 706], ["results", 0, 866],
-    ["director", 420, 300], ["ads", 860, 230],
+    ["director", 450, 300], ["ads", 890, 230],
   ] as const).map(([id, x, y]) => ({ id, type: "pipe", position: { x, y }, data: {} })), []);
   const edges: PipeEdgeT[] = [
     ...(["product", "rivals", "reviews", "pictures", "brand", "results"] as Src[]).map((s): PipeEdgeT => ({ id: `${s}-d`, source: s, target: "director", type: "pipe", data: { color: COLOR[s], off: empty(s), flow: phase === "write" } })),
@@ -149,9 +149,9 @@ function Studio(props: Props) {
 type PipeNodeT = Node<Record<string, never>, "pipe">;
 type PipeEdgeT = Edge<{ color: string; off: boolean; flow: boolean }, "pipe">;
 const META: Record<string, { kind: string; title: string; icon: IconName; w: number }> = {
-  product: { kind: "SOURCE", title: "Product", icon: "box", w: 300 }, rivals: { kind: "SOURCE", title: "Winning competitor ads", icon: "megaphone", w: 300 },
-  reviews: { kind: "SOURCE", title: "What customers say", icon: "msg", w: 300 }, pictures: { kind: "SOURCE", title: "Your pictures", icon: "image", w: 300 },
-  brand: { kind: "SOURCE", title: "Brand", icon: "swatches", w: 300 }, results: { kind: "SOURCE", title: "Your results", icon: "trend-up", w: 300 },
+  product: { kind: "SOURCE", title: "Product", icon: "box", w: 330 }, rivals: { kind: "SOURCE", title: "Winning competitor ads", icon: "megaphone", w: 330 },
+  reviews: { kind: "SOURCE", title: "What customers say", icon: "msg", w: 330 }, pictures: { kind: "SOURCE", title: "Your pictures", icon: "image", w: 330 },
+  brand: { kind: "SOURCE", title: "Brand", icon: "swatches", w: 330 }, results: { kind: "SOURCE", title: "Your results", icon: "trend-up", w: 330 },
   director: { kind: "AGENT", title: "Creative director", icon: "brain", w: 340 }, ads: { kind: "OUTPUT", title: "Ads", icon: "squares", w: 380 },
 };
 
@@ -170,7 +170,7 @@ function PipeNode({ id }: NodeProps<PipeNodeT>) {
         <span style={{ fontSize: 9.5, color: "var(--ink-4)", letterSpacing: "0.04em", fontFamily: "ui-monospace, monospace" }}>{m.kind}</span>
         <span className="xs w5 i1 fill ell">{m.title}</span>
         {running ? <Icon name="spinner" size={12} className="spin" color={SEL} /> : id === "director" ? <span className="row"><AgentFace kind="analyst" size={16} /><span style={{ marginLeft: -4 }}><AgentFace kind="builder" size={16} /></span></span>
-          : id === "ads" ? <AgentFace kind="qa" size={16} /> : off ? <span className="xs i3">{id === "results" ? "none yet" : "optional"}</span> : <Icon name="check-circle" size={13} weight="fill" color="#1F8A5B" />}
+          : id === "ads" ? <AgentFace kind="qa" size={16} /> : off ? (pick && s.phase === "pick" ? null : <span className="xs i3">{id === "results" ? "none yet" : "optional"}</span>) : <Icon name="check-circle" size={13} weight="fill" color="#1F8A5B" />}
         {pick && s.phase === "pick" && <button type="button" className="nodrag btn sm" style={{ height: 22, padding: "0 8px", fontSize: 11 }} onClick={() => s.open(id as "rivals" | "reviews" | "pictures")}>{off ? "Add" : "Change"}</button>}
       </div>
       {running && <div className="run-bar" />}
@@ -283,7 +283,7 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
       {r.asset && <span style={{ aspectRatio: "1 / 1", background: "var(--tray)", display: "block" }}><img src={`/api/assets/${r.asset}?w=480`} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></span>}
       <span className="row between" style={{ padding: "8px 10px", marginTop: "auto", borderTop: "1px solid var(--line)" }}>
         <span className="row g4 xs w5 tnum" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)" }}>{r.proven && <Icon name="seal-check" size={12} color="#1F8A5B" />}{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : "–"}</span>
-        <span className="xs i3">{r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : r.asset ? "Image" : "Words only"}</span>
+        {r.asset && <span className="xs i3">{r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : "Image"}</span>}
       </span>
       {on && <span style={{ position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>}
     </button>);

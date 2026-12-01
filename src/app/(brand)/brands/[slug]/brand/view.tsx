@@ -72,7 +72,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 440px), 1fr))", gap: 16, alignItems: "start" }}>
             <Card icon="store" title="Company" sub="What you do and what makes you different">
               <Label t="What we do" /><Area value={v.what} onChange={(x) => set({ what: x })} rows={3} placeholder="One or two plain sentences" />
-              <Label t="What makes us special" /><Rows items={v.claims} onChange={(claims) => set({ claims })} placeholder="Something only you can say" max={8} />
+              <Label t="What makes us special" /><Rows items={v.claims} onChange={(claims) => set({ claims })} placeholder="Something only you can say" max={8} long />
             </Card>
             <Card icon="msg" title="Voice" sub="How every ad talks">
               <Label t="Tone of voice" /><Area value={v.tone} onChange={(x) => set({ tone: x })} rows={4} placeholder="How you sound, in a few sentences" />
@@ -149,10 +149,13 @@ const Area = ({ value, onChange, rows, placeholder }: { value: string; onChange:
   <textarea className="input" value={value} onChange={(e) => onChange(e.target.value.slice(0, 800))} rows={rows} placeholder={placeholder} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit", lineHeight: "20px" }} />;
 
 /** A list edited line by line: each line its own field, a cross to remove it, one to add. */
-function Rows({ items, onChange, placeholder, max }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; max: number }) {
+function Rows({ items, onChange, placeholder, max, long }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; max: number; long?: boolean }) {
+  const edit = (i: number, t: string) => onChange(items.map((y, j) => (j === i ? t.slice(0, 200) : y)));
   return <div className="col g6">
     {items.map((x, i) => (
-      <span key={i} className="row g6"><span className="input sm fill"><input value={x} onChange={(e) => onChange(items.map((y, j) => (j === i ? e.target.value.slice(0, 200) : y)))} placeholder={placeholder} style={field} /></span>
+      <span key={i} className={`row g6${long ? " top" : ""}`}>{long
+        ? <textarea className="input fill" value={x} onChange={(e) => edit(i, e.target.value.replace(/\n/g, " "))} rows={2} placeholder={placeholder} style={{ height: "auto", padding: "6px 10px", resize: "none", font: "inherit", fontSize: 13, lineHeight: "18px" }} />
+        : <span className="input sm fill"><input value={x} onChange={(e) => edit(i, e.target.value)} placeholder={placeholder} style={field} /></span>}
         <button type="button" className="btn quiet sm ic" aria-label="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button></span>))}
     {items.length < max && <button type="button" className="btn quiet sm" style={{ alignSelf: "flex-start" }} onClick={() => onChange([...items, ""])}><Icon name="plus" size={12} />Add</button>}
   </div>;
