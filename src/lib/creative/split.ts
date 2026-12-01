@@ -20,8 +20,9 @@ import type { AdDesign, Layer } from "../db/schema";
 const Blocks = z.object({ blocks: z.array(z.object({
   role: z.enum(["brand", "headline", "sub", "callout", "badge", "cta", "other"]),
   text: z.string().describe("Exactly as written, line breaks as \\n"),
-  x: z.number().describe("Left edge, 0–1 of the width"), y: z.number().describe("Top edge, 0–1 of the height"), w: z.number().describe("Width, 0–1 of the width"),
-  size: z.number().describe("Cap-to-baseline line height in pixels if the ad were 1080 wide"),
+  x: z.number().describe("Left edge of the box around all its lines, 0–1 of the ad's width"), y: z.number().describe("Top edge of that box, 0–1 of the ad's height"),
+  w: z.number().describe("Width of that box, 0–1 of the ad's width"), h: z.number().describe("Height of that box, 0–1 of the ad's height"),
+  capHeight: z.number().describe("Height of one capital letter in pixels, if the ad were 1080 pixels wide"), lines: z.number().describe("How many lines it is set on"),
   weight: z.number().describe("400, 500, 600, 700 or 800"), color: z.string().describe("Hex"), align: z.enum(["left", "center", "right"]),
   font: z.enum(["sans", "serif", "display", "condensed"]).describe("serif: high-contrast serif; display: bold geometric or heavy; condensed: tall narrow; sans: any other sans"),
   upper: z.boolean(), background: z.string().nullable().describe("Hex of a pill or box behind it, or null"),
@@ -47,7 +48,7 @@ async function cleanPlate(data: Buffer, mime: string): Promise<{ data: Buffer; m
 export async function splitAd(brandId: string, memberId: string, adId: string, planKey: string): Promise<{ design?: AdDesign; error?: string }> {
   const [ad] = await db.select({ id: schema.ads.id, image: schema.ads.imageUrl, design: schema.ads.design, product: schema.ads.product }).from(schema.ads).where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brandId)));
   if (!ad) return { error: "That ad is no longer there." };
-  if (ad.design?.layers?.length && ad.design.image) return { design: ad.design };
+  if (ad.design?.split === 2 && ad.design.layers?.length && ad.design.image) return { design: ad.design };
   const id = /^\/api\/assets\/([0-9a-f-]{36})/.exec(ad.image ?? "")?.[1];
   if (!id) return { error: "This ad’s picture is a store photo, not a finished ad — there is nothing to take apart." };
   const [a] = await readAssets(and(eq(schema.brandAssets.id, id), eq(schema.brandAssets.brandId, brandId)), 1);
@@ -65,13 +66,15 @@ export async function splitAd(brandId: string, memberId: string, adId: string, p
   const z1 = (v: number) => Math.min(1, Math.max(0, v));
   const layers: Layer[] = read.blocks.slice(0, 12).map((b, i) => ({
     id: `l${i}`, kind: b.role === "cta" || b.role === "badge" || b.background ? "badge" : "text", text: b.text.slice(0, 200), role: b.role,
-    x: z1(b.x), y: z1(b.y), w: Math.max(0.08, Math.min(1 - z1(b.x), b.w)), size: Math.min(200, Math.max(12, Math.round(b.size))), font: b.font, weight: [400, 500, 600, 700, 800].includes(b.weight) ? b.weight : 600,
+    // A box a little roomier than measured, so the same words fit in the editors' fonts; the type is fitted inside it.
+    x: z1(b.x - 0.01), y: z1(b.y - 0.005), w: Math.max(0.1, Math.min(1 - z1(b.x - 0.01), b.w * 1.12 + 0.02)), h: Math.max(0.02, Math.min(1 - z1(b.y), b.h * 1.15 + 0.01)),
+    size: Math.min(200, Math.max(12, Math.round(b.capHeight / 0.7))), font: b.font, weight: [400, 500, 600, 700, 800].includes(b.weight) ? b.weight : 600,
     color: /^#[0-9a-f]{6}$/i.test(b.color) ? b.color : "#121212", align: b.align, upper: b.upper, ...(b.background && /^#[0-9a-f]{6}$/i.test(b.background) ? { bg: b.background } : {}),
   }));
   const dims = imageSize(plate.data);
   const [row] = await saveAsset({ brandId, kind: "imagery", name: `${(ad.product ?? "Ad").slice(0, 40)} · without its words`, mime: plate.mime, size: plate.data.byteLength, data: plate.data,
     meta: { ai: true, plan: planKey, ad: adId, edit: "plate", ...(dims ? { width: dims.w, height: dims.h } : {}) }, createdBy: memberId });
-  const design: AdDesign = { image: `/api/assets/${row.id}`, overlay: 0, layers };
+  const design: AdDesign = { image: `/api/assets/${row.id}`, overlay: 0, layers, split: 2 };
   await db.update(schema.ads).set({ design, updatedAt: new Date() }).where(eq(schema.ads.id, adId));
   return { design };
 }
@@ -86,9 +89,11 @@ export function designScript(picture: string, layers: Layer[]): Record<string, u
       { type: "image", name: "Picture", track: 1, source: picture, fit: "cover" },
       ...layers.map((l, i) => ({
         type: "text", name: l.role ? `${l.role[0].toUpperCase()}${l.role.slice(1)}` : `Text ${i + 1}`, track: i + 2,
-        text: l.upper ? l.text.toUpperCase() : l.text, font_family: family(l), font_weight: l.weight ?? 600, font_size: `${(l.size / vmin).toFixed(2)} vmin`, line_height: "115%",
+        text: l.upper ? l.text.toUpperCase() : l.text, font_family: family(l), font_weight: l.weight ?? 600, line_height: "115%",
+        // Measured off the finished ad: the type fits its box, never larger than the size read off it.
+        ...(l.h ? { font_size: null, font_size_maximum: `${(l.size / vmin).toFixed(2)} vmin`, font_size_minimum: `${((l.size * 0.45) / vmin).toFixed(2)} vmin`, height: `${(l.h * 100).toFixed(2)}%` } : { font_size: `${(l.size / vmin).toFixed(2)} vmin` }),
         fill_color: l.color, x: `${(l.x * 100).toFixed(2)}%`, y: `${(l.y * 100).toFixed(2)}%`, x_anchor: "0%", y_anchor: "0%", width: `${(l.w * 100).toFixed(2)}%`,
-        x_alignment: l.align === "center" ? "50%" : l.align === "right" ? "100%" : "0%", y_alignment: "0%",
+        x_alignment: l.align === "center" ? "50%" : l.align === "right" ? "100%" : "0%", y_alignment: "50%",
         ...(l.bg ? { background_color: l.bg, background_x_padding: "30%", background_y_padding: "20%", background_border_radius: "40%" } : {}),
       })),
     ],

@@ -413,6 +413,7 @@ export type Layer = {
   id: string; kind: "text" | "button" | "badge" | "logo"; text: string; x: number; y: number; w: number; size: number; font: "serif" | "sans" | "display" | "condensed"; color: string;
   bg?: string; weight?: number; align?: "left" | "center" | "right"; src?: string; shadow?: boolean; tracking?: number; upper?: boolean; role?: string;
   opacity?: number; bullet?: boolean; // opacity: a see-through giant word; bullet: a round tick before the line (benefit lists)
+  h?: number; // the height of its box (fraction of the artboard), when it was measured off a finished ad — type is fitted inside it
   behind?: boolean; // the type sits behind the product: the photo's subject is drawn over it where they overlap
 };
 /**
@@ -429,6 +430,7 @@ export type AdDesign = {
   crop?: { x: number; y: number; w: number; h: number; ar: number } | null;
   /** The ad as Creatomate's editor last saved it (RenderScript), its pictures written as "asset:<id>" — so it reopens as layers, not one picture. */
   script?: Record<string, unknown> | null;
+  split?: number; // 2: taken apart from a finished ad by measuring each piece of type's box
 };
 export const adBatches = pgTable(
   "ad_batches",

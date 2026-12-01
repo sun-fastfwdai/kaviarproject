@@ -478,7 +478,7 @@ export async function editorSource(slug: string, key: string, adId: string): Pro
     }));
     if (els.every((el) => el.type !== "image" || el.source)) return { source: { ...d.script, elements: els }, token };
   }
-  if (d?.image && d.layers?.length) {
+  if (d?.image && d.layers?.length && d.split === 2) {
     const plate = await publicPicture(brand.id, d.image);
     if (plate) return { source: designScript(plate, d.layers), token };
   }
