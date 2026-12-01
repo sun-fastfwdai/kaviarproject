@@ -52,7 +52,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
 
   return (
     <div className="scroll">
-      <div style={{ padding: "28px 32px 120px", maxWidth: 1120 }}>
+      <div style={{ padding: "28px 32px 120px" }}>
         <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
           <div className="col g4">
             <h1 style={{ fontSize: 26, lineHeight: "32px", fontWeight: 600, letterSpacing: "-0.015em" }}>Brand</h1>
@@ -79,8 +79,8 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
             {!busy && <button type="button" className="btn dark" onClick={read}>Read my brand</button>}
           </div>
         ) : tab === "kit" ? (
-          <div className="row top g40" style={{ marginTop: 28, flexWrap: "wrap" }}>
-            <div className="col" style={{ width: 560, maxWidth: "100%", gap: 36 }}>
+          <div className="row top g40" style={{ marginTop: 8, flexWrap: "wrap" }}>
+            <div className="col fill" style={{ minWidth: 360, flexBasis: 600 }}>
               <Section title="Logo" desc="A simple version of your logo. It sits small at the top of your ads.">
                 <Logo slug={slug} id={v.logo} name={name} onChange={(logo) => set({ logo })} />
               </Section>
@@ -103,7 +103,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
             <Preview v={v} name={name} hero={hero} />
           </div>
         ) : (
-          <div className="col" style={{ width: 640, maxWidth: "100%", gap: 36, marginTop: 28 }}>
+          <div className="col" style={{ marginTop: 8 }}>
             {tab === "company" && <>
               <Section title="What we do" desc="A direct, fluff-free line on what your business does.">
                 <Area value={v.what} onChange={(x) => set({ what: x })} rows={3} placeholder="What you sell, to whom, and how it’s different" />
@@ -133,6 +133,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
             </>}
             {tab === "audiences" && (
               <Section title="Audiences" desc="The people you sell to. Each ad is written for one of them.">
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 380px), 1fr))", gap: 12 }}>
                 {v.audiences.map((a, i) => (
                   <div key={i} className="col g10" style={{ padding: 16, borderRadius: 12, border: "1px solid var(--line)", background: "#fff" }}>
                     <span className="row between"><span className="xs i2 w5">Audience name</span><Bin onClick={() => set({ audiences: v.audiences.filter((_, j) => j !== i) })} /></span>
@@ -140,6 +141,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
                     <span className="xs i2 w5">Additional context <span className="i3" style={{ fontWeight: 400 }}>· optional</span></span>
                     <Area value={a.context} onChange={(x) => set({ audiences: v.audiences.map((y, j) => (j === i ? { ...y, context: x.slice(0, 400) } : y)) })} rows={2} placeholder="Who they are, what they want, how they feel" />
                   </div>))}
+                </div>
                 {v.audiences.length < 8 && <AddRow label="Add an audience" onClick={() => set({ audiences: [...v.audiences, { name: "", context: "" }] })} />}
               </Section>
             )}
@@ -159,14 +161,16 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
   );
 }
 
+/** A section as a settings row across the page: its name and one grey line on the left, its fields filling the rest. */
 function Section({ title, desc, aside, children }: { title: string; desc: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="col g12">
-      <div className="col g2">
-        <span className="row between g8"><span style={{ fontSize: 15, lineHeight: "22px", fontWeight: 600 }}>{title}</span>{aside}</span>
+    <section className="row top g40" style={{ padding: "28px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
+      <div className="col g4" style={{ width: 300, flexShrink: 0 }}>
+        <span style={{ fontSize: 15, lineHeight: "22px", fontWeight: 600 }}>{title}</span>
         <span className="sm i3">{desc}</span>
+        {aside && <span style={{ paddingTop: 4 }}>{aside}</span>}
       </div>
-      {children}
+      <div className="col g10 fill" style={{ minWidth: 320 }}>{children}</div>
     </section>
   );
 }
