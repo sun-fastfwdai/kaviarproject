@@ -19,7 +19,7 @@ export default async function BrandPage({ params, searchParams }: PageProps<"/br
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Brand" }]} />
-      <BrandView slug={slug} name={brand.name} initial={identity} hero={hero} tab={sp.tab === "kit" ? "kit" : "strategy"} />
+      <BrandView slug={slug} name={brand.name} initial={identity} hero={hero} tab={(["company", "voice", "category", "audiences", "kit"] as const).find((t) => t === sp.tab) ?? "company"} />
     </>
   );
 }

@@ -130,7 +130,7 @@ function Studio(props: Props) {
             <Panel position="bottom-left">
               <div className="row g8" style={{ padding: "8px 12px", background: "#fff", borderRadius: 10, boxShadow: "0 0 0 1px var(--line)" }}>
                 <AgentFace kind="builder" size={18} mood={busy ? "focus" : "happy"} />
-                <span className="xs i2">{phase === "pick" ? <><span className="w5 i1">{n} ads</span> · each from its own pairing of your sources · you approve every one</> : phase === "write" ? "Remy is writing, then Iris plans each picture…" : phase === "draw" ? "Drawing every ad at once · Otto checks each…" : <><span className="w5 i1">Done</span> · {draws.filter((d) => d.state === "done").length} of {draws.length} drawn</>}</span>
+                <span className="xs i2">{phase === "pick" ? <><span className="w5 i1">{n} ads</span> · you approve each one</> : phase === "write" ? "Remy is writing, then Iris plans each picture…" : phase === "draw" ? "Drawing every ad at once · Otto checks each…" : <><span className="w5 i1">Done</span> · {draws.filter((d) => d.state === "done").length} of {draws.length} drawn</>}</span>
               </div>
             </Panel>
           </ReactFlow>
@@ -184,29 +184,29 @@ function Body({ id }: { id: string }) {
   if (id === "product") return (
     <div className="row g10">
       {p.image ? <img src={p.image} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} /> : <span style={{ width: 52, height: 52, borderRadius: 8, background: "var(--tray)" }} />}
-      <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{p.product}</span><span className="xs i3">From Shopify · the pack in every ad stays exact</span></span>
+      <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{p.product}</span><span className="xs i3">From Shopify · kept exact</span></span>
     </div>);
   if (id === "rivals") return s.chosen.length ? (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>{s.chosen.map((r, i) => <MiniAd key={r.id} r={r} letter={L(i)} />)}</div>
-      <span className="xs i3">Each ad borrows one’s hook and layout — never its words</span>
-    </>) : <Hint icon="megaphone" text="Pick ads competitors kept running — 30 days or more means they paid for it week after week" onClick={() => s.open("rivals")} />;
+      <span className="xs i3">Hook and layout — never the words</span>
+    </>) : <Hint icon="megaphone" text="Ads competitors kept running 30+ days" onClick={() => s.open("rivals")} />;
   if (id === "reviews") return s.reviews.length ? (
     <div className="col g4">{s.reviews.slice(0, 3).map((v, i) => <span key={v} className="row top g6 xs"><span className="tnum w5" style={{ color: COLOR.reviews, flexShrink: 0 }}>{i + 1}</span><span className="i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{v}”</span></span>)}
       {s.reviews.length > 3 && <span className="xs i3">+{s.reviews.length - 3} more</span>}</div>)
-    : <Hint icon="msg" text="Paste real reviews — their exact words become the proof in your ads" onClick={() => s.open("reviews")} />;
+    : <Hint icon="msg" text="Real reviews, used word for word" onClick={() => s.open("reviews")} />;
   if (id === "pictures") return s.pics.length ? (
-    <div className="row g6">{s.pics.map((x) => <img key={x} src={`/api/assets/${x}?w=480`} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />)}<span className="xs i3">The look and light</span></div>)
-    : <Hint icon="image" text="Add your own photos for the look — the product photo is always used" onClick={() => s.open("pictures")} />;
+    <div className="row g6">{s.pics.map((x) => <img key={x} src={`/api/assets/${x}?w=480`} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />)}<span className="xs i3">The look</span></div>)
+    : <Hint icon="image" text="Your own photos, for the look" onClick={() => s.open("pictures")} />;
   if (id === "brand") return p.identity ? (
     <div className="col g6">
       <span className="row g4">{p.identity.colors.slice(0, 6).map((c) => <span key={c} style={{ width: 18, height: 18, borderRadius: 5, background: c, boxShadow: "inset 0 0 0 1px rgba(18,18,18,.12)" }} />)}<span className="xs i3" style={{ marginLeft: 4 }}>{p.identity.filled} of 5 parts</span></span>
       {p.identity.words.length > 0 && <span className="xs i2 ell">{p.identity.words.map((w) => `“${w}”`).join(" · ")}</span>}
       <Link href={`/brands/${p.slug}/brand`} className="nodrag row g4 xs" style={{ color: "var(--blue)", alignSelf: "flex-start" }}>Open Brand<Icon name="arrow-r" size={10} /></Link>
-    </div>) : <Hint icon="swatches" text="Iris reads your voice, audiences and colours from your store" href={`/brands/${p.slug}/brand`} cta="Read my brand" />;
+    </div>) : <Hint icon="swatches" text="Voice, audiences, colours" href={`/brands/${p.slug}/brand`} cta="Read my brand" />;
   if (id === "results") return p.lessons.length ? (
     <div className="col g4">{p.lessons.map((l) => <span key={l} className="row top g6 xs i2"><Icon name="check" size={11} color="#1F8A5B" style={{ marginTop: 2, flexShrink: 0 }} /><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{l}</span></span>)}</div>)
-    : <span className="xs i3">What sold in your own ads — learnt once they have run and sold</span>;
+    : <span className="xs i3">Learns once your ads have sold</span>;
   if (id === "director") return (
     <>
       <div className="row g4" style={{ flexWrap: "wrap" }}>{["Audience", "Angle", "Hook", "Words", "Layout"].map((t) => <span key={t} className="xs" style={{ height: 20, padding: "0 7px", borderRadius: 5, background: "var(--tray)", border: "1px solid var(--line)", lineHeight: "18px" }}>{t}</span>)}</div>
@@ -234,7 +234,7 @@ function Body({ id }: { id: string }) {
               {x.state === "done" && x.check?.scores ? <span className="tnum w5" style={{ color: passes(x.check) ? "var(--green)" : "var(--amber)" }}>{totalOf(x.check.scores)}</span> : x.state === "fail" ? <span style={{ color: "var(--red)" }} title={x.error}>failed</span> : x.state === "done" ? <span className="i3">drawn</span> : null}</span>
           </div>); })}
       </div>
-      <span className="xs i3">{s.phase === "done" ? "Waiting for your yes on the campaign" : "4:5 feed ads · GPT Image · Otto scores each out of 100, 85 passes"}</span>
+      <span className="xs i3">{s.phase === "done" ? "Waiting for your yes on the campaign" : "4:5 feed · Otto scores each · 85 passes"}</span>
       {s.phase === "done" && <button type="button" className="nodrag btn dark sm" onClick={s.review}>Review them in the campaign<Icon name="arrow-r" size={11} color="#fff" /></button>}
     </>);
 }

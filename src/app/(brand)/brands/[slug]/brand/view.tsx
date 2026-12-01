@@ -6,23 +6,27 @@ import { Icon } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
 import { Modal } from "@/components/modal";
 import { Working, type Work } from "@/components/working";
-import { cleanIdentity, filled, hexOf, ROLES, type Identity } from "@/lib/brand/identity-rules";
+import { hexOf, ROLES, type Identity } from "@/lib/brand/identity-rules";
 import { readBrand, saveBrand, uploadLogo } from "./actions";
 
 /**
  * Brand: who the brand is and how it looks, the two things every ad is made from. Iris reads it from what the brand is connected to —
- * its Shopify store and storefront, Instagram, market research — and the brand corrects anything here. Strategy: company, voice,
- * category needs, audiences. Kit: logo, colours, fonts, with a preview of an ad in them.
+ * its Shopify store and storefront, Instagram, market research — and the brand corrects anything here. One topic a tab, one calm column:
+ * a heading, one grey line, and the fields.
  */
-type Props = { slug: string; name: string; initial: Identity | null; hero: { title: string; image: string } | null; tab: "strategy" | "kit" };
+export type BrandTab = "company" | "voice" | "category" | "audiences" | "kit";
+type Props = { slug: string; name: string; initial: Identity | null; hero: { title: string; image: string } | null; tab: BrandTab };
+const TABS: [BrandTab, string][] = [["company", "Company"], ["voice", "Voice"], ["category", "Category"], ["audiences", "Audiences"], ["kit", "Kit"]];
 const ago = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
-const field = { border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%", color: "inherit" } as const;
+const bare = { border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%", color: "inherit" } as const;
+// Fields in the Cuttable manner: a soft filled box, roomy, readable text.
+const box: React.CSSProperties = { background: "var(--tray)", border: "1px solid var(--line)", borderRadius: 10, fontSize: 14, lineHeight: "22px", color: "var(--ink)" };
 
 export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
   const router = useRouter();
   const [saved, setSaved] = useState<Identity | null>(initial);
   const [v, setV] = useState<Identity | null>(initial);
-  const [tab, setTab] = useState(first);
+  const [tab, setTab] = useState<BrandTab>(first);
   const [work, setWork] = useState<Work | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -44,78 +48,101 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
   // The first visit reads the brand straight away: there is nothing to type.
   useEffect(() => { if (!initial && !started.current) { started.current = true; read(); } }, [initial, read]);
   const save = () => { if (!v) return; setBusy(true); setErr(null); saveBrand(slug, v).then((r) => { if (r.identity) { setSaved(r.identity); setV(r.identity); setWork({ done: "Saved — new ads use it" }); } else setErr(r.error ?? "Couldn’t save"); }).finally(() => setBusy(false)); };
+  const done: Record<BrandTab, boolean> = { company: Boolean(v?.what), voice: Boolean(v?.tone), category: Boolean(v?.needs.length), audiences: Boolean(v?.audiences.length), kit: Boolean(v?.colors.length) };
 
-  const f = filled(v);
   return (
-    <div className="scroll" style={{ padding: "22px 24px 110px" }}>
-      <div className="col g16">
-        <div className="row between g12" style={{ flexWrap: "wrap" }}>
-          <div className="col g2">
-            <h1 className="h2" style={{ fontWeight: 600 }}>Brand</h1>
-            <span className="xs i3">{v ? <>Read from {v.sources.join(", ") || "your store"}{` · ${ago(v.at, now)}`}{v.edited ? " · changed by you" : ""} · {f.done} of {f.of} parts filled</> : "Iris reads it from your Shopify store, website, Instagram and research"}</span>
+    <div className="scroll">
+      <div style={{ padding: "28px 32px 120px", maxWidth: 1120 }}>
+        <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
+          <div className="col g4">
+            <h1 style={{ fontSize: 26, lineHeight: "32px", fontWeight: 600, letterSpacing: "-0.015em" }}>Brand</h1>
+            <span className="sm i3">{v ? <>Read from {v.sources.join(", ") || "your store"} · {ago(v.at, now)}{v.edited ? " · edited by you" : ""}</> : "Read from your store, website, Instagram and research"}</span>
           </div>
-          <div className="row g8">
-            <div className="seg" role="tablist">{([["strategy", "Strategy"], ["kit", "Kit"]] as const).map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`o${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{t}</button>)}</div>
-            <button type="button" className="btn" disabled={busy} onClick={() => (saved?.edited ? setAsk(true) : read())}>{busy ? <Icon name="spinner" size={13} className="spin" /> : <AgentFace kind="analyst" size={16} />}Read again</button>
-          </div>
+          <button type="button" className="btn" disabled={busy} onClick={() => (saved?.edited ? setAsk(true) : read())}>{busy ? <Icon name="spinner" size={13} className="spin" /> : <AgentFace kind="analyst" size={16} />}Read again</button>
         </div>
-        {err && <div className="row g8 sm" style={{ padding: "10px 14px", borderRadius: 12, background: "#FBEDE6", color: "#B4532A" }}><Icon name="warning-circle" size={14} weight="fill" color="#B4532A" />{err}</div>}
+
+        {/* one topic a tab, underlined like a document's sections */}
+        <div className="row g24" role="tablist" style={{ marginTop: 20, borderBottom: "1px solid var(--line)" }}>
+          {TABS.map(([k, t]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className="row g6"
+              style={{ height: 40, fontSize: 14, fontWeight: tab === k ? 600 : 500, color: tab === k ? "var(--ink)" : "var(--ink-3)", boxShadow: tab === k ? "inset 0 -2px 0 var(--ink)" : "none" }}>
+              {t}{v && !done[k] && <span title="Empty" style={{ width: 6, height: 6, borderRadius: 99, background: "#E9B949" }} />}</button>))}
+        </div>
+
+        {err && <div className="row g8 sm" style={{ marginTop: 16, padding: "10px 14px", borderRadius: 12, background: "#FBEDE6", color: "#B4532A" }}><Icon name="warning-circle" size={14} weight="fill" color="#B4532A" />{err}</div>}
 
         {!v ? (
-          <div className="card col g10" style={{ padding: "40px 20px", alignItems: "center", textAlign: "center" }}>
-            <AgentFace kind="analyst" size={40} mood={busy ? "focus" : "happy"} />
-            <span className="h3" style={{ fontWeight: 600 }}>{busy ? "Iris is reading your brand" : "Your brand isn’t read yet"}</span>
-            <span className="sm i3" style={{ maxWidth: 440 }}>What you sell, how you talk, who buys, your colours — from your Shopify store, website, Instagram and research</span>
+          <div className="col g12" style={{ padding: "64px 0", alignItems: "center", textAlign: "center" }}>
+            <AgentFace kind="analyst" size={44} mood={busy ? "focus" : "happy"} />
+            <span style={{ fontSize: 18, fontWeight: 600 }}>{busy ? "Iris is reading your brand" : "Your brand isn’t read yet"}</span>
+            <span className="sm i3">About a minute</span>
             {!busy && <button type="button" className="btn dark" onClick={read}>Read my brand</button>}
           </div>
-        ) : tab === "strategy" ? (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 440px), 1fr))", gap: 16, alignItems: "start" }}>
-            <Card icon="store" title="Company" sub="What you do and what makes you different">
-              <Label t="What we do" /><Area value={v.what} onChange={(x) => set({ what: x })} rows={3} placeholder="One or two plain sentences" />
-              <Label t="What makes us special" /><Rows items={v.claims} onChange={(claims) => set({ claims })} placeholder="Something only you can say" max={8} long />
-            </Card>
-            <Card icon="msg" title="Voice" sub="How every ad talks">
-              <Label t="Tone of voice" /><Area value={v.tone} onChange={(x) => set({ tone: x })} rows={4} placeholder="How you sound, in a few sentences" />
-              <Label t="Words we use" /><Chips items={v.use} onChange={(use) => set({ use })} placeholder="Add a word or phrase" />
-              <Label t="Words we avoid" /><Chips items={v.avoid} onChange={(avoid) => set({ avoid })} placeholder="Add a word or claim to avoid" bad />
-            </Card>
-            <Card icon="tag" title="Category" sub="The needs your category sells to — each one an ad angle">
-              <Label t="Category" /><Line value={v.category} onChange={(x) => set({ category: x })} placeholder="e.g. Sensitive-skin skincare" />
-              <Label t="What buyers need" /><Rows items={v.needs} onChange={(needs) => set({ needs })} placeholder="I need …" max={12} />
-            </Card>
-            <Card icon="users" title="Audiences" sub="Who you sell to — Remy writes for one in each ad">
-              {v.audiences.map((a, i) => (
-                <div key={i} className="col g4" style={{ padding: 10, borderRadius: 10, background: "var(--tray)" }}>
-                  <span className="row g8"><span className="input sm fill" style={{ background: "#fff" }}><input value={a.name} onChange={(e) => set({ audiences: v.audiences.map((x, j) => (j === i ? { ...x, name: e.target.value.slice(0, 80) } : x)) })} placeholder="Audience name" style={{ ...field, fontWeight: 500 }} /></span>
-                    <button type="button" className="btn quiet sm ic" aria-label="Remove audience" onClick={() => set({ audiences: v.audiences.filter((_, j) => j !== i) })}><Icon name="x" size={12} /></button></span>
-                  <textarea className="input" value={a.context} onChange={(e) => set({ audiences: v.audiences.map((x, j) => (j === i ? { ...x, context: e.target.value.slice(0, 400) } : x)) })} rows={2} placeholder="Who they are and what they want" style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit", background: "#fff" }} />
-                </div>))}
-              {v.audiences.length < 8 && <button type="button" className="btn quiet sm" style={{ alignSelf: "flex-start" }} onClick={() => set({ audiences: [...v.audiences, { name: "", context: "" }] })}><Icon name="plus" size={12} />Add audience</button>}
-            </Card>
-          </div>
-        ) : (
-          <div className="row top g16" style={{ flexWrap: "wrap" }}>
-            <div className="col g16 fill" style={{ minWidth: 320, flexBasis: 480 }}>
-              <Card icon="image" title="Logo" sub="Shown small on every ad">
+        ) : tab === "kit" ? (
+          <div className="row top g40" style={{ marginTop: 28, flexWrap: "wrap" }}>
+            <div className="col" style={{ width: 560, maxWidth: "100%", gap: 36 }}>
+              <Section title="Logo" desc="A simple version of your logo. It sits small at the top of your ads.">
                 <Logo slug={slug} id={v.logo} name={name} onChange={(logo) => set({ logo })} />
-              </Card>
-              <Card icon="swatches" title="Colours" sub="Your ads are built from these">
+              </Section>
+              <Section title="Colours" desc="Your ads are built from these. The role says where each one goes.">
                 {v.colors.map((c, i) => (
-                  <div key={i} className="row g8">
-                    <label style={{ width: 36, height: 36, borderRadius: 8, background: c.hex, boxShadow: "inset 0 0 0 1px rgba(18,18,18,.12)", flexShrink: 0, cursor: "pointer", position: "relative", overflow: "hidden" }} title="Pick a colour">
+                  <div key={i} className="row g10" style={{ ...box, padding: "8px 8px 8px 10px" }}>
+                    <label style={{ width: 32, height: 32, borderRadius: 8, background: c.hex, boxShadow: "inset 0 0 0 1px rgba(18,18,18,.12)", flexShrink: 0, cursor: "pointer", position: "relative", overflow: "hidden" }} title="Pick a colour">
                       <input type="color" value={c.hex} onChange={(e) => set({ colors: v.colors.map((x, j) => (j === i ? { ...x, hex: e.target.value.toUpperCase() } : x)) })} style={{ opacity: 0, position: "absolute", inset: 0, cursor: "pointer" }} /></label>
-                    <span className="input sm" style={{ width: 110 }}><input value={c.hex} onChange={(e) => { const h = hexOf(e.target.value); set({ colors: v.colors.map((x, j) => (j === i ? { ...x, hex: h ?? e.target.value.slice(0, 7) } : x)) }); }} style={{ ...field, fontFamily: "ui-monospace, monospace" }} aria-label="Hex" /></span>
-                    <select className="input sm" value={c.role} onChange={(e) => set({ colors: v.colors.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })} style={{ width: 140 }} aria-label="Role">{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
-                    <button type="button" className="btn quiet sm ic" aria-label="Remove colour" onClick={() => set({ colors: v.colors.filter((_, j) => j !== i) })}><Icon name="x" size={12} /></button>
+                    <input value={c.hex} onChange={(e) => { const h = hexOf(e.target.value); set({ colors: v.colors.map((x, j) => (j === i ? { ...x, hex: h ?? e.target.value.slice(0, 7) } : x)) }); }} aria-label="Hex" style={{ ...bare, width: 90, fontFamily: "ui-monospace, monospace", fontSize: 13 }} />
+                    <select value={c.role} onChange={(e) => set({ colors: v.colors.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })} aria-label="Role" style={{ ...bare, width: "auto", flex: 1, fontSize: 13, color: "var(--ink-2)" }}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
+                    <Bin onClick={() => set({ colors: v.colors.filter((_, j) => j !== i) })} />
                   </div>))}
-                {v.colors.length < 8 && <button type="button" className="btn quiet sm" style={{ alignSelf: "flex-start" }} onClick={() => set({ colors: [...v.colors, { hex: "#121212", role: "Accent" }] })}><Icon name="plus" size={12} />Add colour</button>}
-              </Card>
-              <Card icon="pen" title="Fonts" sub="From your storefront">
-                <div className="row g10"><span className="col g4 fill"><Label t="Headings" /><Line value={v.fonts.heading} onChange={(x) => set({ fonts: { ...v.fonts, heading: x } })} placeholder="e.g. Playfair Display" /></span>
-                  <span className="col g4 fill"><Label t="Body" /><Line value={v.fonts.body} onChange={(x) => set({ fonts: { ...v.fonts, body: x } })} placeholder="e.g. Inter" /></span></div>
-              </Card>
+                {v.colors.length < 8 && <AddRow label="Add a colour" onClick={() => set({ colors: [...v.colors, { hex: "#121212", role: "Accent" }] })} />}
+              </Section>
+              <Section title="Fonts" desc="From your storefront. Leave empty and your ads pick a clean pair.">
+                <div className="row g12"><Field label="Headings"><Line value={v.fonts.heading} onChange={(x) => set({ fonts: { ...v.fonts, heading: x } })} placeholder="e.g. Playfair Display" /></Field>
+                  <Field label="Body"><Line value={v.fonts.body} onChange={(x) => set({ fonts: { ...v.fonts, body: x } })} placeholder="e.g. Inter" /></Field></div>
+              </Section>
             </div>
             <Preview v={v} name={name} hero={hero} />
+          </div>
+        ) : (
+          <div className="col" style={{ width: 640, maxWidth: "100%", gap: 36, marginTop: 28 }}>
+            {tab === "company" && <>
+              <Section title="What we do" desc="A direct, fluff-free line on what your business does.">
+                <Area value={v.what} onChange={(x) => set({ what: x })} rows={3} placeholder="What you sell, to whom, and how it’s different" />
+              </Section>
+              <Section title="What makes us special" desc="The claims only you can make. Every one must be true.">
+                <Rows items={v.claims} onChange={(claims) => set({ claims })} placeholder="Something only you can say" max={8} add="Add a claim" />
+              </Section>
+            </>}
+            {tab === "voice" && <>
+              <Section title="Our tone of voice" desc="How your brand sounds. Remy writes every ad in it.">
+                <Area value={v.tone} onChange={(x) => set({ tone: x })} rows={5} placeholder="How you sound, in a few sentences" />
+              </Section>
+              <Section title="Words and phrases we use" desc="Press Enter after each one." aside={v.use.length ? <button type="button" className="xs" style={{ color: "var(--blue)" }} onClick={() => set({ use: [] })}>Clear all</button> : null}>
+                <Chips items={v.use} onChange={(use) => set({ use })} placeholder="Add a word or phrase" />
+              </Section>
+              <Section title="Words and phrases we avoid" desc="Claims and words your ads must never use." aside={<span className="xs i3">Optional</span>}>
+                <Chips items={v.avoid} onChange={(avoid) => set({ avoid })} placeholder="Add a word or claim" bad />
+              </Section>
+            </>}
+            {tab === "category" && <>
+              <Section title="Category" desc="How your industry is defined for marketing.">
+                <Line value={v.category} onChange={(x) => set({ category: x })} placeholder="e.g. Sensitive-skin skincare" />
+              </Section>
+              <Section title="Category needs" desc="The reasons people buy what you sell. Each need is an advertising opportunity.">
+                <Rows items={v.needs} onChange={(needs) => set({ needs })} placeholder="I need …" max={12} add="Add a need" />
+              </Section>
+            </>}
+            {tab === "audiences" && (
+              <Section title="Audiences" desc="The people you sell to. Each ad is written for one of them.">
+                {v.audiences.map((a, i) => (
+                  <div key={i} className="col g10" style={{ padding: 16, borderRadius: 12, border: "1px solid var(--line)", background: "#fff" }}>
+                    <span className="row between"><span className="xs i2 w5">Audience name</span><Bin onClick={() => set({ audiences: v.audiences.filter((_, j) => j !== i) })} /></span>
+                    <Line value={a.name} onChange={(x) => set({ audiences: v.audiences.map((y, j) => (j === i ? { ...y, name: x.slice(0, 80) } : y)) })} placeholder="e.g. Adult hormonal-acne women" />
+                    <span className="xs i2 w5">Additional context <span className="i3" style={{ fontWeight: 400 }}>· optional</span></span>
+                    <Area value={a.context} onChange={(x) => set({ audiences: v.audiences.map((y, j) => (j === i ? { ...y, context: x.slice(0, 400) } : y)) })} rows={2} placeholder="Who they are, what they want, how they feel" />
+                  </div>))}
+                {v.audiences.length < 8 && <AddRow label="Add an audience" onClick={() => set({ audiences: [...v.audiences, { name: "", context: "" }] })} />}
+              </Section>
+            )}
           </div>
         )}
       </div>
@@ -125,49 +152,53 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
         <button type="button" className="btn sm" style={{ background: "transparent", color: "#fff", borderColor: "rgba(255,255,255,.25)" }} onClick={() => setV(saved)}>Undo</button>
         <button type="button" className="btn sm" disabled={busy} onClick={save}>{busy && <Icon name="spinner" size={12} className="spin" />}Save</button>
       </div>}
-      {ask && <Modal icon={<AgentFace kind="analyst" size={18} />} title="Read your brand again?" sub="Iris writes it fresh from your store, website, Instagram and research — your changes here are replaced" onClose={() => setAsk(false)} width={440}
-        footer={<><button type="button" className="btn quiet" onClick={() => setAsk(false)}>Cancel</button><button type="button" className="btn dark" onClick={read}>Read again</button></>}><span className="sm i2">Last changed by you {saved?.edited ? ago(saved.edited, now) : ""}.</span></Modal>}
+      {ask && <Modal icon={<AgentFace kind="analyst" size={18} />} title="Read your brand again?" sub="Iris writes it fresh — your edits here are replaced" onClose={() => setAsk(false)} width={420}
+        footer={<><button type="button" className="btn quiet" onClick={() => setAsk(false)}>Cancel</button><button type="button" className="btn dark" onClick={read}>Read again</button></>}><span className="sm i2">You last edited it {saved?.edited ? ago(saved.edited, now) : ""}.</span></Modal>}
       <Working work={work} onClear={clear} />
     </div>
   );
 }
 
-function Card({ icon, title, sub, children }: { icon: Parameters<typeof Icon>[0]["name"]; title: string; sub: string; children: React.ReactNode }) {
+function Section({ title, desc, aside, children }: { title: string; desc: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="card" style={{ padding: 16, gap: 10 }}>
-      <div className="row g10" style={{ paddingBottom: 4 }}>
-        <span style={{ width: 30, height: 30, borderRadius: 8, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={icon} size={15} color="#55534F" /></span>
-        <span className="col"><span className="h3" style={{ fontWeight: 600 }}>{title}</span><span className="xs i3">{sub}</span></span>
+    <section className="col g12">
+      <div className="col g2">
+        <span className="row between g8"><span style={{ fontSize: 15, lineHeight: "22px", fontWeight: 600 }}>{title}</span>{aside}</span>
+        <span className="sm i3">{desc}</span>
       </div>
       {children}
-    </div>
+    </section>
   );
 }
-const Label = ({ t }: { t: string }) => <span className="xs i2 w5" style={{ paddingTop: 2 }}>{t}</span>;
-const Line = ({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) => <span className="input"><input value={value} onChange={(e) => onChange(e.target.value.slice(0, 120))} placeholder={placeholder} style={field} /></span>;
+const Field = ({ label, children }: { label: string; children: React.ReactNode }) => <span className="col g6 fill"><span className="xs i2 w5">{label}</span>{children}</span>;
+const Line = ({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) =>
+  <span className="row" style={{ ...box, height: 44, padding: "0 14px" }}><input value={value} onChange={(e) => onChange(e.target.value.slice(0, 120))} placeholder={placeholder} style={bare} /></span>;
 const Area = ({ value, onChange, rows, placeholder }: { value: string; onChange: (v: string) => void; rows: number; placeholder?: string }) =>
-  <textarea className="input" value={value} onChange={(e) => onChange(e.target.value.slice(0, 800))} rows={rows} placeholder={placeholder} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit", lineHeight: "20px" }} />;
+  <textarea value={value} onChange={(e) => onChange(e.target.value.slice(0, 800))} rows={rows} placeholder={placeholder} style={{ ...box, padding: "12px 14px", resize: "vertical", font: "inherit", fontSize: 14, outline: 0 }} />;
+const Bin = ({ onClick }: { onClick: () => void }) => <button type="button" aria-label="Remove" title="Remove" onClick={onClick} className="hv-2" style={{ width: 28, height: 28, borderRadius: 7, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="x" size={13} color="#8B8883" /></button>;
+const AddRow = ({ label, onClick }: { label: string; onClick: () => void }) =>
+  <button type="button" onClick={onClick} className="row g8 hv" style={{ height: 44, padding: "0 14px", borderRadius: 10, border: "1px dashed var(--line-2)", fontSize: 13, color: "var(--ink-2)" }}><Icon name="plus" size={13} />{label}</button>;
 
-/** A list edited line by line: each line its own field, a cross to remove it, one to add. */
-function Rows({ items, onChange, placeholder, max, long }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; max: number; long?: boolean }) {
-  const edit = (i: number, t: string) => onChange(items.map((y, j) => (j === i ? t.slice(0, 200) : y)));
-  return <div className="col g6">
+/** A list edited one line at a time — each line a filled box with its own remove, and one more to add. */
+function Rows({ items, onChange, placeholder, max, add }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; max: number; add: string }) {
+  return <div className="col g8">
     {items.map((x, i) => (
-      <span key={i} className={`row g6${long ? " top" : ""}`}>{long
-        ? <textarea className="input fill" value={x} onChange={(e) => edit(i, e.target.value.replace(/\n/g, " "))} rows={2} placeholder={placeholder} style={{ height: "auto", padding: "6px 10px", resize: "none", font: "inherit", fontSize: 13, lineHeight: "18px" }} />
-        : <span className="input sm fill"><input value={x} onChange={(e) => edit(i, e.target.value)} placeholder={placeholder} style={field} /></span>}
-        <button type="button" className="btn quiet sm ic" aria-label="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button></span>))}
-    {items.length < max && <button type="button" className="btn quiet sm" style={{ alignSelf: "flex-start" }} onClick={() => onChange([...items, ""])}><Icon name="plus" size={12} />Add</button>}
+      <div key={i} className="row g6" style={{ ...box, padding: "4px 6px 4px 14px", minHeight: 44 }}>
+        <textarea value={x} onChange={(e) => onChange(items.map((y, j) => (j === i ? e.target.value.replace(/\n/g, " ").slice(0, 200) : y)))} placeholder={placeholder} rows={1}
+          style={{ ...bare, resize: "none", fontSize: 14, lineHeight: "22px", padding: "7px 0", fieldSizing: "content" } as React.CSSProperties} />
+        <Bin onClick={() => onChange(items.filter((_, j) => j !== i))} />
+      </div>))}
+    {items.length < max && <AddRow label={add} onClick={() => onChange([...items, ""])} />}
   </div>;
 }
-/** Words as chips: type and press Enter (or a comma) to add one. */
+/** Words as quoted chips: type and press Enter (or a comma) to add one. */
 function Chips({ items, onChange, placeholder, bad }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; bad?: boolean }) {
   const [t, setT] = useState("");
   const add = () => { const s = t.replace(/,$/, "").trim(); if (s && !items.includes(s)) onChange([...items, s.slice(0, 60)]); setT(""); };
-  return <div className="row g6" style={{ flexWrap: "wrap", padding: 8, borderRadius: 8, border: "1px solid var(--line-2)", minHeight: 40 }}>
-    {items.map((x) => <span key={x} className="row g4" style={{ height: 26, padding: "0 4px 0 9px", borderRadius: 6, fontSize: 12, background: bad ? "var(--red-bg)" : "var(--tray)", color: bad ? "var(--red)" : "var(--ink)", border: `1px solid ${bad ? "#F3D3CF" : "var(--line)"}` }}>{x}
-      <button type="button" aria-label={`Remove ${x}`} onClick={() => onChange(items.filter((y) => y !== x))} style={{ width: 18, height: 18, borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="x" size={9} /></button></span>)}
-    <input value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} placeholder={placeholder} style={{ ...field, width: "auto", flex: 1, minWidth: 140, fontSize: 13 }} />
+  return <div className="row g8" style={{ ...box, flexWrap: "wrap", padding: 10, minHeight: 52 }}>
+    {items.map((x) => <span key={x} className="row g4" style={{ height: 30, padding: "0 6px 0 11px", borderRadius: 8, fontSize: 13, background: "#fff", color: bad ? "var(--red)" : "var(--ink)", border: `1px solid ${bad ? "#F3D3CF" : "var(--line)"}` }}>“{x}”
+      <button type="button" aria-label={`Remove ${x}`} onClick={() => onChange(items.filter((y) => y !== x))} style={{ width: 20, height: 20, borderRadius: 5, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="x" size={10} color="#8B8883" /></button></span>)}
+    <input value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} placeholder={placeholder} style={{ ...bare, width: "auto", flex: 1, minWidth: 160, fontSize: 13, height: 30 }} />
   </div>;
 }
 function Logo({ slug, id, name, onChange }: { slug: string; id: string | null; name: string; onChange: (id: string | null) => void }) {
@@ -175,11 +206,16 @@ function Logo({ slug, id, name, onChange }: { slug: string; id: string | null; n
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const up = (f?: File) => { if (!f) return; setBusy(true); setErr(null); const fd = new FormData(); fd.set("file", f); uploadLogo(slug, fd).then((r) => (r.id ? onChange(r.id) : setErr(r.error ?? "Couldn’t add it"))).finally(() => setBusy(false)); };
-  return <div className="row g12">
-    <span style={{ width: 120, height: 72, borderRadius: 10, background: "repeating-conic-gradient(#F3F2EF 0% 25%, #fff 0% 50%) 50% / 14px 14px", boxShadow: "inset 0 0 0 1px var(--line)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-      {id ? <img src={`/api/assets/${id}`} alt="" style={{ maxWidth: "86%", maxHeight: "70%", objectFit: "contain" }} /> : <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em" }}>{name}</span>}</span>
-    <span className="col g6"><button type="button" className="btn sm" disabled={busy} onClick={() => ref.current?.click()}>{busy ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="upload" size={12} />}{id ? "Change logo" : "Upload logo"}</button>
-      {!id && <span className="xs i3">Until then ads set your name as a wordmark</span>}{err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}</span>
+  const tile: React.CSSProperties = { width: 150, height: 110, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" };
+  return <div className="col g8">
+    <div className="row g12">
+      <span style={{ ...tile, background: "repeating-conic-gradient(#F3F2EF 0% 25%, #fff 0% 50%) 50% / 14px 14px", boxShadow: "inset 0 0 0 1px var(--line)" }}>
+        {id ? <img src={`/api/assets/${id}`} alt="" style={{ maxWidth: "80%", maxHeight: "60%", objectFit: "contain" }} /> : <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.02em" }}>{name}</span>}</span>
+      <button type="button" disabled={busy} onClick={() => ref.current?.click()} className="col g6 hv" style={{ ...tile, border: "1px dashed var(--line-2)", fontSize: 13, color: "var(--ink-2)" }}>
+        {busy ? <Icon name="spinner" size={16} className="spin" /> : <Icon name="plus" size={16} />}{id ? "Change logo" : "Add logo"}</button>
+    </div>
+    {!id && <span className="xs i3">Until you add one, ads set your name as a wordmark</span>}
+    {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
     <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={(e) => { up(e.target.files?.[0]); e.target.value = ""; }} />
   </div>;
 }
@@ -190,16 +226,16 @@ function Preview({ v, name, hero }: { v: Identity; name: string; hero: { title: 
   const head = v.fonts.heading ? `"${v.fonts.heading}", Georgia, serif` : "Georgia, serif", body = v.fonts.body ? `"${v.fonts.body}", Inter, sans-serif` : "Inter, sans-serif";
   const line = v.use[0] ? v.use[0].replace(/^./, (x) => x.toUpperCase()) : v.claims[0]?.split(/[.,—]/)[0] ?? "Your headline";
   return (
-    <div className="col g8" style={{ width: 320, maxWidth: "100%", position: "sticky", top: 0 }}>
-      <div style={{ aspectRatio: "4 / 5", borderRadius: 14, background: bg, overflow: "hidden", position: "relative", boxShadow: "0 0 0 1px var(--line), 0 12px 32px rgba(18,18,18,.08)", display: "flex", flexDirection: "column", padding: 22 }}>
-        {v.logo ? <img src={`/api/assets/${v.logo}`} alt="" style={{ height: 18, objectFit: "contain", alignSelf: "flex-start" }} /> : <span style={{ fontFamily: head, fontSize: 14, fontWeight: 700, color: ink, letterSpacing: "0.02em" }}>{name}</span>}
-        <span style={{ fontFamily: head, fontSize: 30, lineHeight: "34px", color: ink, marginTop: 18, maxWidth: "80%" }}>{line}</span>
-        {v.claims[0] && <span style={{ fontFamily: body, fontSize: 12, lineHeight: "17px", color: ink, opacity: 0.75, marginTop: 8, maxWidth: "70%" }}>{cleanIdentity(v).claims[0].slice(0, 90)}</span>}
+    <div className="col g10" style={{ width: 340, maxWidth: "100%", position: "sticky", top: 0 }}>
+      <div style={{ aspectRatio: "4 / 5", borderRadius: 16, background: bg, overflow: "hidden", position: "relative", boxShadow: "0 0 0 1px var(--line), 0 16px 40px rgba(18,18,18,.08)", display: "flex", flexDirection: "column", padding: 24 }}>
+        {v.logo ? <img src={`/api/assets/${v.logo}`} alt="" style={{ height: 20, objectFit: "contain", alignSelf: "flex-start" }} /> : <span style={{ fontFamily: head, fontSize: 15, fontWeight: 700, color: ink, letterSpacing: "0.02em" }}>{name}</span>}
+        <span style={{ fontFamily: head, fontSize: 32, lineHeight: "36px", color: ink, marginTop: 20, maxWidth: "82%" }}>{line}</span>
+        {v.claims[0] && <span style={{ fontFamily: body, fontSize: 12, lineHeight: "17px", color: ink, opacity: 0.75, marginTop: 10, maxWidth: "62%" }}>{v.claims[0].slice(0, 90)}</span>}
         {hero && <img src={hero.image} alt="" style={{ position: "absolute", right: 14, bottom: 14, width: "52%", height: "52%", objectFit: "contain" }} />}
-        <span style={{ marginTop: "auto", alignSelf: "flex-start", fontFamily: body, fontSize: 12, fontWeight: 600, padding: "7px 14px", borderRadius: 99, background: accent, color: bg }}>Shop now</span>
+        <span style={{ marginTop: "auto", alignSelf: "flex-start", fontFamily: body, fontSize: 12, fontWeight: 600, padding: "8px 16px", borderRadius: 99, background: accent, color: bg }}>Shop now</span>
       </div>
-      <div className="row" style={{ height: 14, borderRadius: 6, overflow: "hidden", boxShadow: "inset 0 0 0 1px var(--line)" }}>{v.colors.map((c) => <span key={c.hex} title={`${c.role} ${c.hex}`} style={{ flex: 1, background: c.hex }} />)}</div>
-      <span className="xs i3">A check of the kit, not a finished ad</span>
+      <div className="row" style={{ height: 12, borderRadius: 6, overflow: "hidden", boxShadow: "inset 0 0 0 1px var(--line)" }}>{v.colors.map((c) => <span key={c.hex} title={`${c.role} ${c.hex}`} style={{ flex: 1, background: c.hex }} />)}</div>
+      <span className="xs i3"><span className="w5 i2">Note:</span> a check that your colours and fonts work together — not a finished ad</span>
     </div>
   );
 }
