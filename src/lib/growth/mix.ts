@@ -85,10 +85,12 @@ export async function mixInputs(brandId: string, product: string, key: string): 
   }
   // Longest-running first; among equals, the ones with a picture to see.
   const shows = (r: RivalPick) => Number(Boolean(r.asset || r.image));
-  // At most 16 per competitor, so one brand that has advertised for years doesn't fill the whole list; the brand's own screenshots always stay.
+  // Per competitor and per source — up to 16 from Foreplay and 10 from Meta's Ad Library — so one brand that has advertised for years doesn't
+  // fill the list, and Foreplay's years-long ads never push out the Ad Library's (which only reach back to the ads Meta lists, often weeks).
+  // The brand's own screenshots always stay.
   const per = new Map<string, number>();
   const rivals = [...out.values()].sort((a, b) => (b.days ?? -1) - (a.days ?? -1) || shows(b) - shows(a))
-    .filter((r) => { if (r.id.startsWith("asset:")) return true; const k = r.page.toLowerCase(), n = per.get(k) ?? 0; per.set(k, n + 1); return n < 16; }).slice(0, 96);
+    .filter((r) => { if (r.id.startsWith("asset:")) return true; const fp = r.id.startsWith("fp:"), k = `${fp ? "fp" : "lib"}|${r.page.toLowerCase()}`, n = per.get(k) ?? 0; per.set(k, n + 1); return n < (fp ? 16 : 10); }).slice(0, 150);
   // The brand's own pictures: of this product first, then what the brand shot or uploaded itself before what was generated.
   const [store, ig] = await Promise.all([storeImages(brandId).catch(() => []), read<IgFeed>(brandId, "instagram").catch(() => null)]);
   const owned: PicturePick[] = pics.map((p) => ({ key: p.id, src: `/api/assets/${p.id}?w=480`, name: p.name, mine: p.meta.product === product,

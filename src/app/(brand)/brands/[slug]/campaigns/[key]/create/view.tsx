@@ -374,7 +374,7 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
         {r.title && <span className="xs w5 ell">{r.title}</span>}
       </span>}
       <span className="row between xs i3" style={{ minWidth: 0 }}>
-        <span className="ell">{r.id.startsWith("asset:") ? "Your screenshot" : r.id.startsWith("fp:") ? "Foreplay" : "Meta Ad Library"}</span>
+        <span className="ell">{sourceOf(r) === "yours" ? "Your screenshot" : SOURCE_NAME[sourceOf(r)]}</span>
         <Icon name={r.kind === "video" ? "play" : r.kind === "carousel" ? "copy" : r.kind === "text" ? "file" : "image"} size={12} color="var(--ink-3)" />
       </span>
     </button>);
@@ -414,18 +414,26 @@ function DecodeSheet({ r, d, onAgain, onClose }: { r: RivalPick; d?: Decoded | "
     </Modal>);
 }
 
+/** Where a competitor ad came from: Foreplay, Meta's own Ad Library, or a screenshot the brand added. */
+type Source = "foreplay" | "meta" | "yours";
+const SOURCES: Source[] = ["foreplay", "meta", "yours"];
+const SOURCE_NAME: Record<Source, string> = { foreplay: "Foreplay", meta: "Meta Ad Library", yours: "Your screenshots" };
+const sourceOf = (r: { id: string }): Source => (r.id.startsWith("asset:") ? "yours" : r.id.startsWith("fp:") ? "foreplay" : "meta");
 function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: string; rivals: RivalPick[]; picked: string[]; onPick: (v: string[]) => void; onAdd: (r: RivalPick) => void; onClose: () => void }) {
   const proven = rivals.filter((r) => r.proven).length;
   const [only, setOnly] = useState(proven > 0);
   const [who, setWho] = useState<string | null>(null);
   const [kind, setKind] = useState<RivalPick["kind"] | null>(null);
+  const [from, setFrom] = useState<Source | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const pages = [...new Set(rivals.map((r) => r.page))];
-  const base = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who));
+  const base0 = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who));
+  const sources = SOURCES.map((k) => [k, base0.filter((r) => sourceOf(r) === k).length] as const).filter(([, c]) => c > 0);
+  const base = base0.filter((r) => !from || sourceOf(r) === from);
   const kinds = (["image", "video", "carousel", "text"] as const).map((k) => [k, base.filter((r) => r.kind === k).length] as const).filter(([, c]) => c > 0);
-  const list = base.filter((r) => !kind || r.kind === kind).slice(0, 96);
+  const list = base.filter((r) => !kind || r.kind === kind).slice(0, 150);
   const toggle = (id: string) => onPick(picked.includes(id) ? picked.filter((v) => v !== id) : picked.length >= MAX_RIVALS ? picked : [...picked, id]);
   const upload = async (f?: File) => {
     if (!f) return;
@@ -447,11 +455,17 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
           <span style={{ width: 1, height: 20, background: "var(--line)" }} />
           {[null, ...pages].map((pg) => <button key={pg ?? "all"} type="button" className="chip" style={{ height: 28, ...(who === pg ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }} onClick={() => setWho(pg)}>{pg ?? "Every brand"}</button>)}
         </div>
-        {kinds.length > 1 && <div className="seg" style={{ alignSelf: "flex-start" }}>
+        <div className="row g8" style={{ flexWrap: "wrap" }}>
+        {sources.length > 1 && <div className="seg">
+          {([[null, "Every source", base0.length], ...sources.map(([k, c]) => [k, SOURCE_NAME[k], c] as const)] as const).map(([k, t, c]) => (
+            <button key={t} type="button" className={`o${from === k ? " on" : ""}`} onClick={() => setFrom(k)}>{t}<span className="tnum i3" style={{ marginLeft: 4 }}>{c}</span></button>))}
+        </div>}
+        {kinds.length > 1 && <div className="seg">
           {([[null, "Every type", base.length], ...kinds.map(([k, c]) => [k, k === "image" ? "Image" : k === "video" ? "Video" : k === "carousel" ? "Carousel" : "Text", c] as const)] as const).map(([k, t, c]) => (
             <button key={t} type="button" className={`o${kind === k ? " on" : ""}`} onClick={() => setKind(k)}>
               {k && <Icon name={k === "video" ? "play" : k === "carousel" ? "copy" : k === "text" ? "file" : "image"} size={11} />}{t}<span className="tnum i3" style={{ marginLeft: 4 }}>{c}</span></button>))}
         </div>}
+        </div>
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
         {list.length === 0 ? <div className="col g6" style={{ padding: "30px 0", alignItems: "center" }}><span className="sm i2">No competitor ads yet</span><Link className="btn sm" href={`/brands/${slug}/competitors`}>Read your competitors’ ads<Icon name="arrow-r" size={11} /></Link></div>
           : <div style={{ maxHeight: "62vh", overflowY: "auto", padding: 2 }}><Masonry>
