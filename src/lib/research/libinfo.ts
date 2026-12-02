@@ -1,7 +1,6 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { db, schema } from "../db";
-import { metaGet } from "../meta/client";
 import { read, write } from "../seo/run";
 import { adLibraryToken, BASE, daysSince, findPages, groupAds, lib, norm, RICH, samePage, type Raw } from "./adlib";
 import type { LibAd, RivalAds } from "./types";
@@ -9,7 +8,7 @@ import type { LibAd, RivalAds } from "./types";
 /**
  * What Meta's Ad Library says about one competitor ad — most often one Foreplay found (Foreplay's ad IDs are Meta's Library IDs): the
  * people it reached in the EU and UK, who they were by age and gender, where, what was targeted, who paid and how long it ran.
- * Found by the ad's own ID, else on the competitor's own Pages by its opening words — "words": Meta's numbers for the same words as they
+ * Meta's API won't open an ad by its ID, so it is found on the competitor's own Pages by its opening words (the result is matched to the ID) — "words": Meta's numbers for the same words as they
  * ran in the EU and UK. Meta lists an ordinary ad only when it reached someone in the EU or UK, so a US-only ad has none (match null).
  * Kept 7 days per brand.
  */
@@ -20,7 +19,7 @@ export type LibInfo = {
   how?: string; // how it was looked up — each step and what Meta answered
 };
 const KEEP = 7 * 86_400_000;
-const keyOf = (id: string) => `libof3:${id.replace(/^fp:/, "").slice(0, 100)}`;
+const keyOf = (id: string) => `libof4:${id.replace(/^fp:/, "").slice(0, 100)}`;
 const none = (): LibInfo => ({ at: new Date().toISOString(), match: null, page: null, start: null, stop: null, days: null, copies: 0, reach: null, audience: null, countries: [], target: null, payer: null, platforms: [], languages: [] });
 const infoOf = (a: LibAd, match: "ad" | "words"): LibInfo => ({
   at: new Date().toISOString(), match, page: a.page, start: a.start, stop: a.stop, days: daysSince(a.start, a.stop ? Date.parse(a.stop) : Date.now()), copies: a.copies ?? 1,
@@ -58,25 +57,28 @@ export async function libInfo(brandId: string, ad: { id: string; page: string; t
         failed = true; return [];
       }
     };
-    // 2. The ad itself, by its Library ID.
     let raw: Raw[] = [], match: "ad" | "words" = "ad";
     const how: string[] = [];
-    if (/^\d{8,20}$/.test(metaId)) {
-      const r = await metaGet<Raw>(metaId, { fields: RICH }, token).catch((e: Error) => { how.push(`by id: ${e.message.slice(0, 140)}`); return null; });
-      if (r?.id === metaId) { raw = [r]; how.push("by id: found"); } else if (r) how.push("by id: other");
-    }
-    // 3. Else on the competitor's own Pages, the ads that open with the same words.
-    if (!raw.length) {
+    // 2. On the competitor's own Pages, the ads that open with the same words — exactly, else the same words in any order.
+    {
       const q = opening(ad.text);
       const known = rivals.filter((x) => samePage(x.name, ad.page) || (x.pages ?? []).some((p) => samePage(p.name, ad.page))).flatMap((x) => (x.pages ?? []).map((p) => p.id));
-      const ids = [...new Set(known.length ? known : (await findPages(ad.page, token).catch(() => [])).map((p) => p.id))].slice(0, 10);
+      // Foreplay names a brand as its Page reads ("ANUA_Global"): Meta is searched by the plain name ("ANUA").
+      const plain = ad.page.replace(/[_\-.]+/g, " ").replace(/\b(global|official|us|usa|uk|eu|store|shop|beauty|skincare|cosmetics)\b/gi, " ").replace(/\s+/g, " ").trim() || ad.page;
+      const ids = [...new Set(known.length ? known : (await findPages(plain, token).catch(() => [])).map((p) => p.id))].slice(0, 10);
       how.push(`pages: ${ids.length}${known.length ? " (kept)" : " (searched)"} · words: ${q}`);
       if (ids.length && q.split(" ").length >= 4) {
-        const rows = await ask({ search_page_ids: JSON.stringify(ids), search_terms: q, search_type: "KEYWORD_EXACT_PHRASE", ad_active_status: "ALL", limit: "50" });
+        let rows = await ask({ search_page_ids: JSON.stringify(ids), search_terms: q, search_type: "KEYWORD_EXACT_PHRASE", ad_active_status: "ALL", limit: "50" });
+        if (!rows.length && !failed) { rows = (await ask({ search_page_ids: JSON.stringify(ids), search_terms: q, search_type: "KEYWORD_UNORDERED", ad_active_status: "ALL", limit: "50" })); how.push(`any order: ${rows.length}`); }
         const same = rows.filter((x) => x.id === metaId);
         how.push(`found ${rows.length} · same id ${same.length}${failed ? " · failed" : ""}`);
         if (same.length) raw = same;
-        else { const t = norm(ad.text).slice(0, 40), close = rows.filter((x) => norm(x.ad_creative_bodies?.[0] ?? "").slice(0, 40) === t); raw = close.length ? close : rows; match = "words"; }
+        else {
+          // Same opening (the first 40 letters), else the ads sharing most of its words — never ads that only share a few.
+          const t = norm(ad.text).slice(0, 40), close = rows.filter((x) => norm(x.ad_creative_bodies?.[0] ?? "").slice(0, 40) === t);
+          const words = new Set(q.toLowerCase().split(" ")), share = (x: Raw) => { const w = (x.ad_creative_bodies?.[0] ?? "").toLowerCase().replace(/[^\p{L}\p{N}'’ ]+/gu, " ").split(/\s+/).slice(0, 20); return [...words].filter((v) => w.includes(v)).length / words.size; };
+          raw = close.length ? close : rows.filter((x) => share(x) >= 0.85); match = "words";
+        }
       }
     }
     const g = raw.length ? groupAds(raw, ad.page).sort((a, b) => (b.reach ?? 0) - (a.reach ?? 0))[0] : null;

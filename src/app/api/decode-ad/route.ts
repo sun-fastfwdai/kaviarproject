@@ -3,7 +3,7 @@ import { requireMember } from "@/lib/auth";
 import { aiReady } from "@/lib/ai/client";
 import { getBrand } from "@/lib/queries/brands";
 import { decodeAd, getDecoded, type DecodeIn } from "@/lib/research/decode";
-import { getLibInfo, libInfoSoon } from "@/lib/research/libinfo";
+import { libInfoSoon } from "@/lib/research/libinfo";
 
 export const maxDuration = 300; // a video is watched through ffmpeg (frames and cuts) before Iris reads it
 
@@ -23,7 +23,8 @@ export async function POST(req: NextRequest) {
   const id = str(a?.id, 140);
   if (!b?.slug || !a || !/^(fp:[\w-]{1,80}|asset:[0-9a-f-]{36}|[\w:.-]{1,120})$/i.test(id)) return NextResponse.json({ error: "Missing ad." }, { status: 400 });
   const brand = await getBrand(String(b.slug));
-  if (b.peek) { const [decoded, meta] = await Promise.all([getDecoded(brand.id, id), getLibInfo(brand.id, id)]); return NextResponse.json({ decoded, meta }); }
+  // A peek never asks Iris; Meta's Ad Library record is free to look up, so it is.
+  if (b.peek) { const [decoded, meta] = await Promise.all([getDecoded(brand.id, id), libInfoSoon(brand.id, { id, page: str(a.page, 60), text: str(a.text, 800) })]); return NextResponse.json({ decoded, meta }); }
   if (!aiReady()) return NextResponse.json({ error: "Iris needs the Claude API key." });
   const kind = (["image", "video", "carousel", "text"] as const).find((k) => k === a.kind) ?? "text";
   const ad: DecodeIn = {
