@@ -14,8 +14,8 @@ import { deleteAssets, saveAsset } from "@/lib/assets/storage";
  */
 const EU = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"];
 const WHERE = JSON.stringify([...EU, "GB"]);
-const BASE = "id,page_id,page_name,ad_creation_time,ad_delivery_start_time,ad_delivery_stop_time,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_descriptions,ad_creative_link_captions,ad_snapshot_url,publisher_platforms,languages,eu_total_reach";
-const RICH = `${BASE},total_reach_by_location,age_country_gender_reach_breakdown,target_ages,target_gender,target_locations,beneficiary_payers`;
+export const BASE = "id,page_id,page_name,ad_creation_time,ad_delivery_start_time,ad_delivery_stop_time,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_descriptions,ad_creative_link_captions,ad_snapshot_url,publisher_platforms,languages,eu_total_reach";
+export const RICH = `${BASE},total_reach_by_location,age_country_gender_reach_breakdown,target_ages,target_gender,target_locations,beneficiary_payers`;
 
 /** Any team member's Meta login can read the Ad Library: this brand's first, else another brand's. */
 export async function adLibraryToken(brandId: string): Promise<string | null> {
@@ -40,7 +40,7 @@ export function libError(e: unknown): LibraryError {
   return new LibraryError(`Meta said: “${raw}”`);
 }
 
-const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
+export const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
 /** Does a Facebook Page name belong to this competitor? ("COSRX Official" ↔ "COSRX") */
 export const samePage = (page: string, name: string) => { const a = norm(page), b = norm(name); return Boolean(a && b) && (a.includes(b) || (b.includes(a) && a.length >= 4)); };
 export const daysSince = (iso: string | null | undefined, now = Date.now()) => (iso && !Number.isNaN(Date.parse(iso)) ? Math.max(0, Math.round((now - Date.parse(iso)) / 86_400_000)) : null);
@@ -54,10 +54,10 @@ export type Raw = {
   target_ages?: string[]; target_gender?: string; target_locations?: { name?: string; excluded?: boolean; type?: string }[]; beneficiary_payers?: { payer?: string; beneficiary?: string }[];
 };
 type Page = { data?: Raw[]; paging?: { next?: string; cursors?: { after?: string } } };
-const lib = (params: Record<string, string>, token: string) => metaGet<Page>("ads_archive", { ad_type: "ALL", ad_reached_countries: WHERE, ...params }, token);
+export const lib = (params: Record<string, string>, token: string) => metaGet<Page>("ads_archive", { ad_type: "ALL", ad_reached_countries: WHERE, ...params }, token);
 
 /** The competitor's own Facebook Pages: the Pages named like them that turn up in a keyword search, most ads first. */
-async function findPages(name: string, token: string) {
+export async function findPages(name: string, token: string) {
   const tally = new Map<string, { id: string; name: string; n: number }>();
   let after: string | undefined;
   // Big brands are mentioned by many creators and retailers: look through up to 300 hits for the brand's own Pages.

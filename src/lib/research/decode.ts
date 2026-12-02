@@ -10,6 +10,7 @@ import { readAssets } from "../assets/storage";
 import { ffmpegPath, run } from "../creative/cut";
 import { read, write } from "../seo/run";
 import { fpAd, imageOk } from "./foreplay";
+import { libBrief, type LibInfo } from "./libinfo";
 
 /**
  * A competitor ad taken apart by Iris, the way a creative director studies one that kept running: the angle and the hook, who it speaks
@@ -90,7 +91,7 @@ const Out = z.object({
 });
 
 /** Iris decodes one competitor ad (kept 30 days per brand). `force` decodes it again. */
-export async function decodeAd(brandId: string, ad: DecodeIn, force = false): Promise<Decoded | null> {
+export async function decodeAd(brandId: string, ad: DecodeIn, force = false, meta: LibInfo | null = null): Promise<Decoded | null> {
   if (!force) { const had = await getDecoded(brandId, ad.id); if (had) return had; }
   let { image = null, video = null, says = null, cards = [] } = ad, transcript: string | null = null;
   // A Foreplay ad is read fresh by its id: today's media links, every card of a carousel, and the transcript with its times.
@@ -118,9 +119,10 @@ export async function decodeAd(brandId: string, ad: DecodeIn, force = false): Pr
   if (!blocks.length && image && (await imageOk(image))) { blocks.push({ type: "text", text: "The ad:" }, { type: "image", source: { type: "url", url: image } }); seen = "the picture"; }
   if (!seen) seen = "the words only";
   const r = await ask("iris", {
-    system: `You are Iris, Kaviar's analyst, decoding a competitor's ad for a creative team the way an agency creative director studies one that kept running. Describe exactly what is on screen — specific, visual, concrete (shot sizes, light direction, where text sits, how long each beat lasts). Every field is ONE short sentence of at most 25 words (a beat at most 18); for a carousel, describe what the cards share, naming a card only where it differs. Never guess what you can't see: write "not visible" instead. This is for learning its STRUCTURE, camera and edit — the brand will never copy its words, claims, product or people.`,
+    system: `You are Iris, Kaviar's analyst, decoding a competitor's ad for a creative team the way an agency creative director studies one that kept running. Describe exactly what is on screen — specific, visual, concrete (shot sizes, light direction, where text sits, how long each beat lasts). Every field is ONE short sentence of at most 25 words (a beat at most 18); for a carousel, describe what the cards share, naming a card only where it differs. When metaAdLibrary is given it is Meta's own record of who the ad reached in the EU and UK: base the audience on it, with its numbers. Never guess what you can't see: write "not visible" instead. This is for learning its STRUCTURE, camera and edit — the brand will never copy its words, claims, product or people.`,
     content: [...blocks, { type: "text", text: JSON.stringify({
       advertiser: ad.page, format: ad.kind, ranDays: ad.days, stillRunning: ad.running, adText: cut(ad.text, 800), headline: ad.title,
+      ...(libBrief(meta) ? { metaAdLibrary: libBrief(meta) } : {}),
       ...(transcript ? { transcriptWithTimes: cut(transcript, 2500) } : says ? { whatItSays: cut(says, 1500) } : {}),
     }) }],
     schema: Out, maxTokens: 3000,

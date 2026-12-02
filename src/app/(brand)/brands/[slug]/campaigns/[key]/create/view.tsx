@@ -15,6 +15,7 @@ import type { Mix } from "@/lib/growth/plans-rules";
 import type { PicSource, PicturePick, RivalPick } from "@/lib/growth/mix";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import type { AdPlan } from "@/lib/db/schema";
+import type { LibInfo } from "@/lib/research/libinfo";
 import { better, passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
 import type { Decoded } from "@/lib/research/decode";
 import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPicture } from "../../actions";
@@ -62,13 +63,14 @@ function Studio(props: Props) {
   const [picked, setPicked] = useState<string[]>((saved?.rivals ?? []).filter((id) => all.some((r) => r.id === id)).slice(0, MAX_RIVALS));
   // Iris decodes each picked competitor ad in the background (angle, hook, camera, edit); a breakdown already made comes back at once.
   const [decoded, setDecoded] = useState<Record<string, Decoded | "fail">>({});
+  const [metaOf, setMetaOf] = useState<Record<string, LibInfo | null>>({}); // Meta's Ad Library record of each picked ad
   const [sheet, setSheet] = useState<string | null>(null);
   const asked = useRef(new Set<string>());
   const decode = useCallback((r: RivalPick, force = false) => {
     asked.current.add(r.id);
     return fetch("/api/decode-ad", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, ad: r, force }) })
-      .then((x) => x.json() as Promise<{ decoded?: Decoded; error?: string }>).catch(() => ({ decoded: undefined }))
-      .then((j) => setDecoded((m) => ({ ...m, [r.id]: j.decoded ?? "fail" })));
+      .then((x) => x.json() as Promise<{ decoded?: Decoded; meta?: LibInfo | null; error?: string }>).catch(() => ({ decoded: undefined, meta: undefined }))
+      .then((j) => { setDecoded((m) => ({ ...m, [r.id]: j.decoded ?? "fail" })); if (j.meta !== undefined) setMetaOf((m) => ({ ...m, [r.id]: j.meta ?? null })); });
   }, [slug]);
   const [reviews, setReviews] = useState<Quote[]>((saved?.reviews ?? []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : v)).slice(0, MAX_REVIEWS));
   const [plan, setPlan] = useState<AdPlan | null>(null);
@@ -174,7 +176,7 @@ function Studio(props: Props) {
         </Ctx.Provider>
       </div>
 
-      {sheet && rivals.some((r) => r.id === sheet) && <DecodeSheet r={rivals.find((r) => r.id === sheet)!} d={decoded[sheet]} onAgain={() => { const r = rivals.find((x) => x.id === sheet)!; setDecoded((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== r.id))); void decode(r, true); }} onClose={() => setSheet(null)} />}
+      {sheet && rivals.some((r) => r.id === sheet) && <DecodeSheet r={rivals.find((r) => r.id === sheet)!} d={decoded[sheet]} m={metaOf[sheet]} onAgain={() => { const r = rivals.find((x) => x.id === sheet)!; setDecoded((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== r.id))); void decode(r, true); }} onClose={() => setSheet(null)} />}
       {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
       {picker === "reviews" && <ReviewPicker slug={slug} planKey={planKey} reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} competitors={[...new Set([...chosen.map((r) => r.page), ...props.competitors])].slice(0, 8)} preset={[...new Set(chosen.map((r) => r.page))].slice(0, 3)} />}
       {picker === "pictures" && <PicturePicker slug={slug} product={props.product} image={image} pictures={allPics} picked={pics} onChange={setPics} onAdd={(x) => { setExtraPics((v) => [x, ...v]); setPics((v) => (v.length >= MAX_PICS ? v : [...v, x.key])); }} onClose={() => setPicker(null)} />}
@@ -381,7 +383,30 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
 }
 
 /** One competitor ad as Iris decoded it: the idea, the camera, the edit and the layout — what Remy builds the new ad's structure on. */
-function DecodeSheet({ r, d, onAgain, onClose }: { r: RivalPick; d?: Decoded | "fail"; onAgain: () => void; onClose: () => void }) {
+const big = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
+const region = (c: string) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c) ?? c; } catch { return c; } };
+/** Meta's Ad Library record of a competitor ad: who it reached in the EU and UK, where, what was targeted, who paid. */
+function LibRecord({ m }: { m: LibInfo }) {
+  if (!m.match) return <span className="row g6 xs i3" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}><Icon name="minus" size={11} />Not listed — it ran outside the EU and UK, where Meta shares no numbers</span>;
+  const cell = (k: string, v: React.ReactNode) => <div className="col g2" style={{ padding: "8px 10px", borderRadius: 8, background: "var(--tray)", minWidth: 0 }}><span className="xs i3">{k}</span><span className="sm w5 ell">{v}</span></div>;
+  const t = m.target;
+  return (
+    <div className="col g8" style={{ paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+      <span className="xs i3">{m.match === "ad" ? "This ad" : "The same words on their Pages"}{m.copies > 1 ? ` · ${m.copies} copies` : ""}</span>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+        {cell("Reached · EU and UK", m.reach != null ? <span className="tnum">{big(m.reach)}</span> : "—")}
+        {cell("Biggest group", m.audience ? <>{m.audience.top} <span className="i3 tnum">{Math.round(m.audience.topShare * 100)}%</span></> : "—")}
+        {cell("Women", m.audience ? <span className="tnum">{Math.round(m.audience.women * 100)}%</span> : "—")}
+        {cell("Where", m.countries.length ? m.countries.slice(0, 3).map((c) => region(c.code)).join(", ") : "—")}
+        {cell("Targeted", t ? [t.ages, t.gender && t.gender.toLowerCase() !== "all" ? t.gender.toLowerCase() : null].filter(Boolean).join(" · ") || "Everyone" : "—")}
+        {cell("Ran", m.days != null ? <span className="tnum">{m.days.toLocaleString("en-US")} days{m.stop ? "" : " · live"}</span> : "—")}
+      </div>
+      {m.audience && m.audience.ages.length > 1 && <div className="row g4" style={{ alignItems: "flex-end", height: 44 }}>{m.audience.ages.map((a) => (
+        <span key={a.age} className="col g2" style={{ flex: 1, alignItems: "center" }} title={`${a.age}: ${Math.round(a.share * 100)}%`}><span style={{ width: "100%", height: Math.max(2, Math.round(a.share * 90)), maxHeight: 30, borderRadius: 3, background: COLOR.rivals, opacity: 0.75 }} /><span className="tnum i3" style={{ fontSize: 9.5 }}>{a.age}</span></span>))}</div>}
+      {m.payer && <span className="xs i3 ell">Paid by {m.payer}</span>}
+    </div>);
+}
+function DecodeSheet({ r, d, m, onAgain, onClose }: { r: RivalPick; d?: Decoded | "fail"; m?: LibInfo | null; onAgain: () => void; onClose: () => void }) {
   const row = (k: string, v: string | null | undefined) => (v && !/^(not visible|none|n\/a)\.?$/i.test(v.trim()) ? (
     <div key={k} className="row top g12" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}><span className="xs i3" style={{ width: 78, flexShrink: 0, paddingTop: 2 }}>{k}</span><span className="sm fill" style={{ lineHeight: "19px" }}>{v}</span></div>) : null);
   const part = (t: string, kids: React.ReactNode) => <div className="col"><span className="xs w5 i2" style={{ paddingBottom: 6, textTransform: "uppercase", letterSpacing: ".05em" }}>{t}</span>{kids}</div>;
@@ -400,6 +425,7 @@ function DecodeSheet({ r, d, onAgain, onClose }: { r: RivalPick; d?: Decoded | "
           {!d ? <div className="col g8" style={{ padding: "60px 0", alignItems: "center" }}><Icon name="spinner" size={18} className="spin" /><span className="sm i2">{r.kind === "video" ? "Watching the video — frames, cuts and what it says" : "Reading the ad"}</span></div>
             : !ok ? <div className="col g8" style={{ padding: "60px 0", alignItems: "center" }}><span className="sm i2">Iris couldn’t read this ad</span><button type="button" className="btn sm" onClick={onAgain}>Try again</button></div>
             : <>
+              {m && part("Meta Ad Library", <LibRecord m={m} />)}
               {part("Idea", <>{row("Angle", ok.angle)}{row("Hook", ok.hook)}{row("Audience", ok.audience)}{row("Proof", ok.proof)}{row("Why it ran", ok.why)}</>)}
               {part("Camera", <>{row("Shot", ok.camera.shot)}{row("Angle", ok.camera.angle)}{row("Light", ok.camera.light)}{row("Set", ok.camera.setting)}{row("Talent", ok.camera.talent)}{row("Movement", ok.camera.movement)}</>)}
               {part("Edit", <>

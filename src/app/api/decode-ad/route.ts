@@ -3,6 +3,7 @@ import { requireMember } from "@/lib/auth";
 import { aiReady } from "@/lib/ai/client";
 import { getBrand } from "@/lib/queries/brands";
 import { decodeAd, getDecoded, type DecodeIn } from "@/lib/research/decode";
+import { getLibInfo, libInfoSoon } from "@/lib/research/libinfo";
 
 export const maxDuration = 300; // a video is watched through ffmpeg (frames and cuts) before Iris reads it
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
   const id = str(a?.id, 140);
   if (!b?.slug || !a || !/^(fp:[\w-]{1,80}|asset:[0-9a-f-]{36}|[\w:.-]{1,120})$/i.test(id)) return NextResponse.json({ error: "Missing ad." }, { status: 400 });
   const brand = await getBrand(String(b.slug));
-  if (b.peek) return NextResponse.json({ decoded: await getDecoded(brand.id, id) });
+  if (b.peek) { const [decoded, meta] = await Promise.all([getDecoded(brand.id, id), getLibInfo(brand.id, id)]); return NextResponse.json({ decoded, meta }); }
   if (!aiReady()) return NextResponse.json({ error: "Iris needs the Claude API key." });
   const kind = (["image", "video", "carousel", "text"] as const).find((k) => k === a.kind) ?? "text";
   const ad: DecodeIn = {
@@ -32,6 +33,8 @@ export async function POST(req: NextRequest) {
     image: url(a.image), video: url(a.video), says: str(a.says, 1500) || null,
     cards: (Array.isArray(a.cards) ? a.cards : []).map(url).filter((u): u is string => Boolean(u)).slice(0, 8),
   };
-  const decoded = await decodeAd(brand.id, ad, b.force === true).catch((e: Error) => { console.error("decode", e.message.slice(0, 160)); return null; });
-  return NextResponse.json(decoded ? { decoded } : { error: "Iris couldn’t read this ad — try again." });
+  // Meta's Ad Library record of the same ad first (who it reached, where, what was targeted), so Iris reads the audience off real numbers.
+  const meta = await libInfoSoon(brand.id, { id, page: ad.page, text: ad.text });
+  const decoded = await decodeAd(brand.id, ad, b.force === true, meta).catch((e: Error) => { console.error("decode", e.message.slice(0, 160)); return null; });
+  return NextResponse.json(decoded ? { decoded, meta } : { error: "Iris couldn’t read this ad — try again.", meta });
 }
