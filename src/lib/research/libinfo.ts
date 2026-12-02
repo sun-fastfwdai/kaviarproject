@@ -19,7 +19,7 @@ export type LibInfo = {
   platforms: string[]; languages: string[];
 };
 const KEEP = 7 * 86_400_000;
-const keyOf = (id: string) => `libof:${id.replace(/^fp:/, "").slice(0, 100)}`;
+const keyOf = (id: string) => `libof2:${id.replace(/^fp:/, "").slice(0, 100)}`;
 const none = (): LibInfo => ({ at: new Date().toISOString(), match: null, page: null, start: null, stop: null, days: null, copies: 0, reach: null, audience: null, countries: [], target: null, payer: null, platforms: [], languages: [] });
 const infoOf = (a: LibAd, match: "ad" | "words"): LibInfo => ({
   at: new Date().toISOString(), match, page: a.page, start: a.start, stop: a.stop, days: daysSince(a.start, a.stop ? Date.parse(a.stop) : Date.now()), copies: a.copies ?? 1,
@@ -47,26 +47,38 @@ export async function libInfo(brandId: string, ad: { id: string; page: string; t
   else {
     const token = await adLibraryToken(brandId);
     if (!token) return null; // no Meta login on the team: nothing to ask, nothing kept
+    // A refused or failed call is never kept as "not listed": the ad is looked up again next time.
+    let failed = false;
     const ask = async (params: Record<string, string>): Promise<Raw[]> => {
       try { return (await lib({ ...params, fields: RICH }, token)).data ?? []; }
-      catch (e) { return /\(100\)/.test((e as Error).message) ? ((await lib({ ...params, fields: BASE }, token).catch(() => null))?.data ?? []) : []; }
+      catch (e) {
+        if (/\(100\)/.test((e as Error).message)) { const r = await lib({ ...params, fields: BASE }, token).catch((x: Error) => { console.error("libinfo · search", x.message.slice(0, 200)); return null; }); if (r) return r.data ?? []; }
+        else console.error("libinfo · search", (e as Error).message.slice(0, 200));
+        failed = true; return [];
+      }
     };
     // 2. The ad itself, by its Library ID.
     let raw: Raw[] = [], match: "ad" | "words" = "ad";
-    if (/^\d{8,20}$/.test(metaId)) { const r = await metaGet<Raw>(metaId, { fields: RICH }, token).catch(() => null); if (r?.id === metaId) raw = [r]; }
+    if (/^\d{8,20}$/.test(metaId)) {
+      const r = await metaGet<Raw>(metaId, { fields: RICH }, token).catch((e: Error) => { console.log("libinfo · by id", metaId, e.message.slice(0, 160)); return null; });
+      if (r?.id === metaId) raw = [r];
+    }
     // 3. Else on the competitor's own Pages, the ads that open with the same words.
     if (!raw.length) {
       const q = opening(ad.text);
       const known = rivals.filter((x) => samePage(x.name, ad.page) || (x.pages ?? []).some((p) => samePage(p.name, ad.page))).flatMap((x) => (x.pages ?? []).map((p) => p.id));
       const ids = [...new Set(known.length ? known : (await findPages(ad.page, token).catch(() => [])).map((p) => p.id))].slice(0, 10);
+      console.log("libinfo · pages", ad.page, ids.length, "· words", q);
       if (ids.length && q.split(" ").length >= 4) {
         const rows = await ask({ search_page_ids: JSON.stringify(ids), search_terms: q, search_type: "KEYWORD_EXACT_PHRASE", ad_active_status: "ALL", limit: "50" });
         const same = rows.filter((x) => x.id === metaId);
+        console.log("libinfo · found", rows.length, "· same id", same.length);
         if (same.length) raw = same;
         else { const t = norm(ad.text).slice(0, 40), close = rows.filter((x) => norm(x.ad_creative_bodies?.[0] ?? "").slice(0, 40) === t); raw = close.length ? close : rows; match = "words"; }
       }
     }
     const g = raw.length ? groupAds(raw, ad.page).sort((a, b) => (b.reach ?? 0) - (a.reach ?? 0))[0] : null;
+    if (!g && failed) return null;
     out = g ? infoOf(g, match) : none();
   }
   await write(brandId, keyOf(ad.id), out as unknown as Record<string, unknown>).catch(() => undefined);
