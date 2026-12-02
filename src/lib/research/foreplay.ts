@@ -159,6 +159,17 @@ export async function fpPageAds(brandId: string, pageId: string, name: string): 
   return ads;
 }
 
+/** One ad's raw category fields from Foreplay (1 credit) — to see their shape. */
+export async function fpRawTags(fid: string): Promise<Record<string, unknown> | null> {
+  if (!fpReady() || !/^[\w-]{1,80}$/.test(fid)) return null;
+  const j = await get<unknown>(`/api/ad/${encodeURIComponent(fid)}`, {});
+  const raw = (j && typeof j === "object" && "data" in (j as object) ? (j as { data: unknown }).data : j) as Record<string, unknown> | null;
+  const a = Array.isArray(raw) ? raw[0] : raw;
+  if (!a) return null;
+  const keep = ["id", "ad_id", "content_filter", "emotional_drivers", "persona", "niches", "categories", "product_category", "market_target", "creative_targeting", "display_format"];
+  return { ...Object.fromEntries(keep.map((k) => [k, a[k]])), keys: Object.keys(a) };
+}
+
 /** One ad, read fresh by Foreplay's own id (1 credit): today's media links, every card of a carousel, and the transcript with times. */
 export async function fpAd(id: string): Promise<(FpAd & { timed: string | null }) | null> {
   if (!fpReady() || !/^[\w-]{1,80}$/.test(id)) return null;
