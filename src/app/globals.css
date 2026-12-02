@@ -378,3 +378,36 @@ a.bt:hover { box-shadow: 0 0 0 1px var(--line-2), 0 8px 22px rgba(18,18,18,0.08)
 .fade-in { animation: fadeIn .9s ease-out .5s both; }
 .ring-in { animation: ringIn 1s cubic-bezier(.3,.6,.2,1) .35s both; }
 @media (prefers-reduced-motion: reduce) { .rise, .draw, .fade-in, .ring-in { animation: none; } }
+
+/* ---------- Dark shell (the Shopify / Foreplay pattern): a near-black frame and sidebar, the white sheet inset on it ----------
+   The sidebar gets its own dark values of the colour variables, so everything in it follows; the sheet keeps the light ones.
+   Menus and dialogs opened from the sidebar are light again. */
+.frame.dark { background: #0F0F0F; }
+html:has(.frame.dark), body:has(.frame.dark) { background: #0F0F0F; }
+.frame.dark > .sheet { border-color: transparent; box-shadow: 0 0 0 1px rgba(255,255,255,0.04); }
+.frame.dark .side, .frame.dark .rail {
+  --ink: #F3F2EF; --ink-2: #C4C1BB; --ink-3: #8C8984; --ink-4: #5F5D59;
+  --line: rgba(255,255,255,0.07); --line-2: rgba(255,255,255,0.11);
+  --sheet: #1C1C1C; --tray: #1A1A1A; --tray-2: #262626;
+  color: var(--ink);
+}
+.frame.dark .side .ni { color: #C9C6C0; }
+.frame.dark .side .ni svg { color: #8F8C86; }
+.frame.dark .side .ni:hover { background: rgba(255,255,255,0.06); color: #fff; }
+.frame.dark .side .ni.on { background: #2A2A2A; color: #fff; box-shadow: none; }
+.frame.dark .side .ni.on svg { color: #fff; }
+.frame.dark .side .nav-h { color: #77746F; }
+.frame.dark .side .nav-sub { border-left-color: rgba(255,255,255,0.09); }
+.frame.dark .side .switcher.boxed { background: #1B1B1B; border-color: rgba(255,255,255,0.07); box-shadow: none; }
+.frame.dark .side .switcher.boxed:hover { background: #222; }
+.frame.dark .side .input { background: #1B1B1B; border-color: rgba(255,255,255,0.07) !important; }
+.frame.dark .side .input:hover { background: #222; }
+.frame.dark .side .key { background: #262626; border-color: transparent; color: #8C8984; }
+.frame.dark .side .thumb, .frame.dark .rail .thumb { border-color: rgba(255,255,255,0.08); }
+.frame.dark .wordmark .m { background: #fff; }
+.frame.dark .wordmark .m svg { stroke: #121212; }
+.frame.dark .side .menu, .frame.dark .side .scrim, .frame.dark .rail .menu {
+  --ink: #121212; --ink-2: #55534F; --ink-3: #8B8883; --ink-4: #B5B2AC;
+  --line: #E7E5E1; --line-2: #D9D6D1; --sheet: #FFFFFF; --tray: #F7F6F4; --tray-2: #EFEEEB;
+  color: var(--ink);
+}

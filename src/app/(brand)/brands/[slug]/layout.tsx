@@ -4,7 +4,7 @@ import { SideSkeleton } from "@/components/shell/parts";
 
 export default function BrandLayout({ children, params }: LayoutProps<"/brands/[slug]">) {
   return (
-    <div className="frame">
+    <div className="frame dark">
       <Suspense fallback={<SideSkeleton />}>
         <BrandSide params={params} />
       </Suspense>

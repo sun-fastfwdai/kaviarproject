@@ -32,7 +32,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
   const rail = (
-    <aside className="col" style={{ width: 60, flexShrink: 0, alignItems: "center", padding: "14px 0 12px", gap: 12 }} aria-label="Navigation">
+    <aside className="col rail" style={{ width: 60, flexShrink: 0, alignItems: "center", padding: "14px 0 12px", gap: 12 }} aria-label="Navigation">
       <Link href="/brands" className="wordmark" style={{ padding: 0 }} title="All brands" aria-label="All brands">
         <div className="m" style={{ width: 22, height: 22, borderRadius: 6 }}>
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 4v16M18 4 8 12l10 8" /></svg>

@@ -4,7 +4,7 @@ import { SideSkeleton } from "@/components/shell/parts";
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="frame">
+    <div className="frame dark">
       <Suspense fallback={<SideSkeleton />}>
         <WorkspaceSide />
       </Suspense>
