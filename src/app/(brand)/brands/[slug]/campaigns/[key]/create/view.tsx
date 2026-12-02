@@ -153,7 +153,7 @@ function Studio(props: Props) {
   const node = (id: string, x: number, y: number): PipeNodeT => ({ id, type: "pipe", position: { x, y }, data: {} });
   const [nodes, setNodes, onNodesChange] = useNodesState<PipeNodeT>([
     ...([["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 600], ["brand", 0, 760], ["results", 0, 920], ["director", 450, 300], ["ads", 890, 230]] as const).map(([id, x, y]) => node(id, x, y)),
-    ...(character ? [node("character", 0, 1060)] : []), ...(signal ? [node("signal", 0, character ? 1210 : 1060)] : []),
+    ...(character ? [node("character", 0, 1140)] : []), ...(signal ? [node("signal", 0, character ? 1290 : 1140)] : []),
   ]);
   // An added input appears under the others, wired to the director, and the canvas moves to show it; removing it takes it away.
   const place = (id: "character" | "signal", on: boolean) => {
@@ -161,8 +161,8 @@ function Studio(props: Props) {
       const has = cur.some((x) => x.id === id);
       if (!on) return has ? cur.filter((x) => x.id !== id) : cur;
       if (has) return cur;
-      const low = Math.max(920, ...cur.filter((x) => x.position.x < 200).map((x) => x.position.y));
-      return [...cur, node(id, 0, low + 150)];
+      const low = Math.max(1100, ...cur.filter((x) => x.position.x < 200).map((x) => x.position.y + (x.measured?.height ?? 200)));
+      return [...cur, node(id, 0, low + 32)];
     });
     if (on) setTimeout(() => void flow.fitView({ nodes: [{ id }], padding: 0.6, maxZoom: 1, duration: 350 }), 60);
   };
@@ -276,14 +276,15 @@ function SignalPicker({ slug, signals, value, onChange, onClose }: { slug: strin
     <Modal icon={<Icon name="database" size={16} />} title="Aim the ads at" sub="A real number from your store — Remy writes every ad for those people" onClose={onClose} width={520}
       footer={<>{value && <button type="button" className="btn quiet sm" onClick={() => { onChange(null); onClose(); }}>No signal</button>}<span className="fill" /><button type="button" className="btn dark sm" onClick={onClose}>Done</button></>}>
       {!signals.length ? <div className="col g6" style={{ padding: 20, alignItems: "center", textAlign: "center" }}><span className="sm">No data signals yet</span><span className="xs i3">They come from your Shopify orders and customers</span><Link className="btn sm" href={`/brands/${slug}/integrations`}>Connect Shopify</Link></div>
-        : <div className="col g12" style={{ maxHeight: 440, overflowY: "auto" }}>{groups.map((g) => (
+        : <div className="col g12" style={{ maxHeight: 440, overflowY: "auto", padding: 3, margin: -3 }}>{groups.map((g) => (
           <div key={g} className="col g4"><span className="xs i3" style={{ fontWeight: 500 }}>{g}</span>
             {signals.filter((x) => (x.group || "Your data") === g).map((x) => { const on = value?.key === x.key; return (
-              <button key={x.key} type="button" aria-pressed={on} onClick={() => onChange(on ? null : x)} className="row g10 hv-card" style={{ padding: "9px 12px", borderRadius: 10, textAlign: "left", background: on ? "var(--tray)" : "#fff", boxShadow: on ? `0 0 0 1.5px ${COLOR.signal}` : "0 0 0 1px var(--line)" }}>
-                <span className="col fill" style={{ minWidth: 0, lineHeight: 1.35 }}><span className="sm w5">{x.data}</span>
-                  {(x.evidence ?? []).length > 0 && <span className="xs i3 ell">{(x.evidence ?? []).slice(0, 2).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>}</span>
-                {x.value && <span className="sm w5 tnum" style={{ flexShrink: 0 }}>{x.value}</span>}
-                {on ? <Icon name="check-circle" size={16} weight="fill" color={COLOR.signal} /> : <span style={{ width: 16, height: 16, borderRadius: 99, boxShadow: "inset 0 0 0 1.5px var(--line-2)" }} />}
+              <button key={x.key} type="button" aria-pressed={on} onClick={() => onChange(on ? null : x)} className="row top g10 hv-card" style={{ padding: "10px 12px", borderRadius: 10, textAlign: "left", background: on ? "var(--tray)" : "#fff", boxShadow: on ? `0 0 0 1.5px ${COLOR.signal}` : "0 0 0 1px var(--line)" }}>
+                <span className="col g2 fill" style={{ minWidth: 0, lineHeight: 1.35 }}>
+                  <span className="xs i3">{x.data}</span>
+                  {x.value && <span className="sm w5 i1 tnum">{x.value}</span>}
+                  {(x.evidence ?? []).length > 0 && <span className="xs i3">{(x.evidence ?? []).slice(0, 2).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>}</span>
+                <span style={{ paddingTop: 2, flexShrink: 0 }}>{on ? <Icon name="check-circle" size={16} weight="fill" color={COLOR.signal} /> : <span style={{ display: "block", width: 16, height: 16, borderRadius: 99, boxShadow: "inset 0 0 0 1.5px var(--line-2)" }} />}</span>
               </button>); })}
           </div>))}</div>}
     </Modal>
@@ -362,7 +363,8 @@ function Body({ id }: { id: string }) {
     </div>) : null;
   if (id === "signal") return s.signal ? (
     <div className="col g4">
-      <span className="row g8"><span className="sm w5 fill" style={{ minWidth: 0 }}>{s.signal.data}</span>{s.signal.value && <span className="sm w5 tnum" style={{ color: COLOR.signal }}>{s.signal.value}</span>}</span>
+      <span className="xs i3">{s.signal.data}</span>
+      {s.signal.value && <span className="sm w5 tnum" style={{ lineHeight: "18px" }}>{s.signal.value}</span>}
       {(s.signal.evidence ?? []).slice(0, 2).map(([k, v]) => <span key={k} className="row between xs"><span className="i3">{k}</span><span className="i2 tnum">{v}</span></span>)}
       <span className="xs i3">Remy aims every ad at these people</span>
     </div>) : null;
