@@ -224,7 +224,10 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
     ...(c.review != null ? { review: pick.reviews[c.review].text } : {}),
   }]));
   const was = (await read<SavedPlans>(brandId, "plans"))?.plans?.[p.key]?.mix;
-  await savePlanChoice(brandId, p.key, { mix: { rivals: pick.rivals.map((r) => r.id), reviews: pick.reviews, pictures: pick.pictures, character: pick.person?.id ?? null, signal: pick.signal ?? null, at: new Date().toISOString(), made: { ...(was?.made ?? {}), ...sources } } });
+  // Each ad's kind is kept, so the pipeline still says Video (or Carousel) for each ad once the page reloads.
+  const kinds = (pick.formats ?? []).slice(0, combos.length);
+  const one = kinds.length && kinds.every((k) => k === kinds[0]) ? kinds[0] : null;
+  await savePlanChoice(brandId, p.key, { mix: { rivals: pick.rivals.map((r) => r.id), reviews: pick.reviews, pictures: pick.pictures, format: one ?? was?.format ?? null, formats: kinds, character: pick.person?.id ?? null, signal: pick.signal ?? null, at: new Date().toISOString(), made: { ...(was?.made ?? {}), ...sources } } });
   return {
     batchId: batchId!, adIds,
     // Each ad is built on its competitor ad's layout: a screenshot the brand added, or the ad's own picture on Foreplay's link.
