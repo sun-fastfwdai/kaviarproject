@@ -190,7 +190,7 @@ function Studio(props: Props) {
       </div>
       {err && <div className="row g8 sm" style={{ padding: "8px 16px", background: "#FBEDE6", color: "#B4532A" }}><Icon name="warning-circle" size={14} weight="fill" color="#B4532A" />{err}</div>}
       <div className="row" style={{ flex: 1, minHeight: 0, alignItems: "stretch" }}>
-        <Inputs api={api} pickable={phase === "pick"} focus={focus} rivalsTotal={rivals.filter((r) => !r.id.startsWith("asset:")).length} picsTotal={allPics.length} />
+        <Inputs api={api} pickable={phase === "pick"} focus={focus} open={picker} rivalsTotal={rivals.filter((r) => !r.id.startsWith("asset:")).length} picsTotal={allPics.length} />
       <div style={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0 }}>
         <Ctx.Provider value={api}>
           <ReactFlow<PipeNodeT, PipeEdgeT> nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodesConnectable={false} elementsSelectable={false}
@@ -222,8 +222,10 @@ function Studio(props: Props) {
 }
 
 // ---------------------------------------------------------------- the inputs bar: every source feeding the ads, and what can be added
-function Inputs({ api: s, pickable, focus, rivalsTotal, picsTotal }: { api: Api; pickable: boolean; focus: (id: string) => void; rivalsTotal: number; picsTotal: number }) {
+function Inputs({ api: s, pickable, focus, open, rivalsTotal, picsTotal }: { api: Api; pickable: boolean; focus: (id: string) => void; open: Pick | null; rivalsTotal: number; picsTotal: number }) {
   const p = s.props;
+  const [last, setLast] = useState<string | null>(null);
+  const on = (id: string) => (open ?? last) === id; // the row being changed, or the one last pressed: a flat highlight, like a table row
   const pages = new Set(s.chosen.map((r) => r.page)).size;
   const rows: { id: Src; name: string; icon: IconName; sub: string; pick?: Pick; href?: string }[] = [
     { id: "product", name: "Product", icon: "box", sub: p.image ? `${p.product} · kept exact` : "No photo on Shopify" },
@@ -239,28 +241,29 @@ function Inputs({ api: s, pickable, focus, rivalsTotal, picsTotal }: { api: Api;
   ];
   const used = [...rows, ...adds].filter((r) => !s.empty(r.id)).length;
   const tile = (id: Src, icon: IconName) => <span style={{ width: 28, height: 28, borderRadius: 8, background: `${COLOR[id]}1A`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{id === "product" ? <ShopifyLogo size={13} /> : <Icon name={icon} size={14} color={COLOR[id]} />}</span>;
-  const rowStyle: React.CSSProperties = { width: "100%", minHeight: 50, padding: "7px 10px", borderRadius: 10, textAlign: "left", background: "transparent" };
+  const rowStyle = (id: string): React.CSSProperties => ({ width: "100%", minHeight: 50, padding: "7px 10px", borderRadius: 8, textAlign: "left", background: on(id) ? "var(--tray)" : "transparent" });
+  const press = (id: string, run: () => void) => { setLast(id); run(); };
   return (
     <aside className="col" aria-label="Inputs" style={{ width: 252, flexShrink: 0, borderRight: "1px solid var(--line)", background: "#fff", overflowY: "auto" }}>
       <div className="row g8" style={{ padding: "14px 14px 6px" }}><span className="sm w5 fill">Inputs</span><span className="xs i3 tnum">{used}/{rows.length + adds.length} in use</span></div>
       <div className="col" style={{ padding: "0 6px" }}>
         <span className="xs i3" style={{ padding: "8px 10px 4px", fontWeight: 500 }}>Sources</span>
-        {rows.map((r) => { const on = !s.empty(r.id), inner = <>
+        {rows.map((r) => { const has = !s.empty(r.id), inner = <>
           {tile(r.id, r.icon)}
-          <span className="col fill" style={{ minWidth: 0, lineHeight: 1.3 }}><span className="sm w5">{r.name}</span><span className="xs i3 ell" title={r.sub}>{r.sub}</span></span>
-          {on ? <Icon name="check-circle" size={15} weight="fill" color="#1F8A5B" /> : r.pick ? <span className="xs w5" style={{ color: "var(--blue)" }}>Add</span> : <span style={{ width: 10, height: 2, borderRadius: 2, background: "#D9D6D1" }} />}
+          <span className="col fill" style={{ minWidth: 0, lineHeight: 1.3 }}><span className="sm w5">{r.name}</span><span className="xs i3 ell">{r.sub}</span></span>
+          {has ? <Icon name="check-circle" size={15} weight="fill" color="#1F8A5B" /> : r.pick ? <span className="xs w5" style={{ color: "var(--blue)" }}>Add</span> : <span style={{ width: 10, height: 2, borderRadius: 2, background: "#D9D6D1" }} />}
         </>;
-          return r.href ? <Link key={r.id} href={r.href} className="row g10 hv-card" style={rowStyle}>{inner}</Link>
-            : <button key={r.id} type="button" className="row g10 hv-card" style={rowStyle} disabled={Boolean(r.pick) && !pickable} title={r.pick ? (on ? "Change" : "Pick") : "Show it on the canvas"} onClick={() => (r.pick ? s.open(r.pick) : focus(r.id))}>{inner}</button>; })}
+          return r.href ? <Link key={r.id} href={r.href} className="row g10 hv" style={rowStyle(r.id)}>{inner}</Link>
+            : <button key={r.id} type="button" className="row g10 hv" style={rowStyle(r.id)} disabled={Boolean(r.pick) && !pickable} onClick={() => press(r.id, () => (r.pick ? s.open(r.pick) : focus(r.id)))}>{inner}</button>; })}
         <span className="xs i3" style={{ padding: "14px 10px 4px", fontWeight: 500 }}>Add to the pipeline</span>
         {adds.map((r) => (
-          <div key={r.id} className="row g10 hv-card" style={{ ...rowStyle, padding: 0 }}>
-            <button type="button" className="row g10 fill" disabled={!pickable} onClick={() => s.open(r.id)} style={{ ...rowStyle, minWidth: 0 }} title={r.on ? "Change" : "Add"}>
+          <div key={r.id} className="row g10 hv" style={{ ...rowStyle(r.id), padding: 0 }}>
+            <button type="button" className="row g10 fill" disabled={!pickable} onClick={() => press(r.id, () => s.open(r.id))} style={{ ...rowStyle(r.id), background: "transparent", minWidth: 0 }}>
               {tile(r.id, r.icon)}
-              <span className="col fill" style={{ minWidth: 0, lineHeight: 1.3 }}><span className="sm w5">{r.name}</span><span className="xs i3 ell" title={r.sub}>{r.sub}</span></span>
+              <span className="col fill" style={{ minWidth: 0, lineHeight: 1.3 }}><span className="sm w5">{r.name}</span><span className="xs i3 ell">{r.sub}</span></span>
               {!r.on && <Icon name="plus" size={13} color="#8B8883" />}
             </button>
-            {r.on && <button type="button" aria-label={`Remove ${r.name}`} title="Remove" disabled={!pickable} onClick={() => s.remove(r.id)} style={{ width: 28, height: 28, marginRight: 8, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="x" size={12} color="#8B8883" /></button>}
+            {r.on && <button type="button" className="hv-2" aria-label={`Remove ${r.name}`} disabled={!pickable} onClick={() => s.remove(r.id)} style={{ width: 28, height: 28, marginRight: 8, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="x" size={12} color="#8B8883" /></button>}
           </div>))}
       </div>
       <span className="fill" />
@@ -276,10 +279,10 @@ function SignalPicker({ slug, signals, value, onChange, onClose }: { slug: strin
     <Modal icon={<Icon name="database" size={16} />} title="Aim the ads at" sub="A real number from your store — Remy writes every ad for those people" onClose={onClose} width={520}
       footer={<>{value && <button type="button" className="btn quiet sm" onClick={() => { onChange(null); onClose(); }}>No signal</button>}<span className="fill" /><button type="button" className="btn dark sm" onClick={onClose}>Done</button></>}>
       {!signals.length ? <div className="col g6" style={{ padding: 20, alignItems: "center", textAlign: "center" }}><span className="sm">No data signals yet</span><span className="xs i3">They come from your Shopify orders and customers</span><Link className="btn sm" href={`/brands/${slug}/integrations`}>Connect Shopify</Link></div>
-        : <div className="col g12" style={{ maxHeight: 440, overflowY: "auto", padding: 3, margin: -3 }}>{groups.map((g) => (
-          <div key={g} className="col g4"><span className="xs i3" style={{ fontWeight: 500 }}>{g}</span>
+        : <div className="col g16" style={{ maxHeight: 440, overflowY: "auto" }}>{groups.map((g) => (
+          <div key={g} className="col"><span className="xs i3" style={{ fontWeight: 500, padding: "0 12px 6px" }}>{g}</span>
             {signals.filter((x) => (x.group || "Your data") === g).map((x) => { const on = value?.key === x.key; return (
-              <button key={x.key} type="button" aria-pressed={on} onClick={() => onChange(on ? null : x)} className="row top g10 hv-card" style={{ padding: "10px 12px", borderRadius: 10, textAlign: "left", background: on ? "var(--tray)" : "#fff", boxShadow: on ? `0 0 0 1.5px ${COLOR.signal}` : "0 0 0 1px var(--line)" }}>
+              <button key={x.key} type="button" aria-pressed={on} onClick={() => onChange(on ? null : x)} className="row top g10 hv" style={{ padding: "10px 12px", borderRadius: 8, textAlign: "left", background: on ? "var(--tray)" : "transparent", borderTop: "1px solid var(--line)" }}>
                 <span className="col g2 fill" style={{ minWidth: 0, lineHeight: 1.35 }}>
                   <span className="xs i3">{x.data}</span>
                   {x.value && <span className="sm w5 i1 tnum">{x.value}</span>}

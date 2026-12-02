@@ -255,7 +255,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
                       <span className="sm" style={{ ...bubble, maxWidth: "84%", borderRadius: "16px 16px 16px 4px", background: t.bad ? "#FBEDE6" : "#fff", color: t.bad ? "#B4532A" : "var(--ink)", boxShadow: t.bad ? "none" : "0 0 0 1px var(--line), 0 4px 14px rgba(18,18,18,.05)" }}>{t.text}</span></div>
                     {t.options && i === lastAsk && !locked && <div className="row g6" style={{ flexWrap: "wrap", paddingLeft: 34 }}>
                       {t.options.map((o) => (
-                        <button key={o.label} type="button" onClick={() => answer(o)} className="row g8 hv-card" style={{ minHeight: 44, padding: o.image !== undefined || o.icon ? "5px 14px 5px 5px" : "5px 14px", borderRadius: 14, background: "#fff", textAlign: "left", boxShadow: "0 0 0 1px var(--line-2)" }}>
+                        <button key={o.label} type="button" onClick={() => answer(o)} className="row g8 hv" style={{ minHeight: 44, padding: o.image !== undefined || o.icon ? "5px 14px 5px 5px" : "5px 14px", borderRadius: 14, background: "#fff", textAlign: "left", boxShadow: "0 0 0 1px var(--line-2)" }}>
                           {o.image !== undefined && <Pic src={o.image} size={34} />}
                           {o.icon && <span style={{ width: 34, height: 34, borderRadius: 9, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={o.icon} size={15} color="#5F5D59" /></span>}
                           <span className="col" style={{ lineHeight: 1.25, minWidth: 0 }}><span className="sm w5" style={{ maxWidth: 280 }}>{o.label}</span>{o.sub && <span className="xs i3" style={{ maxWidth: 280 }}>{o.sub}</span>}</span>
@@ -273,7 +273,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
       <div style={{ flexShrink: 0, padding: "6px 24px 18px" }}>
         <div className="col g8" style={{ width: "100%", maxWidth: W, margin: "0 auto" }}>
           {ideas.length > 0 && <div className="row g6" style={{ flexWrap: "wrap" }}>
-            {ideas.map((x) => <button key={x.label} type="button" disabled={locked} onClick={() => (x.run ? x.run() : fileIn.current?.click())} className="row g6 hv-card" style={chip}>{x.icon && <Icon name={x.icon} size={12} color="#8B8883" />}{x.label}</button>)}
+            {ideas.map((x) => <button key={x.label} type="button" disabled={locked} onClick={() => (x.run ? x.run() : fileIn.current?.click())} className="row g6 hv" style={chip}>{x.icon && <Icon name={x.icon} size={12} color="#8B8883" />}{x.label}</button>)}
           </div>}
           {composer}
         </div>
