@@ -105,10 +105,11 @@ function Studio(props: Props) {
     const plan = r.plan, start = r.items.map((x) => ({ ...x, state: "draw" as const }));
     setPlan(plan);
     setDraws(start); setPhase("draw");
-    setWork({ who: "builder", what: start.length > n ? `Drawing ${n} ads — ${start.length} pictures — at once` : `Drawing ${start.length} ads at once`, usually: "Usually two to four minutes", since: Date.now() });
+    setWork({ who: "builder", what: start.length > n ? `Drawing ${n} ads — ${start.length} pictures — at once` : `Drawing ${start.length} ads at once`, usually: start.length > 6 ? "Usually five to eight minutes" : "Usually two to four minutes", since: Date.now() });
     const set = (k: number, v: Partial<Draw>) => setDraws((x) => x.map((d, j) => (j === k ? { ...d, ...v } : d)));
     // Otto scores each ad; under 85 he writes himself the fixes and it is drawn again — up to three times, aiming for 90. The best try is kept.
-    await Promise.all(start.map(async (d, k) => {
+    // Six pictures at a time (a carousel is three): the rest wait for a free place.
+    const one = async (d: Draw, k: number) => {
       const first = await draw(plan, d);
       if (first.error) { set(k, { state: "fail", error: first.error }); return; }
       let best = first, last = first;
@@ -124,7 +125,9 @@ function Studio(props: Props) {
       // The last try is the ad's picture on the server; an earlier, better one is put back.
       if (best !== last && best.image) { const id = /\/api\/assets\/([0-9a-f-]{36})/.exec(best.image)?.[1]; if (id) await draw(plan, d, undefined, id); }
       set(k, { state: "done", image: best.image, check: best.check ?? null, tries: undefined });
-    }));
+    };
+    const queue = start.map((d, k) => ({ d, k }));
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => { for (let x = queue.shift(); x; x = queue.shift()) await one(x.d, x.k); }));
     setPhase("done");
     setWork({ done: "Your ads are ready — say yes or no to each on the campaign" });
     router.refresh();
@@ -164,7 +167,7 @@ function Studio(props: Props) {
             <Panel position="bottom-left">
               <div className="row g8" style={{ padding: "8px 12px", background: "#fff", borderRadius: 10, boxShadow: "0 0 0 1px var(--line)" }}>
                 <AgentFace kind="builder" size={18} mood={busy ? "focus" : "happy"} />
-                <span className="xs i2">{phase === "pick" ? <><span className="w5 i1">{n} ads</span> · you approve each one</> : phase === "write" ? "Remy is writing, then Iris plans each picture…" : phase === "draw" ? "Drawing every ad at once · Otto checks each…" : <><span className="w5 i1">Done</span> · {draws.filter((d) => d.state === "done").length} of {draws.length} drawn</>}</span>
+                <span className="xs i2">{phase === "pick" ? <><span className="w5 i1">{n} ads</span> · you approve each one</> : phase === "write" ? "Remy is writing, then Iris plans each picture…" : phase === "draw" ? `Drawing ${draws.length > 6 ? "six pictures at a time" : "every ad at once"} · Otto checks each…` : <><span className="w5 i1">Done</span> · {draws.filter((d) => d.state === "done").length} of {draws.length} drawn</>}</span>
               </div>
             </Panel>
           </ReactFlow>

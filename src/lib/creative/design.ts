@@ -120,7 +120,7 @@ export async function layoutBatch(brandId: string, batchId: string, memberId: st
   opts: { plan?: string; vary?: boolean } = {}): Promise<{ made: number; error?: string }> { // plan: the campaign these cards belong to · vary: a different layout on every card
   const [batch] = await db.select().from(schema.adBatches).where(and(eq(schema.adBatches.id, batchId), eq(schema.adBatches.brandId, brandId)));
   const all = (await db.select().from(A).where(and(eq(A.batchId, batchId), ...(adIds?.length ? [inArray(A.id, adIds)] : []))))
-    .filter((a) => a.status !== "rejected" && (a.format === "static" || a.format === "carousel")).sort((x, y) => x.position - y.position);
+    .filter((a) => a.status !== "rejected" && (a.format === "static" || a.format === "carousel") && !a.design?.cards?.length).sort((x, y) => x.position - y.position); // a drawn carousel's cards are finished ads
   // A finished ad — made with its words designed in — is never drawn over.
   const done = new Set((await db.select({ id: schema.brandAssets.id }).from(schema.brandAssets).where(and(eq(schema.brandAssets.brandId, brandId), sql`coalesce((${schema.brandAssets.meta}->>'finished')::boolean, false)`))).map((x) => `/api/assets/${x.id}`));
   const ads = all.filter((a) => !done.has((a.imageUrl ?? "").split("?")[0]));
