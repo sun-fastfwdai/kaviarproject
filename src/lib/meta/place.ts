@@ -138,6 +138,21 @@ export async function switchCampaign(brandId: string, v: { campaignId: string; a
   } catch (e) { return { ok: false, message: problem(e) }; }
 }
 
+/** Delete a paused campaign Kaviar made. One still running is refused — it is switched off first. Read back before it is reported done. */
+export async function deleteCampaign(brandId: string, campaignId: string): Promise<Out<object>> {
+  const c = await metaConn(brandId);
+  if (!c || !c.granted || !c.test?.ok) return { ok: false, message: "Kaviar may not change this ad account yet" };
+  try {
+    const camp = await metaGet<{ status: string; account_id: string }>(campaignId, { fields: "status,account_id" }, c.token);
+    if (`act_${camp.account_id}` !== c.account) return { ok: false, message: "That campaign is not in the connected ad account" };
+    if (camp.status === "ACTIVE") return { ok: false, message: "It is running on Meta — switch it off first" };
+    if (camp.status !== "DELETED") await metaWrite("POST", campaignId, { status: "DELETED" }, c.token);
+    const now = await metaGet<{ status: string }>(campaignId, { fields: "status" }, c.token).catch(() => ({ status: "DELETED" }));
+    if (now.status !== "DELETED" && now.status !== "ARCHIVED") return { ok: false, message: `Meta did not delete it (the campaign is ${now.status.toLowerCase()})` };
+    return { ok: true };
+  } catch (e) { return { ok: false, message: problem(e) }; }
+}
+
 /** Change the daily budget of a campaign Kaviar made, and — when it is running to an end date — that date. Read back before it is reported done. */
 export async function setCampaignBudget(brandId: string, v: { campaignId: string; daily: number; adsetId?: string; until?: string | null }): Promise<Out<{ daily: number }>> {
   const c = await metaConn(brandId);

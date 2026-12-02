@@ -1,6 +1,6 @@
 import "server-only";
 import { category } from "../research/category";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { read, write } from "../seo/run";
 import { trend } from "../queries/growth";
@@ -127,7 +127,8 @@ export async function getPlans(brand: { id: string; currency: string | null; tim
     { key: "new", label: "New people", kind: "cold" as const, size: null },
   ] };
   // Kaviar doesn't suggest spending money to lose it: a new plan must at least pay for itself at the likely rates. One already under way stays.
-  const pays = list.filter((x) => x.stage !== "suggested" || x.reason === "own" || x.out[1].profit >= 0);
+  const gone = new Set(saved?.hidden ?? []); // deleted by the brand
+  const pays = list.filter((x) => !gone.has(x.key) && (x.stage !== "suggested" || x.reason === "own" || x.out[1].profit >= 0));
   const h = d.history, shop = { buyers: d.orders.buyers, repeaters: d.orders.repeaters, lapsed: d.orders.lapsed, adDays: h?.days ?? 0, adSpend: h?.spend ?? 0, adBack: h && h.spend > 0 ? h.value / h.spend : null };
   return { list: rankPlans(pays), options, shop, input: rest, minBudget: round(p.minToLearn), currency, level: levelOf(d.history), sales: { ...sales, on: sr.on, why: sr.why }, target, loose };
 }
@@ -169,6 +170,19 @@ export async function removeOwnPlan(brandId: string, key: string): Promise<void>
   const cur = (await read<SavedPlans>(brandId, KEY)) ?? {}, plans = { ...(cur.plans ?? {}) };
   delete plans[key];
   await write(brandId, KEY, { ...cur, own: (cur.own ?? []).filter((x) => x.key !== key), plans });
+}
+
+/**
+ * A campaign deleted by the brand: its settings, and its ads (every batch made for it — the pictures stay in Brand assets). A suggestion
+ * of Kaviar's is remembered as deleted, so it isn't suggested again. Its Meta campaign, if it has one, is deleted there first by the caller.
+ */
+export async function dropPlan(brandId: string, p: PlanCard): Promise<void> {
+  const cur = (await read<SavedPlans>(brandId, KEY)) ?? {}, plans = { ...(cur.plans ?? {}) };
+  delete plans[p.key];
+  const own = p.key.startsWith("own:");
+  await write(brandId, KEY, { ...cur, own: (cur.own ?? []).filter((x) => x.key !== p.key), plans, ...(own ? {} : { hidden: [...new Set([...(cur.hidden ?? []), p.key])].slice(-200) }) });
+  const signal = p.c.signal ?? (own ? p.key : null);
+  if (signal) await db.delete(schema.adBatches).where(and(eq(schema.adBatches.brandId, brandId), eq(schema.adBatches.signal, signal)));
 }
 
 /** Everything one plan's page shows beyond the plan itself: its ads, what its Meta campaign has done, and what Autopilot is doing about it. */

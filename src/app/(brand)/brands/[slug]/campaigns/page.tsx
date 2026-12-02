@@ -37,6 +37,7 @@ export default async function CampaignsPage({ params, searchParams }: PageProps<
       ads, review: p.ads?.review ?? 0, daily: line?.daily ?? p.meta?.daily ?? p.budget / Math.max(1, p.days),
       results: line ? { spend: line.spend, orders: line.orders, revenue: line.revenue, clicks: line.clicks } : null,
       toggle: p.meta && placed ? { on: status === "active", daily: p.meta.daily, days: p.days, spent: line?.spend ?? 0 } : null,
+      onMeta: Boolean(p.meta),
       action: status === "recommended" || (status === "draft" && !ads) ? { label: "Create ads", href: `${page}/create` } : status === "review" ? { label: `Review ${p.ads?.review ?? ""}`.trim(), href: page } : status === "ready" ? { label: "Publish", href: page } : null,
     });
   }

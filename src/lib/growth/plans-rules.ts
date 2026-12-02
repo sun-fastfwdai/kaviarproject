@@ -34,7 +34,8 @@ export type DataSignal = { key: string; data: string; value: string | null; evid
 /** What a campaign's ads are: one picture, a carousel of 3 cards, or a short video. */
 export type AdKind = "static" | "carousel" | "video";
 export type Mix = { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; format?: AdKind | null; character?: string | null; signal?: DataSignal | null; at?: string; made?: Record<string, MixSource> }; // a review: a pasted line (older) or a found one with its source
-export type SavedPlans = { target?: number; plans?: Record<string, { budget?: number; days?: number; approvedAt?: string; by?: string; meta?: OnMeta; brief?: Brief; mix?: Mix }>; own?: OwnPlan[] };
+export type SavedPlans = { target?: number; plans?: Record<string, { budget?: number; days?: number; approvedAt?: string; by?: string; meta?: OnMeta; brief?: Brief; mix?: Mix }>; own?: OwnPlan[];
+  hidden?: string[] }; // Kaviar's suggestions the brand deleted — not suggested again
 
 // ---------------------------------------------------------------- the calendar
 export type Moment = { key: string; name: string; date: string; days: number };

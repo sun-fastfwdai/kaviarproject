@@ -9,8 +9,8 @@ import { sendShots } from "../creative/shoots/actions";
 import { aiReady } from "@/lib/ai/client";
 import { deleteAssets, saveAsset } from "@/lib/assets/storage";
 import { imageSize } from "@/lib/creative/higgsfield";
-import { addOwnPlan, briefView, getPlans, planAds, planBrief, planMarket, productLink, removeOwnPlan, savePlanChoice, saveTarget, setOwnAudience } from "@/lib/growth/plans";
-import { makeAd, makeAdSet, metaReady, sendPicture, setCampaignBudget, switchCampaign, type Ready } from "@/lib/meta/place";
+import { addOwnPlan, briefView, dropPlan, getPlans, planAds, planBrief, planMarket, productLink, removeOwnPlan, savePlanChoice, saveTarget, setOwnAudience } from "@/lib/growth/plans";
+import { deleteCampaign, makeAd, makeAdSet, metaReady, sendPicture, setCampaignBudget, switchCampaign, type Ready } from "@/lib/meta/place";
 import { countriesIn, countryFor, countryNames } from "@/lib/meta/place-rules";
 import { placeAdvice } from "@/lib/meta/places";
 import type { PlaceAdvice } from "@/lib/meta/places-rules";
@@ -315,6 +315,23 @@ export async function deleteOwnPlan(slug: string, key: string): Promise<void> {
   if (!key.startsWith("own:")) return;
   await removeOwnPlan((await getBrand(slug)).id, key);
   fresh(slug);
+}
+
+/**
+ * Delete a campaign from the Campaigns table: on Meta first when it is there (only once it's switched off — Meta keeps its results in
+ * Ads Manager), then in Kaviar with its ads. Nothing is removed in Kaviar if Meta refuses.
+ */
+export async function deletePlan(slug: string, key: string): Promise<{ error?: string }> {
+  await requireMember();
+  const { brand, p } = await planOf(slug, key);
+  if (!p) return { error: "That campaign is no longer there." };
+  if (p.meta?.campaignId) {
+    const r = await deleteCampaign(brand.id, p.meta.campaignId);
+    if (!r.ok) return { error: said(r.message) };
+  }
+  await dropPlan(brand.id, p);
+  fresh(slug);
+  return {};
 }
 
 // ---------------------------------------------------------------- what the brand gives Remy to work from

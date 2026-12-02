@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { RangeTabs } from "@/components/ui";
-import { switchPlan } from "./actions";
+import { deletePlan, switchPlan } from "./actions";
 
 /**
  * Campaigns as an ad platform shows them: a filter for what is running, paused, still a draft or suggested by Kaviar, and one row a
@@ -19,6 +19,7 @@ export type Row = {
   results: { spend: number; orders: number; revenue: number; clicks: number } | null; // null: it has never been on Meta
   toggle: { on: boolean; daily: number; days: number; spent: number } | null; // Kaviar can switch it on or off
   action: { label: string; href: string } | null;
+  onMeta?: boolean; // a Kaviar campaign with a campaign on Meta (deleted there too)
 };
 const STATUS: Record<Status, { label: string; dot: string; color: string }> = {
   active: { label: "Active", dot: "#34C77B", color: "var(--green)" },
@@ -31,7 +32,7 @@ const STATUS: Record<Status, { label: string; dot: string; color: string }> = {
 const TABS = [["all", "All"], ["active", "Active"], ["paused", "Paused"], ["draft", "Drafts"], ["recommended", "Recommended"]] as const;
 type Tab = (typeof TABS)[number][0];
 const inTab = (r: Row, t: Tab) => t === "all" || (t === "draft" ? ["draft", "review", "ready"].includes(r.status) : r.status === t);
-const COLS = "40px minmax(220px, 2.6fr) 124px 56px 88px 80px 60px 88px 64px 108px";
+const COLS = "40px minmax(220px, 2.6fr) 124px 56px 88px 80px 60px 88px 64px 140px";
 
 type Props = { slug: string; currency: string; days: number; rows: Row[]; hasMeta: boolean };
 export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
@@ -42,6 +43,9 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
   const [view, setView] = useState<"board" | "table">("table"); // rows by default, cards on request
   const [flip, setFlip] = useState<Row | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [menu, setMenu] = useState<string | null>(null); // the row whose ⋯ menu is open
+  const [del, setDel] = useState<Row | null>(null); // the campaign being deleted
+  const ask = (r: Row) => { setMenu(null); setErr(null); setDel(r); };
   const create = () => router.push(`${base}/campaigns/new`); // a new campaign starts as a conversation with Remy
   const usd = (v: number, cents = false) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: cents ? 2 : 0, minimumFractionDigits: 0 }).format(v);
   const shown = useMemo(() => rows.filter((r) => inTab(r, tab) && (!q || `${r.name} ${r.sub}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
@@ -70,7 +74,7 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
             <RangeTabs base={`${base}/campaigns`} days={days} />
             <div className="seg" role="radiogroup" aria-label="View">{([["table", "rows", "Rows"], ["board", "squares", "Cards"]] as const).map(([k, ic, t]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={`o${view === k ? " on" : ""}`} onClick={() => setView(k)}><Icon name={ic} size={13} />{t}</button>)}</div>
           </div>
-          {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onCreate={create} empty={!rows.length} /> : <>
+          {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onDelete={ask} onCreate={create} empty={!rows.length} /> : <>
 
           <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1000 }}>
             <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
@@ -103,7 +107,9 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
                 <span className="sm tnum" style={{ textAlign: "right" }}>{x ? x.orders : <span className="i3">–</span>}</span>
                 <span className="sm tnum w5" style={{ textAlign: "right" }}>{x ? usd(x.revenue) : <span className="i3">–</span>}</span>
                 <span className="sm tnum w5" style={{ textAlign: "right", color: ret == null ? "var(--ink-3)" : ret >= 1 ? "var(--green)" : "var(--red)" }}>{ret == null ? "–" : `${ret.toFixed(2)}×`}</span>
-                <span style={{ display: "flex", justifyContent: "flex-end" }}>{r.action ? <Link className={`btn sm${r.status === "recommended" ? " dark" : ""}`} href={r.action.href}>{r.action.label}</Link> : <Link className="btn quiet sm" href={r.href} target={r.external ? "_blank" : undefined} rel={r.external ? "noreferrer" : undefined}>Open<Icon name={r.external ? "external" : "arrow-r"} size={11} /></Link>}</span>
+                <span className="row g4" style={{ justifyContent: "flex-end", position: "relative" }}>{r.action ? <Link className={`btn sm${r.status === "recommended" ? " dark" : ""}`} href={r.action.href}>{r.action.label}</Link> : <Link className="btn quiet sm" href={r.href} target={r.external ? "_blank" : undefined} rel={r.external ? "noreferrer" : undefined}>Open<Icon name={r.external ? "external" : "arrow-r"} size={11} /></Link>}
+                  {!r.external ? <button type="button" className="btn quiet sm ic" aria-label={`More for ${r.name}`} onClick={() => setMenu(menu === r.key ? null : r.key)} style={{ width: 28, padding: 0 }}><Icon name="more" size={15} /></button> : <span style={{ width: 28 }} />}
+                  {menu === r.key && <RowMenu row={r} onDelete={ask} onClose={() => setMenu(null)} />}</span>
               </div>); })}
             {shown.some((r) => r.results) && (() => { const ret = back(sum.spend, sum.revenue); return (
               <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 44, alignItems: "center", background: "var(--tray)" }}>
@@ -118,6 +124,24 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
         </div>
         {!hasMeta && <Link href={`${base}/integrations`} className="row g8 sm i2" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--tray)" }}><Icon name="facebook" size={14} />Connect Meta to publish campaigns and see their results<Icon name="arrow-r" size={11} /></Link>}
       </div>
+
+      {del && <Modal icon={<Icon name="trash" size={16} color="var(--red)" />} title="Delete this campaign?" sub={del.name} onClose={() => setDel(null)} width={460}
+        footer={<><button type="button" className="btn quiet" onClick={() => setDel(null)}>Cancel</button>
+          <button type="button" className="btn" disabled={busy || del.status === "active"} style={{ background: "var(--red)", color: "#fff", borderColor: "var(--red)" }}
+            onClick={() => start(async () => { const r = await deletePlan(slug, del.key); if (r.error) setErr(r.error); else { setDel(null); router.refresh(); } })}>
+            {busy && <Icon name="spinner" size={13} className="spin" color="#fff" />}Delete</button></>}>
+        <div className="col g6">
+          {(del.status === "active"
+            ? [["warning", "Running on Meta — switch it off first"]]
+            : [
+              ...(del.ads ? [["trash", `${del.ads} ad${del.ads === 1 ? "" : "s"} deleted`]] : []),
+              ...(del.onMeta ? [["facebook", "Deleted on Meta too · can’t be switched back on"], ["chart-bar", "Its results stay in Ads Manager"]] : []),
+              ...(del.status === "recommended" ? [["blocked", "Kaviar won’t suggest it again"]] : []),
+              ["image", "Pictures stay in Brand assets"],
+            ]).map(([i, t]) => <span key={t} className="row g8 sm i2"><Icon name={i as "trash"} size={14} color={i === "trash" || i === "warning" ? "var(--red)" : "var(--ink-3)"} />{t}</span>)}
+          {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
+        </div>
+      </Modal>}
 
       {flip?.toggle && <Modal icon={<Icon name={flip.toggle.on ? "pause" : "play"} size={16} />} title={flip.toggle.on ? "Pause this campaign" : "Switch this campaign on"} sub={flip.name} onClose={() => setFlip(null)} width={440}
         footer={<><button type="button" className="btn quiet" onClick={() => setFlip(null)}>Cancel</button>
@@ -137,7 +161,19 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
  * Campaigns as cards, the way Cuttable shows briefs: each one's own ads as pictures, where it stands, and what it has brought back.
  * The switch turns a published campaign on or off; the button is its next step.
  */
-function Board({ rows, usd, busy, onFlip, onCreate, empty }: { rows: Row[]; usd: (v: number, cents?: boolean) => string; busy: boolean; onFlip: (r: Row) => void; onCreate: () => void; empty: boolean }) {
+/** A campaign's ⋯ menu: what can be done to it beyond its main button. A click anywhere else closes it. */
+function RowMenu({ row, onDelete, onClose }: { row: Row; onDelete: (r: Row) => void; onClose: () => void }) {
+  return (
+    <>
+      <button type="button" aria-label="Close" onClick={onClose} style={{ position: "fixed", inset: 0, background: "transparent", border: 0, zIndex: 20, cursor: "default" }} />
+      <span className="col" style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 21, minWidth: 190, padding: 4, borderRadius: 10, background: "#fff", boxShadow: "0 0 0 1px var(--line), 0 10px 28px rgba(18,18,18,.12)" }}>
+        <button type="button" className="row g8 sm hv" onClick={() => onDelete(row)} style={{ height: 34, padding: "0 10px", borderRadius: 7, color: "var(--red)", textAlign: "left" }}>
+          <Icon name="trash" size={14} color="var(--red)" />Delete campaign</button>
+      </span>
+    </>);
+}
+
+function Board({ rows, usd, busy, onFlip, onDelete, onCreate, empty }: { rows: Row[]; usd: (v: number, cents?: boolean) => string; busy: boolean; onFlip: (r: Row) => void; onDelete: (r: Row) => void; onCreate: () => void; empty: boolean }) {
   if (!rows.length) return <div className="col g8" style={{ padding: "48px 16px", alignItems: "center" }}>
     <span className="sm i2">{empty ? "No campaigns yet" : "Nothing here"}</span>{empty && <button type="button" className="btn dark sm" onClick={onCreate}><Icon name="plus" size={12} color="#fff" />Create campaign</button>}</div>;
   return (
@@ -179,7 +215,8 @@ function Board({ rows, usd, busy, onFlip, onCreate, empty }: { rows: Row[]; usd:
                 </span>))}
             </div>
             <div className="row between g8" style={{ padding: "12px 14px 14px", marginTop: "auto" }}>
-              <span className="xs i3 tnum">{x && r.daily ? `${usd(r.daily)}/day` : r.review ? `${r.review} new ad${r.review === 1 ? "" : "s"} to review` : ""}</span>
+              <span className="row g6"><span className="xs i3 tnum">{x && r.daily ? `${usd(r.daily)}/day` : r.review ? `${r.review} new ad${r.review === 1 ? "" : "s"} to review` : ""}</span>
+                {!r.external && <button type="button" className="btn quiet sm ic" aria-label={`Delete ${r.name}`} title="Delete campaign" onClick={() => onDelete(r)} style={{ width: 26, height: 26, padding: 0 }}><Icon name="trash" size={13} color="var(--ink-3)" /></button>}</span>
               {r.action ? <Link className={`btn sm${r.status === "recommended" || r.status === "review" || r.status === "ready" ? " dark" : ""}`} href={r.action.href}>{r.action.label}<Icon name="arrow-r" size={11} color={r.status === "recommended" || r.status === "review" || r.status === "ready" ? "#fff" : undefined} /></Link>
                 : <Link className="btn sm" {...go}>Open<Icon name={r.external ? "external" : "arrow-r"} size={11} /></Link>}
             </div>
