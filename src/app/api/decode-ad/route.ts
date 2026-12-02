@@ -1,0 +1,37 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { requireMember } from "@/lib/auth";
+import { aiReady } from "@/lib/ai/client";
+import { getBrand } from "@/lib/queries/brands";
+import { decodeAd, getDecoded, type DecodeIn } from "@/lib/research/decode";
+
+export const maxDuration = 300; // a video is watched through ffmpeg (frames and cuts) before Iris reads it
+
+// Media are read only from where competitor ads live: Foreplay's storage and Meta's CDN.
+const HOSTS = /^https:\/\/([a-z0-9-]+\.)*(foreplay\.co|storage\.googleapis\.com|fbcdn\.net|cdninstagram\.com)\//i;
+const url = (v: unknown) => (typeof v === "string" && v.length < 2000 && HOSTS.test(v) ? v : null);
+const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+
+/**
+ * Iris decodes one competitor ad the brand picked: its angle, hook, camera and edit. `peek` only returns a breakdown already made.
+ * Signed-in members of the brand only. A route, not a server action, so several ads decode at once.
+ */
+export async function POST(req: NextRequest) {
+  await requireMember();
+  const b = (await req.json().catch(() => null)) as { slug?: string; ad?: Record<string, unknown>; force?: boolean; peek?: boolean } | null;
+  const a = b?.ad;
+  const id = str(a?.id, 140);
+  if (!b?.slug || !a || !/^(fp:[\w-]{1,80}|asset:[0-9a-f-]{36}|[\w:.-]{1,120})$/i.test(id)) return NextResponse.json({ error: "Missing ad." }, { status: 400 });
+  const brand = await getBrand(String(b.slug));
+  if (b.peek) return NextResponse.json({ decoded: await getDecoded(brand.id, id) });
+  if (!aiReady()) return NextResponse.json({ error: "Iris needs the Claude API key." });
+  const kind = (["image", "video", "carousel", "text"] as const).find((k) => k === a.kind) ?? "text";
+  const ad: DecodeIn = {
+    id, page: str(a.page, 60) || "A competitor", text: str(a.text, 800), title: str(a.title, 160) || null,
+    days: typeof a.days === "number" && Number.isFinite(a.days) ? Math.round(a.days) : null, running: a.running === true, kind,
+    asset: typeof a.asset === "string" && /^[0-9a-f-]{36}$/i.test(a.asset) ? a.asset : null,
+    image: url(a.image), video: url(a.video), says: str(a.says, 1500) || null,
+    cards: (Array.isArray(a.cards) ? a.cards : []).map(url).filter((u): u is string => Boolean(u)).slice(0, 8),
+  };
+  const decoded = await decodeAd(brand.id, ad, b.force === true).catch((e: Error) => { console.error("decode", e.message.slice(0, 160)); return null; });
+  return NextResponse.json(decoded ? { decoded } : { error: "Iris couldn’t read this ad — try again." });
+}

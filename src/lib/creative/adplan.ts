@@ -33,7 +33,8 @@ const STOCK = ["Elevate your routine", "Discover the difference", "Unlock your g
 
 /** `templates` = imported ads the brand wants its own to be built like: each concept follows one, in turn. */
 /** `adIds` = plan only these ads of the batch, in this order. `templateFor` = the template for each of those ads by position (null: none). */
-export type PlanIn = { product: string; imageUrl: string; n: number; forBatch?: string | null; look?: string | null; person?: boolean; templates?: string[]; adIds?: string[]; templateFor?: (string | null)[] };
+/** `directionFor` = for each of those ads, Iris's breakdown of the competitor ad it is built on (camera, edit, layout), or null. */
+export type PlanIn = { product: string; imageUrl: string; n: number; forBatch?: string | null; look?: string | null; person?: boolean; templates?: string[]; adIds?: string[]; templateFor?: (string | null)[]; directionFor?: (Record<string, unknown> | null)[] };
 type Line = { id: string; headline: string; hook: string; text: string };
 
 const title = (v: string) => v.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
@@ -159,12 +160,13 @@ ART DIRECTION — every ad a different picture: no two share a set, a palette or
 - palette: three or four colours with hex and where each sits; built from the pack's own colours plus ONE tone that fits this idea. A different lead colour for every ad.
 - type: 12–25 words — the typeface style (e.g. high-contrast serif, grotesque sans), weights, case, and how headline, sub and callouts differ in size.
 - layout: 20–40 words — where the pack, the headline, the sub and the callouts sit (thirds, left/right, top/bottom), what stays empty, and one bold decision of scale or crop.
-Use only the facts given. Never invent a benefit, result, percentage, price, discount, certification, rating, award or testimonial; nothing from the "never" list; no before-and-after. If teamLook is given, at most one ad may follow it.${tpl.length ? `
+Use only the facts given. Never invent a benefit, result, percentage, price, discount, certification, rating, award or testimonial; nothing from the "never" list; no before-and-after. If teamLook is given, at most one ad may follow it.
+DECODED. An idea with "decodedCompetitorAd" is built on a competitor ad that kept running, as Iris broke it down. Its scene and light follow that camera direction — the same shot size, camera height and angle, kind of light and kind of setting, and a person only where it has one — and its layout and type follow that layout and its on-screen text treatment. Rebuilt for this product and this brand's colours; never its brand, words or product.${tpl.length ? `
 TEMPLATES. The brand chose ${tpl.length} finished ad${tpl.length > 1 ? "s" : ""} as templates, shown first — its own imports or competitors' ads that kept running. Each idea that names a template ("template") must be built on it; an idea with none is free. For that ad, layout and type DESCRIBE the template's own structure exactly — where its product, headline, supporting line and callouts sit, their relative sizes, its typeface style and hierarchy, how much is left empty — and scene is the kind of picture the template uses (a flat colour field stays a flat colour field; a styled set stays a styled set), rebuilt for this product and this idea. Write only as many callouts as the template has places for. Take the structure only: never its brand, logo, words, product or people. Ads on the same template still differ in colour and scene.` : ""}`,
     content: [...shown, { type: "text" as const, text: JSON.stringify({
       brand: iris.brand || x.brand, pack: iris.pack, formula: iris.formula || null, voice: iris.voice, audience: iris.audience,
       facts: facts.map((f) => f.fact), never: iris.never, brandColours: palette, teamLook: input.look || null, withPerson: Boolean(input.person),
-      ideas: ideas.map((d, i) => { const t = templateFor(i); return { ad: i + 1, ...d, ...(t ? { template: tpl.indexOf(t) + 1 } : {}) }; }),
+      ideas: ideas.map((d, i) => { const t = templateFor(i), dir = input.directionFor?.[i] ?? null; return { ad: i + 1, ...d, ...(t ? { template: tpl.indexOf(t) + 1 } : {}), ...(dir ? { decodedCompetitorAd: { camera: dir.camera, layout: dir.layout, edit: dir.edit } } : {}) }; }),
       campaignAds: lines.map((l, i) => ({ ad: i + 1, headline: l.headline, hook: l.hook })),
     }) }],
     schema: z.object({ ads: z.array(z.object({

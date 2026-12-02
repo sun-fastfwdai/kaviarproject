@@ -389,7 +389,7 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   if (note !== b.note) await savePlanChoice(brand.id, key, { brief: { ...b, note } });
   const w = await writeMix(brand.id, me.id, p, { rivals, reviews, pictures, note, count });
   if ("error" in w) return { error: w.error };
-  const plan = await planCreative(brand.id, { product: p.c.product, imageUrl: p.image, n: w.adIds.length, forBatch: w.batchId, adIds: w.adIds, templateFor: w.templateFor });
+  const plan = await planCreative(brand.id, { product: p.c.product, imageUrl: p.image, n: w.adIds.length, forBatch: w.batchId, adIds: w.adIds, templateFor: w.templateFor, directionFor: w.directionFor });
   fresh(slug);
   return { plan, items: w.adIds.map((adId, i) => ({ i: plan.concepts.findIndex((c) => c.adId === adId) >= 0 ? plan.concepts.findIndex((c) => c.adId === adId) : i, adId, ref: w.templateFor[i] ? null : w.refs[i] })) };
 }

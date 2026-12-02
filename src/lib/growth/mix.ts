@@ -18,6 +18,7 @@ import type { Quote } from "./reviews-rules";
 import { storeImages } from "../shopify/media";
 import { keepInstagramPost, type IgFeed } from "../meta/instagram";
 import { fpCompetitorAds, fpReady, imageOk, plainText } from "../research/foreplay";
+import { decodeAd, direction, getDecoded } from "../research/decode";
 import { getCompete } from "../seo/bench";
 
 /**
@@ -117,8 +118,11 @@ const letter = (i: number) => String.fromCharCode(65 + i);
  * Remy writes one ad per pairing and files them in the campaign's batch (a new one when it has none), each with where it came from.
  * Returns the new ads in order, the competitor picture each ad's layout follows, and the brand picture it takes its look from.
  */
-export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[] } | { error: string }> {
+export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[]; directionFor: (ReturnType<typeof direction>)[] } | { error: string }> {
   const combos = mixCombos(pick.rivals.length, pick.reviews.length, pick.count);
+  // Iris's breakdown of each competitor ad (made when the brand picked it; made now if not yet).
+  const decodes = await Promise.all(pick.rivals.map((r) => getDecoded(brandId, r.id)
+    .then((d) => d ?? Promise.race([decodeAd(brandId, r), new Promise<null>((ok) => setTimeout(() => ok(null), 75_000))])).catch(() => null)));
   const [ctx, market, shown] = await Promise.all([
     brandContext(brandId), marketContext(brandId, p.c.product).catch(() => null),
     pick.rivals.some((r) => r.asset) ? readAssets(and(eq(schema.brandAssets.brandId, brandId), inArray(schema.brandAssets.id, pick.rivals.map((r) => r.asset).filter((x): x is string => Boolean(x))))).catch(() => []) : Promise.resolve([]),
@@ -133,7 +137,7 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
   });
   const out = await ask("remy", {
     system: `You are Remy, Kaviar's creative director. You write ${combos.length} static Facebook and Instagram ads for one campaign of a brand. The brand chose what to build them from, and each ad has its own recipe in "ads":
-- competitorAd: an ad a competitor kept paying for (it ran for the days shown — the nearest public sign it sells). Take its STRUCTURE only: the kind of hook (a question, a blunt claim, a problem called out, a number, a routine), its angle and the order of its ideas. Never copy its sentences, brand, product, claims or offer. When its picture is shown, this ad's picture will be built on that layout — write words that fit it.
+- competitorAd: an ad a competitor kept paying for (it ran for the days shown — the nearest public sign it sells). Take its STRUCTURE only: the kind of hook (a question, a blunt claim, a problem called out, a number, a routine), its angle and the order of its ideas. Never copy its sentences, brand, product, claims or offer. When its picture is shown, this ad's picture will be built on that layout — write words that fit it. "decoded" is Iris's breakdown of it — its angle, hook, proof, camera, edit beats and layout: build this ad's hook on the same kind of opening and its angle on the same kind of idea, for this brand's product.
 - review: what a real customer said about this brand. When "mayQuote" is true (the brand's own store published it), use it as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. When it is false (a public site such as Trustpilot or Reddit), take its point as the proof but say it in the ad's own words — no quotation marks, never name the site or the person. Never change, merge or invent what a customer said; never add a name or a star rating.
 - review with "need" instead of words: something competitors' buyers praise, complain about or still want. This ad answers that need for this brand's product — in the ad's own words, never naming or hinting at the competitor or its buyers.
 - With neither, choose a distinct angle yourself.
@@ -142,7 +146,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
       brand: ctx.brand, product: p.c.product, campaign: { title: p.title, why: p.why, audience: p.c.why },
       guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
       ads: combos.map((c, i) => ({ ad: i + 1,
-        competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}) } : null,
+        competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}), ...(decodes[c.rival] ? { decoded: direction(decodes[c.rival]) } : {}) } : null,
         review: c.review != null ? (pick.reviews[c.review].kind === "need" ? { need: pick.reviews[c.review].text } : { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source }) : null })),
     }) }],
     schema: MixOut,
@@ -176,6 +180,8 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
     // Each ad is built on its competitor ad's layout: a screenshot the brand added, or the ad's own picture on Foreplay's link.
     templateFor: list.map(({ c }) => { const r = c.rival != null ? pick.rivals[c.rival] : null; return r ? r.asset ?? (r.image ? `url:${r.image}` : null) : null; }),
     refs: list.map((_, i) => (pick.pictures.length ? pick.pictures[i % pick.pictures.length] : null)),
+    // Each ad's picture follows its competitor ad's camera and layout as Iris decoded them.
+    directionFor: list.map(({ c }) => (c.rival != null ? direction(decodes[c.rival]) : null)),
   };
 }
 

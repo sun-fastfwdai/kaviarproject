@@ -16,6 +16,7 @@ import type { PicSource, PicturePick, RivalPick } from "@/lib/growth/mix";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import type { AdPlan } from "@/lib/db/schema";
 import { better, passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
+import type { Decoded } from "@/lib/research/decode";
 import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPicture } from "../../actions";
 
 /**
@@ -42,6 +43,7 @@ const SEL = "#1AA7C8";
 type Api = {
   props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: Quote[]; pics: PicturePick[]; draws: Draw[]; plan: AdPlan | null;
   setCount: (n: number) => void; open: (k: "rivals" | "reviews" | "pictures") => void; review: () => void; empty: (k: Src) => boolean;
+  decoded: Record<string, Decoded | "fail">; openSheet: (id: string) => void;
 };
 const Ctx = createContext<Api | null>(null);
 const useApi = () => useContext(Ctx)!;
@@ -56,6 +58,16 @@ function Studio(props: Props) {
   const [extra, setExtra] = useState<RivalPick[]>([]);
   const rivals = useMemo(() => [...extra, ...all], [extra, all]);
   const [picked, setPicked] = useState<string[]>((saved?.rivals ?? []).filter((id) => all.some((r) => r.id === id)).slice(0, MAX_RIVALS));
+  // Iris decodes each picked competitor ad in the background (angle, hook, camera, edit); a breakdown already made comes back at once.
+  const [decoded, setDecoded] = useState<Record<string, Decoded | "fail">>({});
+  const [sheet, setSheet] = useState<string | null>(null);
+  const asked = useRef(new Set<string>());
+  const decode = useCallback((r: RivalPick, force = false) => {
+    asked.current.add(r.id);
+    return fetch("/api/decode-ad", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, ad: r, force }) })
+      .then((x) => x.json() as Promise<{ decoded?: Decoded; error?: string }>).catch(() => ({ decoded: undefined }))
+      .then((j) => setDecoded((m) => ({ ...m, [r.id]: j.decoded ?? "fail" })));
+  }, [slug]);
   const [reviews, setReviews] = useState<Quote[]>((saved?.reviews ?? []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : v)).slice(0, MAX_REVIEWS));
   const [plan, setPlan] = useState<AdPlan | null>(null);
   const [extraPics, setExtraPics] = useState<PicturePick[]>([]);
@@ -71,6 +83,7 @@ function Studio(props: Props) {
   const clear = useCallback(() => setWork(null), []);
 
   const chosen = picked.map((id) => rivals.find((r) => r.id === id)).filter((r): r is RivalPick => Boolean(r));
+  useEffect(() => { for (const r of chosen) if (!asked.current.has(r.id)) void decode(r); }, [chosen, decode]);
   const n = count ?? mixCount(chosen.length, reviews.length), combos = mixCombos(chosen.length, reviews.length, n);
   const busy = phase === "write" || phase === "draw";
   const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : !image);
@@ -111,7 +124,7 @@ function Studio(props: Props) {
     router.refresh();
   };
 
-  const api: Api = { props, phase, n, combos, chosen, reviews, plan, pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
+  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
   const nodes: PipeNodeT[] = useMemo(() => ([
     ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 600], ["brand", 0, 760], ["results", 0, 920],
@@ -152,6 +165,7 @@ function Studio(props: Props) {
         </Ctx.Provider>
       </div>
 
+      {sheet && rivals.some((r) => r.id === sheet) && <DecodeSheet r={rivals.find((r) => r.id === sheet)!} d={decoded[sheet]} onAgain={() => { const r = rivals.find((x) => x.id === sheet)!; setDecoded((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== r.id))); void decode(r, true); }} onClose={() => setSheet(null)} />}
       {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
       {picker === "reviews" && <ReviewPicker slug={slug} planKey={planKey} reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} competitors={[...new Set([...chosen.map((r) => r.page), ...props.competitors])].slice(0, 8)} preset={[...new Set(chosen.map((r) => r.page))].slice(0, 3)} />}
       {picker === "pictures" && <PicturePicker slug={slug} product={props.product} image={image} pictures={allPics} picked={pics} onChange={setPics} onAdd={(x) => { setExtraPics((v) => [x, ...v]); setPics((v) => (v.length >= MAX_PICS ? v : [...v, x.key])); }} onClose={() => setPicker(null)} />}
@@ -203,8 +217,9 @@ function Body({ id }: { id: string }) {
     </div>);
   if (id === "rivals") return s.chosen.length ? (
     <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>{s.chosen.map((r, i) => <MiniAd key={r.id} r={r} letter={L(i)} />)}</div>
-      <span className="xs i3">Hook and layout — never the words</span>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>{s.chosen.map((r, i) => <MiniAd key={r.id} r={r} letter={L(i)} d={s.decoded[r.id]} onOpen={() => s.openSheet(r.id)} />)}</div>
+      {(() => { const done = s.chosen.filter((r) => typeof s.decoded[r.id] === "object").length, busy = s.chosen.filter((r) => !s.decoded[r.id]).length;
+        return <span className="row g6 xs i3">{busy ? <><Icon name="spinner" size={11} className="spin" />Iris is decoding {busy}</> : <><AgentFace kind="analyst" size={14} />Decoded {done}/{s.chosen.length} · press one</>}</span>; })()}
     </>) : <Hint icon="megaphone" text="Ads competitors kept running 30+ days" onClick={() => s.open("rivals")} />;
   if (id === "reviews") return s.reviews.length ? (
     <div className="col g4">{s.reviews.slice(0, 3).map((v, i) => <span key={v.text} className="row top g6 xs"><span className="tnum w5" style={{ color: COLOR.reviews, flexShrink: 0 }}>{i + 1}</span><span className="col" style={{ minWidth: 0 }}><span className="i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{v.text}”</span><span className="row g4 i3" style={{ fontSize: 10 }}>{/trustpilot/i.test(v.source) && <TpMark size={10} />}{v.source}{v.kind === "need" ? " · a need to answer" : v.quotable ? "" : " · its point, not quoted"}</span></span></span>)}
@@ -260,15 +275,17 @@ function Hint({ icon, text, onClick, href, cta }: { icon: IconName; text: string
   return href ? <Link href={href} className="nodrag row g8" style={st}>{inner}</Link> : <button type="button" className="nodrag row g8" style={st} onClick={onClick}>{inner}</button>;
 }
 /** A competitor ad in miniature: its picture, or its first words when only the words are known. */
-function MiniAd({ r, letter }: { r: RivalPick; letter: string }) {
+function MiniAd({ r, letter, d, onOpen }: { r: RivalPick; letter: string; d?: Decoded | "fail"; onOpen: () => void }) {
   const [bad, setBad] = useState(false);
   return (
-    <span title={`${r.page}${r.days != null ? ` · ran ${r.days} days` : ""}\n${r.text}`} style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 6, overflow: "hidden", background: "#fff", boxShadow: `0 0 0 1px var(--line)` }}>
+    <button type="button" className="nodrag" onClick={onOpen} title={`${r.page}${r.days != null ? ` · ran ${r.days} days` : ""} — see how Iris decoded it`} style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 6, overflow: "hidden", background: "#fff", boxShadow: `0 0 0 1px var(--line)`, padding: 0, cursor: "pointer" }}>
       {(r.asset || r.image) && !bad ? <img src={r.asset ? `/api/assets/${r.asset}?w=480` : r.image!} alt="" onError={() => setBad(true)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
         : <span style={{ display: "-webkit-box", WebkitLineClamp: 5, WebkitBoxOrient: "vertical", overflow: "hidden", padding: "16px 5px 0", fontSize: 8.5, lineHeight: "11px", fontWeight: 600, color: "var(--ink-2)" }}>{r.text}</span>}
       <span style={{ position: "absolute", left: 3, top: 3, width: 14, height: 14, borderRadius: 99, background: COLOR.rivals, color: "#fff", fontSize: 8.5, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>
       {r.days != null && <span style={{ position: "absolute", right: 3, bottom: 3, padding: "0 3px", borderRadius: 3, background: "rgba(18,18,18,.75)", color: "#fff", fontSize: 8, lineHeight: "12px" }}>{r.days}d</span>}
-    </span>);
+      {!d ? <span style={{ position: "absolute", right: 3, top: 3, width: 14, height: 14, borderRadius: 99, background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="spinner" size={9} className="spin" /></span>
+        : d !== "fail" && <span style={{ position: "absolute", right: 3, top: 3, width: 14, height: 14, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={9} color="#fff" /></span>}
+    </button>);
 }
 
 function PipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<PipeEdgeT>) {
@@ -347,6 +364,40 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
         <Icon name={r.kind === "video" ? "play" : r.kind === "carousel" ? "copy" : r.kind === "text" ? "file" : "image"} size={12} color="var(--ink-3)" />
       </span>
     </button>);
+}
+
+/** One competitor ad as Iris decoded it: the idea, the camera, the edit and the layout — what Remy builds the new ad's structure on. */
+function DecodeSheet({ r, d, onAgain, onClose }: { r: RivalPick; d?: Decoded | "fail"; onAgain: () => void; onClose: () => void }) {
+  const row = (k: string, v: string | null | undefined) => (v && !/^(not visible|none|n\/a)\.?$/i.test(v.trim()) ? (
+    <div key={k} className="row top g12" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}><span className="xs i3" style={{ width: 78, flexShrink: 0, paddingTop: 2 }}>{k}</span><span className="sm fill" style={{ lineHeight: "19px" }}>{v}</span></div>) : null);
+  const part = (t: string, kids: React.ReactNode) => <div className="col"><span className="xs w5 i2" style={{ paddingBottom: 6, textTransform: "uppercase", letterSpacing: ".05em" }}>{t}</span>{kids}</div>;
+  const ok = d && d !== "fail" ? d : null;
+  return (
+    <Modal icon={<AgentFace kind="analyst" size={18} mood={d ? "happy" : "focus"} />} title={`${r.page} · decoded`} sub={ok ? `Iris read ${ok.seen}` : d === "fail" ? "Iris couldn’t read it" : "Iris is reading it…"} onClose={onClose} width={1000}
+      footer={<><span className="xs i3" style={{ marginRight: "auto" }}>Remy takes the structure, camera and edit — never the words</span>
+        <button type="button" className="btn" disabled={!d} onClick={onAgain}><Icon name="repeat" size={12} />Decode again</button><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
+      <div className="row top g20">
+        <div className="col g8" style={{ width: 280, flexShrink: 0 }}>
+          {r.video && !r.asset ? <video src={r.video} poster={r.image ?? undefined} controls playsInline preload="metadata" style={{ width: "100%", borderRadius: 10, background: "#121212" }} /> : <AdMedia r={r} />}
+          <span className="row g6 xs i3">{r.days != null && <span className="tnum" style={{ color: r.proven ? "var(--green)" : undefined }}>{r.running ? "Running" : "Ran"} {r.days.toLocaleString("en-US")} days</span>}<span>· {r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : r.kind === "text" ? "Text" : "Image"}</span></span>
+          {r.text && <span className="xs i2" style={{ display: "-webkit-box", WebkitLineClamp: 6, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{r.text}</span>}
+        </div>
+        <div className="col g18 fill" style={{ maxHeight: "66vh", overflowY: "auto", minWidth: 0, paddingRight: 4 }}>
+          {!d ? <div className="col g8" style={{ padding: "60px 0", alignItems: "center" }}><Icon name="spinner" size={18} className="spin" /><span className="sm i2">{r.kind === "video" ? "Watching the video — frames, cuts and what it says" : "Reading the ad"}</span></div>
+            : !ok ? <div className="col g8" style={{ padding: "60px 0", alignItems: "center" }}><span className="sm i2">Iris couldn’t read this ad</span><button type="button" className="btn sm" onClick={onAgain}>Try again</button></div>
+            : <>
+              {part("Idea", <>{row("Angle", ok.angle)}{row("Hook", ok.hook)}{row("Audience", ok.audience)}{row("Proof", ok.proof)}{row("Why it ran", ok.why)}</>)}
+              {part("Camera", <>{row("Shot", ok.camera.shot)}{row("Angle", ok.camera.angle)}{row("Light", ok.camera.light)}{row("Set", ok.camera.setting)}{row("Talent", ok.camera.talent)}{row("Movement", ok.camera.movement)}</>)}
+              {part("Edit", <>
+                {ok.edit.beats.length > 0 && <div className="col g6" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>{ok.edit.beats.map((b, i) => (
+                  <div key={i} className="row top g10"><span className="xs w5 tnum" style={{ minWidth: 62, padding: "1px 6px", borderRadius: 5, background: "var(--tray)", textAlign: "center", flexShrink: 0 }}>{b.at}</span><span className="sm fill" style={{ lineHeight: "19px" }}>{b.what}</span></div>))}</div>}
+                {row("Pace", ok.edit.pace)}{row("On screen", ok.edit.text)}{row("Sound", ok.edit.sound)}</>)}
+              {part("Layout", row("Where", ok.layout))}
+              {ok.borrow.length > 0 && part("Remy takes", <div className="col g6" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>{ok.borrow.map((b, i) => <span key={i} className="row top g8 sm"><Icon name="check" size={13} color="var(--green)" style={{ marginTop: 3, flexShrink: 0 }} />{b}</span>)}</div>)}
+            </>}
+        </div>
+      </div>
+    </Modal>);
 }
 
 function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: string; rivals: RivalPick[]; picked: string[]; onPick: (v: string[]) => void; onAdd: (r: RivalPick) => void; onClose: () => void }) {
@@ -501,11 +552,11 @@ function Tags() {
     Audience: <>{s.plan?.audience ? <span>{s.plan.audience}</span> : <span>For <b>{p.audience}</b></span>}
       {p.identity?.audiences.length ? <span className="col g2" style={{ marginTop: 4 }}>{p.identity.audiences.slice(0, 4).map((a) => <span key={a.name} className="i3"><b className="i2">{a.name}</b>{a.context ? ` — ${a.context.slice(0, 90)}` : ""}</span>)}</span> : null}</>,
     Angle: c.length ? <span className="col g2">{c.map((x, i) => <span key={i}><b>Ad {i + 1}</b> · {x.angle}</span>)}</span>
-      : <span className="col g2">{s.combos.map((x, i) => <span key={i}><b>Ad {i + 1}</b> · {x.rival != null ? `the angle of ${s.chosen[x.rival]?.page}’s ad that ran ${s.chosen[x.rival]?.days ?? "–"} days` : "Remy picks a different one"}</span>)}</span>,
+      : <span className="col g2">{s.combos.map((x, i) => { const r = x.rival != null ? s.chosen[x.rival] : null, d = r ? s.decoded[r.id] : null; return <span key={i}><b>Ad {i + 1}</b> · {d && d !== "fail" ? d.angle : r ? `the angle of ${r.page}’s ad that ran ${r.days ?? "–"} days` : "Remy picks a different one"}</span>; })}</span>,
     Hook: c.length ? <span className="col g2">{c.map((x, i) => <span key={i}><b>Ad {i + 1}</b> · “{x.headline || x.message}”</span>)}</span>
       : <span>One per ad, under 8 words, in your voice — written when you press Create{s.chosen.length ? `; each follows the kind of opening its competitor ad used` : ""}</span>,
     Words: p.identity ? <span className="col g2"><span><b>Use</b> · {p.identity.words.length ? p.identity.words.map((w) => `“${w}”`).join(", ") : "–"}</span><span><b>Avoid</b> · {p.identity.avoid.length ? p.identity.avoid.map((w) => `“${w}”`).join(", ") : "–"}</span></span> : <span>From your Brand page once it is read</span>,
-    Layout: <span className="col g2">{s.combos.map((x, i) => { const r = x.rival != null ? s.chosen[x.rival] : null; return <span key={i}><b>Ad {i + 1}</b> · {r?.asset ? `built on ${r.page}’s ad layout` : c[i]?.layout ? c[i].layout.slice(0, 90) : "Remy’s own layout, from your brand kit"}</span>; })}</span>,
+    Layout: <span className="col g2">{s.combos.map((x, i) => { const r = x.rival != null ? s.chosen[x.rival] : null, d = r ? s.decoded[r.id] : null; return <span key={i}><b>Ad {i + 1}</b> · {c[i]?.layout ? c[i].layout.slice(0, 90) : d && d !== "fail" ? `${d.camera.shot} · ${d.layout}`.slice(0, 120) : r?.asset || r?.image ? `built on ${r.page}’s ad layout` : "Remy’s own layout, from your brand kit"}</span>; })}</span>,
   };
   return (
     <div className="col g6">
