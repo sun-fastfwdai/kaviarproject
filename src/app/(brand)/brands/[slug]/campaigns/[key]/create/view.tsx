@@ -15,7 +15,7 @@ import type { Mix } from "@/lib/growth/plans-rules";
 import type { PicSource, PicturePick, RivalPick } from "@/lib/growth/mix";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import type { AdPlan } from "@/lib/db/schema";
-import { passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
+import { better, passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
 import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPicture } from "../../actions";
 
 /**
@@ -30,11 +30,11 @@ type Props = {
   identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
   competitors: string[]; // the brand's competitors by name, to learn from their buyers' reviews
 };
-type Draw = { adId: string; i: number; ref: string | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string };
+type Draw = { adId: string; i: number; ref: string | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string; tries?: number };
 type Phase = "pick" | "write" | "draw" | "done";
 type Src = "product" | "rivals" | "reviews" | "pictures" | "brand" | "results";
 const L = (i: number) => String.fromCharCode(65 + i);
-const MAX_RIVALS = 4, MAX_REVIEWS = 4, MAX_PICS = 3;
+const MAX_RIVALS = 4, MAX_REVIEWS = 4, MAX_PICS = 3, REDRAWS = 3;
 // One colour a source, used for its node and its wire.
 const COLOR: Record<Src | "director" | "ads", string> = { product: "#22A46E", rivals: "#7C5CD6", reviews: "#B7791F", pictures: "#4C7BD9", brand: "#C2577D", results: "#1AA7C8", director: "#121212", ads: "#EB7A3C" };
 const SEL = "#1AA7C8";
@@ -76,7 +76,7 @@ function Studio(props: Props) {
   const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : !image);
   const money = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
 
-  const draw = (plan: AdPlan, d: Draw, revise?: string[]) => fetch("/api/campaign-ads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, plan, i: d.i, ref: d.ref, revise }) })
+  const draw = (plan: AdPlan, d: Draw, revise?: string[], keep?: string) => fetch("/api/campaign-ads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, plan, i: d.i, ref: d.ref, revise, keep }) })
     .then((r) => r.json() as Promise<{ error?: string; image?: string; check?: AdCheck | null }>).catch((e: Error) => ({ error: e.message, image: undefined, check: undefined }));
   const make = async () => {
     setErr(null); setPhase("write");
@@ -88,14 +88,23 @@ function Studio(props: Props) {
     setDraws(start); setPhase("draw");
     setWork({ who: "builder", what: `Drawing ${start.length} ads at once`, usually: "Usually two to four minutes", since: Date.now() });
     const set = (k: number, v: Partial<Draw>) => setDraws((x) => x.map((d, j) => (j === k ? { ...d, ...v } : d)));
+    // Otto scores each ad; under 85 he writes himself the fixes and it is drawn again — up to three times, aiming for 90. The best try is kept.
     await Promise.all(start.map(async (d, k) => {
-      let out = await draw(plan, d);
-      if (!out.error && out.check && !passes(out.check) && out.check.fixes?.length) {
-        set(k, { state: "fix", image: out.image, check: out.check });
-        const again = await draw(plan, d, out.check.fixes);
-        if (!again.error) out = again;
+      const first = await draw(plan, d);
+      if (first.error) { set(k, { state: "fail", error: first.error }); return; }
+      let best = first, last = first;
+      for (let t = 1; t <= REDRAWS && best.check && !passes(best.check); t++) {
+        const score = best.check.scores ? totalOf(best.check.scores) : null;
+        const fixes = [...(last.check?.fixes ?? best.check.fixes ?? []).slice(0, 3), `Otto scored the last try ${score ?? "under 85"} of 100 — this one must reach 90: fix every point above and keep the product exact.`];
+        set(k, { state: "fix", image: best.image, check: best.check, tries: t });
+        const again = await draw(plan, d, fixes);
+        if (again.error || !again.check) continue;
+        last = again;
+        if (better(best.check, again.check) === again.check) best = again;
       }
-      set(k, out.error ? { state: "fail", error: out.error } : { state: "done", image: out.image, check: out.check ?? null });
+      // The last try is the ad's picture on the server; an earlier, better one is put back.
+      if (best !== last && best.image) { const id = /\/api\/assets\/([0-9a-f-]{36})/.exec(best.image)?.[1]; if (id) await draw(plan, d, undefined, id); }
+      set(k, { state: "done", image: best.image, check: best.check ?? null, tries: undefined });
     }));
     setPhase("done");
     setWork({ done: "Your ads are ready — say yes or no to each on the campaign" });
@@ -123,7 +132,7 @@ function Studio(props: Props) {
         <span className="row g10 xs i2" style={{ whiteSpace: "nowrap" }}>{([["Sources", COLOR.product], ["Creative director", COLOR.director], ["Ads", COLOR.ads]] as const).map(([t, c]) => <span key={t} className="row g4"><span style={{ width: 6, height: 6, borderRadius: 99, background: c }} />{t}</span>)}</span>
         <span style={{ width: 1, height: 22, background: "var(--line)" }} />
         {phase === "done" ? <button type="button" className="btn dark" onClick={() => router.push(back)}>Review them in the campaign<Icon name="arrow-r" size={12} color="#fff" /></button>
-          : <>{each != null && <span className="xs i3 tnum" style={{ whiteSpace: "nowrap" }}>About {money(each * n)}</span>}
+          : <>{each != null && <span className="xs i3 tnum" style={{ whiteSpace: "nowrap" }} title="Each ad Otto sends back to be redrawn costs the same again, up to three times">About {money(each * n)}+</span>}
             <button type="button" className="btn dark" disabled={!ai || !image || busy} onClick={() => void make()} title={!ai ? "Remy needs the Claude API key" : !image ? "This product has no photo on Shopify" : undefined}>
               {busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : <Icon name="play" size={12} color="#fff" weight="fill" />}{busy ? (phase === "write" ? "Writing…" : "Drawing…") : `Create ${n} ads`}</button></>}
       </div>
@@ -234,13 +243,13 @@ function Body({ id }: { id: string }) {
           <div key={x.adId} className="col" style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)" }}>
             <span style={{ aspectRatio: "4 / 5", background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", border: x.state ? undefined : "1px dashed var(--line-2)" }}>
               {x.image ? <img src={`${x.image}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: x.state === "fix" ? 0.45 : 1 }} /> : x.state === "fail" ? <Icon name="warning-circle" size={16} color="#C8423B" /> : x.state ? <Icon name="spinner" size={16} className="spin" color="#8B8883" /> : <Icon name="image" size={16} color="#C9C5BF" />}
-              {x.state === "fix" && <span className="xs w5" style={{ position: "absolute", padding: "3px 6px", borderRadius: 6, background: "#fff", fontSize: 10 }}>Otto: redraw</span>}
+              {x.state === "fix" && <span className="xs w5 tnum" style={{ position: "absolute", padding: "3px 6px", borderRadius: 6, background: "#fff", fontSize: 10 }}>Otto: redraw {x.tries ?? 1}/{REDRAWS}{x.check?.scores ? ` · ${totalOf(x.check.scores)}` : ""}</span>}
             </span>
             <span className="row between" style={{ padding: "4px 6px", fontSize: 10 }}><span className="i3">Ad {k + 1}</span>
               {x.state === "done" && x.check?.scores ? <span className="tnum w5" style={{ color: passes(x.check) ? "var(--green)" : "var(--amber)" }}>{totalOf(x.check.scores)}</span> : x.state === "fail" ? <span style={{ color: "var(--red)" }} title={x.error}>failed</span> : x.state === "done" ? <span className="i3">drawn</span> : null}</span>
           </div>); })}
       </div>
-      <span className="xs i3">{s.phase === "done" ? "Waiting for your yes on the campaign" : "4:5 feed · Otto scores each · 85 passes"}</span>
+      <span className="xs i3">{s.phase === "done" ? "Waiting for your yes on the campaign" : "4:5 feed · Otto redraws under 85, up to 3 times"}</span>
       {s.phase === "done" && <button type="button" className="nodrag btn dark sm" onClick={s.review}>Review them in the campaign<Icon name="arrow-r" size={11} color="#fff" /></button>}
     </>);
 }
@@ -314,11 +323,14 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
   const proven = rivals.filter((r) => r.proven).length;
   const [only, setOnly] = useState(proven > 0);
   const [who, setWho] = useState<string | null>(null);
+  const [kind, setKind] = useState<RivalPick["kind"] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const pages = [...new Set(rivals.map((r) => r.page))];
-  const list = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who)).slice(0, 96);
+  const base = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who));
+  const kinds = (["image", "video", "carousel", "text"] as const).map((k) => [k, base.filter((r) => r.kind === k).length] as const).filter(([, c]) => c > 0);
+  const list = base.filter((r) => !kind || r.kind === kind).slice(0, 96);
   const toggle = (id: string) => onPick(picked.includes(id) ? picked.filter((v) => v !== id) : picked.length >= MAX_RIVALS ? picked : [...picked, id]);
   const upload = async (f?: File) => {
     if (!f) return;
@@ -340,6 +352,11 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
           <span style={{ width: 1, height: 20, background: "var(--line)" }} />
           {[null, ...pages].map((pg) => <button key={pg ?? "all"} type="button" className="chip" style={{ height: 28, ...(who === pg ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }} onClick={() => setWho(pg)}>{pg ?? "Every brand"}</button>)}
         </div>
+        {kinds.length > 1 && <div className="seg" style={{ alignSelf: "flex-start" }}>
+          {([[null, "Every type", base.length], ...kinds.map(([k, c]) => [k, k === "image" ? "Image" : k === "video" ? "Video" : k === "carousel" ? "Carousel" : "Text", c] as const)] as const).map(([k, t, c]) => (
+            <button key={t} type="button" className={`o${kind === k ? " on" : ""}`} onClick={() => setKind(k)}>
+              {k && <Icon name={k === "video" ? "play" : k === "carousel" ? "copy" : k === "text" ? "file" : "image"} size={11} />}{t}<span className="tnum i3" style={{ marginLeft: 4 }}>{c}</span></button>))}
+        </div>}
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
         {list.length === 0 ? <div className="col g6" style={{ padding: "30px 0", alignItems: "center" }}><span className="sm i2">No competitor ads yet</span><Link className="btn sm" href={`/brands/${slug}/competitors`}>Read your competitors’ ads<Icon name="arrow-r" size={11} /></Link></div>
           : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 12, alignItems: "stretch", maxHeight: "62vh", overflowY: "auto", padding: 2 }}>
@@ -349,69 +366,99 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
     </Modal>);
 }
 
-/** What a source and a review are worth, in one small label each. */
-const QuoteRow = ({ q, i, on, onClick, disabled }: { q: Quote; i?: number; on?: boolean; onClick?: () => void; disabled?: boolean }) => (
-  <button type="button" disabled={disabled} onClick={onClick} className="row top g10" style={{ width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: 10, background: on ? "#fff" : "var(--tray)", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, cursor: onClick ? "pointer" : "default" }}>
-    {i != null ? <span className="tnum xs w5" style={{ width: 18, height: 18, borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: COLOR.reviews }}>{i + 1}</span>
-      : <span style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, background: on ? "var(--ink)" : "#fff", boxShadow: on ? "none" : "inset 0 0 0 1.5px var(--line-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>{on && <Icon name="check" size={11} color="#fff" />}</span>}
-    <span className="col g4 fill" style={{ minWidth: 0 }}>
-      <span className="sm">{q.kind === "need" ? q.text : `“${q.text}”`}</span>
-      <span className="row g6 xs i3">{q.stars ? <span style={{ color: /trustpilot/i.test(q.source) ? "#00B67A" : "#B7791F" }}>{"★".repeat(Math.round(q.stars))}</span> : null}{/trustpilot/i.test(q.source) && <TpMark size={11} />}<span>{q.source}</span>{q.url && <a href={q.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: "var(--blue)" }}>Open<Icon name="external" size={9} /></a>}
-        {q.kind === "need" ? <span style={{ padding: "0 5px", borderRadius: 4, background: "var(--blue-bg)", color: "var(--blue)" }} title="Something competitors' buyers want — your ad answers it, never naming them">a need to answer</span>
-          : !q.quotable && <span style={{ padding: "0 5px", borderRadius: 4, background: "var(--amber-bg)", color: "var(--amber)" }} title="Quoting a public site’s review in an ad needs the site’s and the reviewer’s permission — Remy uses its point in the ad’s own words">its point, not quoted</span>}</span>
-    </span>
-  </button>);
+/** One review or need on one line of source: its words, where it came from (opened by the arrow), and what Remy may do with it. */
+function QuoteRow({ q, i, on, onClick, disabled, onRemove }: { q: Quote; i?: number; on?: boolean; onClick?: () => void; disabled?: boolean; onRemove?: () => void }) {
+  const tp = /trustpilot/i.test(q.source);
+  return (
+    <div role={onClick ? "button" : undefined} tabIndex={onClick && !disabled ? 0 : undefined} aria-pressed={onClick ? Boolean(on) : undefined}
+      onClick={disabled ? undefined : onClick} onKeyDown={(e) => { if (onClick && !disabled && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onClick(); } }}
+      className="row top g10" style={{ width: "100%", padding: "10px 12px", borderRadius: 10, background: on || i != null ? "#fff" : "var(--tray)", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, cursor: onClick && !disabled ? "pointer" : "default" }}>
+      {i != null ? <span className="tnum xs w5" style={{ width: 18, height: 18, marginTop: 1, borderRadius: 99, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: COLOR.reviews }}>{i + 1}</span>
+        : <span style={{ width: 18, height: 18, marginTop: 1, borderRadius: 5, flexShrink: 0, background: on ? "var(--ink)" : "#fff", boxShadow: on ? "none" : "inset 0 0 0 1.5px var(--line-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>{on && <Icon name="check" size={11} color="#fff" />}</span>}
+      <span className="col g4 fill" style={{ minWidth: 0 }}>
+        <span className="sm" style={{ lineHeight: "19px" }}>{q.kind === "need" ? q.text : `“${q.text}”`}</span>
+        <span className="row g6 xs i3" style={{ minWidth: 0, whiteSpace: "nowrap" }}>
+          {q.stars ? <span style={{ color: tp ? "#00B67A" : "#B7791F", flexShrink: 0 }}>{"★".repeat(Math.round(q.stars))}</span> : null}
+          {tp && <TpMark size={11} />}
+          <span className="ell" style={{ minWidth: 0 }}>{q.source}</span>
+          {q.kind === "need" ? <span style={{ padding: "0 6px", borderRadius: 4, background: "var(--blue-bg)", color: "var(--blue)", flexShrink: 0 }} title="Something competitors’ buyers want — your ad answers it, never naming them">Need</span>
+            : !q.quotable ? <span style={{ padding: "0 6px", borderRadius: 4, background: "var(--amber-bg)", color: "var(--amber)", flexShrink: 0 }} title="A public site’s review: Remy uses its point in the ad’s own words, never quotes it">Point only</span>
+            : <span style={{ padding: "0 6px", borderRadius: 4, background: "var(--green-bg)", color: "var(--green)", flexShrink: 0 }} title="Your own customer’s words — the ad may quote them">Quotable</span>}
+        </span>
+      </span>
+      {q.url && <a href={q.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="btn quiet sm ic" aria-label="Open where it was said" title="Open where it was said"><Icon name="external" size={11} /></a>}
+      {onRemove && <button type="button" className="btn quiet sm ic" aria-label="Remove" onClick={(e) => { e.stopPropagation(); onRemove(); }}><Icon name="x" size={11} /></button>}
+    </div>);
+}
 
+/** One competitor however its name was written: "ANUA_Global", "Anua" and "anua official" are the same brand — the shortest name is kept. */
+const brandKey = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(global|official|store|shop|usa|us|uk|kr|korea|beauty)+$/g, "") || n.toLowerCase();
+const sameBrands = (names: string[]) => {
+  const by = new Map<string, string>();
+  for (const n of names) { const k = brandKey(n), had = by.get(k); if (!had || n.length < had.length) by.set(k, n); }
+  return by;
+};
+
+type ReviewTab = "picked" | "store" | "web" | "buyers" | "paste";
 /**
  * What customers say, found for the brand: Kaviar reads the reviews on its own product pages (whatever review app the store uses) and
  * searches the public web — Trustpilot, Amazon, Reddit and others. The store's reviews are quoted word for word; a public site's review
- * lends its point, said in the ad's own words. The brand can also paste its own.
+ * lends its point, said in the ad's own words. The brand can also learn what competitors' buyers want, or paste its own.
  */
 function ReviewPicker({ slug, planKey, reviews, onChange, onClose, competitors, preset }: { slug: string; planKey: string; reviews: Quote[]; onChange: (v: Quote[]) => void; onClose: () => void; competitors: string[]; preset: string[] }) {
+  const names = useMemo(() => sameBrands(competitors), [competitors]);
+  const brands = [...names.values()];
+  const [tab, setTab] = useState<ReviewTab>(reviews.length ? "picked" : "store");
   const [draft, setDraft] = useState("");
   const [found, setFound] = useState<{ store: Quote[]; web: Quote[]; app: string | null; trustpilot: { ready: boolean; found: boolean; reviews: number | null; score: number | null } | null } | null>(null);
-  const [who, setWho] = useState<string[]>(preset.length ? preset : competitors.slice(0, 2));
+  const [who, setWho] = useState<string[]>(() => [...new Set((preset.length ? preset : competitors).map((n) => names.get(brandKey(n)) ?? n))].slice(0, 3));
   const [needs, setNeeds] = useState<Quote[] | null>(null);
   const [learning, setLearning] = useState(false);
-  const learn = () => { setLearning(true); setErr(null); learnFromCompetitors(slug, planKey, who).then((r) => { setNeeds(r.needs); if (r.error) setErr(r.error); }).catch((e: Error) => setErr(e.message)).finally(() => setLearning(false)); };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const learn = () => { setLearning(true); setErr(null); learnFromCompetitors(slug, planKey, who).then((r) => { setNeeds(r.needs); if (r.error) setErr(r.error); }).catch((e: Error) => setErr(e.message)).finally(() => setLearning(false)); };
   const has = (q: Quote) => reviews.some((x) => x.text === q.text);
-  const toggle = (q: Quote) => onChange(has(q) ? reviews.filter((x) => x.text !== q.text) : reviews.length >= MAX_REVIEWS ? reviews : [...reviews, q]);
-  const add = () => { const more = splitReviews(draft).map((text) => ({ text, source: "Pasted", quotable: true })); if (!more.length) return; onChange([...reviews, ...more.filter((v) => !has(v))].slice(0, MAX_REVIEWS)); setDraft(""); };
+  const full = reviews.length >= MAX_REVIEWS;
+  const toggle = (q: Quote) => onChange(has(q) ? reviews.filter((x) => x.text !== q.text) : full ? reviews : [...reviews, q]);
+  const add = () => { const more = splitReviews(draft).map((text) => ({ text, source: "Pasted", quotable: true })); if (!more.length) return; onChange([...reviews, ...more.filter((v) => !has(v))].slice(0, MAX_REVIEWS)); setDraft(""); setTab("picked"); };
   const find = () => { setBusy(true); setErr(null); findReviewsFor(slug, planKey).then((r) => { if (r.error) setErr(r.error); setFound({ store: r.store, web: r.web, app: r.app, trustpilot: r.trustpilot }); }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false)); };
+  const list = (qs: Quote[]) => qs.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && full} onClick={() => toggle(q)} />);
+  const empty = (t: string) => <span className="xs i3" style={{ padding: "18px 2px", textAlign: "center" }}>{t}</span>;
+  const finder = (
+    <div className="row g10" style={{ padding: "12px 14px", borderRadius: 12, background: "var(--tray)" }}>
+      <AgentFace kind="analyst" size={26} mood={busy ? "focus" : "happy"} />
+      <span className="col fill" style={{ minWidth: 0 }}><span className="sm w5">{busy ? "Iris is looking…" : "Iris finds them"}</span><span className="xs i3 ell">Product pages · Trustpilot · Amazon · Reddit</span></span>
+      <button type="button" className="btn dark sm" disabled={busy} onClick={find}>{busy ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : <Icon name="search" size={12} color="#fff" />}{found ? "Look again" : "Find reviews"}</button>
+    </div>);
+  const TABS: [ReviewTab, string, number | null][] = [["picked", "Picked", reviews.length], ["store", "Your store", found ? found.store.length : null], ["web", "Web", found ? found.web.length : null], ["buyers", "Competitors’ buyers", needs ? needs.length : null], ["paste", "Paste", null]];
   return (
-    <Modal icon={<Icon name="msg" size={16} color={COLOR.reviews} />} title="What customers say" sub="Real customers only — found on your store and the web, or pasted by you" onClose={onClose} width={720}
+    <Modal icon={<Icon name="msg" size={16} color={COLOR.reviews} />} title="What customers say" sub="Real customers only" onClose={onClose} width={720}
       footer={<><span className="xs i3 tnum" style={{ marginRight: "auto" }}>{reviews.length} of {MAX_REVIEWS} picked</span><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
-      <div className="col g14" style={{ maxHeight: "64vh", overflowY: "auto", padding: 2 }}>
-        {reviews.length > 0 && <div className="col g6"><span className="xs i2 w5">Picked</span>{reviews.map((q, i) => <div key={q.text} className="row g6"><span className="fill"><QuoteRow q={q} i={i} /></span><button type="button" className="btn quiet sm ic" aria-label="Remove" onClick={() => onChange(reviews.filter((x) => x.text !== q.text))}><Icon name="x" size={11} /></button></div>)}</div>}
-        <div className="row g10" style={{ padding: 12, borderRadius: 12, background: "var(--tray)", flexWrap: "wrap" }}>
-          <AgentFace kind="analyst" size={26} mood={busy ? "focus" : "happy"} />
-          <span className="col fill" style={{ minWidth: 220 }}><span className="sm w5">{busy ? "Iris is looking…" : found ? "Iris looked on your store and the web" : "Find reviews for this product"}</span><span className="xs i3">Your product pages, then Trustpilot, Amazon, Reddit and other public sites</span></span>
-          <button type="button" className="btn dark sm" disabled={busy} onClick={find}>{busy ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : <Icon name="search" size={12} color="#fff" />}{found ? "Look again" : "Find reviews"}</button>
-        </div>
+      <div className="col g12">
+        <div className="seg" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>{TABS.map(([k, t, c]) => (
+          <button key={k} type="button" className={`o${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{k === "web" && <TpMark size={11} />}{t}{c != null && <span className="tnum i3" style={{ marginLeft: 4 }}>{c}</span>}</button>))}</div>
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
-        {found && <>
-          <div className="col g6"><span className="row g6 xs i2 w5"><ShopifyLogo size={11} />From your store{found.app ? ` · ${found.app}` : ""}<span className="i3" style={{ fontWeight: 400 }}>· quoted word for word</span></span>
-            {found.store.length ? found.store.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
-              : <span className="xs i3" style={{ padding: "6px 2px" }}>{found.app ? `${found.app} loads its reviews in the shopper’s browser, so they aren’t in the page Kaviar reads — paste your best ones below` : "Your product pages show no reviews — a review app such as Judge.me puts them there"}</span>}</div>
-          <div className="col g6"><span className="row g6 xs i2 w5"><Icon name="globe" size={11} />From the web and Trustpilot<span className="i3" style={{ fontWeight: 400 }}>· their point, in the ad’s own words</span>
-              <span className="row g4 xs i3" style={{ marginLeft: "auto", fontWeight: 400 }}><TpMark size={11} />{found.trustpilot?.found ? `Trustpilot · ${found.trustpilot.score ?? "–"} · ${found.trustpilot.reviews ?? 0} reviews` : found.trustpilot?.ready ? "Not on Trustpilot" : "Trustpilot not connected"}</span></span>
-            {found.web.length ? found.web.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />)
-              : <span className="xs i3" style={{ padding: "6px 2px" }}>No public reviews found for this product</span>}</div>
-        </>}
-        <div className="col g8" style={{ padding: 12, borderRadius: 12, border: "1px solid var(--line)" }}>
-          <span className="col"><span className="sm w5">Learn from competitors’ buyers</span><span className="xs i3">What their reviews praise, complain about and still want — your ads answer it, never naming them</span></span>
-          <div className="row g6" style={{ flexWrap: "wrap" }}>
-            {competitors.map((n) => { const on = who.includes(n); return <button key={n} type="button" className="chip" onClick={() => setWho(on ? who.filter((x) => x !== n) : who.length >= 3 ? who : [...who, n])} style={{ height: 28, ...(on ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }}>{on && <Icon name="check" size={11} color="#fff" />}{n}</button>; })}
-            {!competitors.length && <span className="xs i3">Add competitors in Market › Competitors, or pick competitor ads above</span>}
-            <button type="button" className="btn sm" style={{ marginLeft: "auto" }} disabled={learning || !who.length} onClick={learn}>{learning ? <Icon name="spinner" size={12} className="spin" /> : <AgentFace kind="analyst" size={14} />}{learning ? "Reading their reviews…" : needs ? "Look again" : "What their buyers want"}</button>
-          </div>
-          {needs && (needs.length ? needs.map((q) => <QuoteRow key={q.text} q={q} on={has(q)} disabled={!has(q) && reviews.length >= MAX_REVIEWS} onClick={() => toggle(q)} />) : <span className="xs i3">Nothing found about their buyers</span>)}
+        <div className="col g8" style={{ height: "52vh", overflowY: "auto", padding: 2 }}>
+          {tab === "picked" && (reviews.length ? reviews.map((q, i) => <QuoteRow key={q.text} q={q} i={i} onRemove={() => onChange(reviews.filter((x) => x.text !== q.text))} />)
+            : <div className="col g10" style={{ padding: "24px 0", alignItems: "center" }}><span className="sm i2">Nothing picked yet</span>
+              <div className="row g6"><button type="button" className="btn sm" onClick={() => setTab("store")}>Find reviews</button><button type="button" className="btn sm" onClick={() => setTab("buyers")}>Competitors’ buyers</button><button type="button" className="btn sm" onClick={() => setTab("paste")}>Paste</button></div></div>)}
+          {tab === "store" && <>{finder}{found && (found.store.length ? <><span className="row g6 xs i2 w5"><ShopifyLogo size={11} />{found.app ?? "Your product pages"}</span>{list(found.store)}</>
+            : empty(found.app ? `${found.app} loads reviews in the shopper’s browser — paste your best ones` : "No reviews on your product pages"))}</>}
+          {tab === "web" && <>{finder}{found && <>
+            <span className="row g6 xs i3"><TpMark size={11} />{found.trustpilot?.found ? `Trustpilot · ${found.trustpilot.score ?? "–"} · ${found.trustpilot.reviews ?? 0} reviews` : found.trustpilot?.ready ? "Not on Trustpilot" : "Trustpilot not connected"}</span>
+            {found.web.length ? list(found.web) : empty("No public reviews found for this product")}</>}</>}
+          {tab === "buyers" && <>
+            <div className="row g6" style={{ flexWrap: "wrap", alignItems: "center" }}>
+              {brands.map((n) => { const on = who.includes(n); return <button key={n} type="button" className="chip" onClick={() => setWho(on ? who.filter((x) => x !== n) : who.length >= 3 ? who : [...who, n])} style={{ height: 28, ...(on ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }}>{on && <Icon name="check" size={11} color="#fff" />}{n}</button>; })}
+              {!brands.length && <span className="xs i3">Pick competitor ads first</span>}
+              <button type="button" className="btn dark sm" style={{ marginLeft: "auto" }} disabled={learning || !who.length} onClick={learn}>{learning ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : <Icon name="search" size={12} color="#fff" />}{learning ? "Reading…" : needs ? "Look again" : "What they want"}</button>
+            </div>
+            {needs ? (needs.length ? list(needs) : empty("Nothing found about their buyers")) : empty("What their buyers praise, complain about and still want — never named in your ads")}
+          </>}
+          {tab === "paste" && <>
+            <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} rows={6} placeholder={"One review per line"} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit" }} />
+            <button type="button" className="btn dark sm" style={{ alignSelf: "flex-start" }} disabled={!splitReviews(draft).length || full} onClick={add}><Icon name="plus" size={12} color="#fff" />Add {splitReviews(draft).length || ""}</button></>}
         </div>
-        {reviews.length < MAX_REVIEWS && <div className="col g6"><span className="xs i2 w5">Paste your own</span>
-          <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} placeholder={"One review per line — from emails, DMs or your review app"} style={{ height: "auto", padding: "8px 10px", resize: "vertical", font: "inherit" }} />
-          <button type="button" className="btn sm" style={{ alignSelf: "flex-start" }} disabled={!splitReviews(draft).length} onClick={add}><Icon name="plus" size={12} />Add {splitReviews(draft).length || ""}</button></div>}
       </div>
     </Modal>);
 }

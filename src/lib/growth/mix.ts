@@ -181,12 +181,19 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
  * One ad's picture: rendered from its concept on its competitor ad's layout (or in the look of the brand picture `ref`), put on the ad,
  * and checked by Otto against the real product. `revise` = what Otto sent an earlier render back for.
  */
-export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, input: { plan: unknown; i: number; ref: string | null; revise?: unknown }): Promise<{ error?: string; image?: string; check?: AdCheck | null }> {
+export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, input: { plan: unknown; i: number; ref: string | null; revise?: unknown; keep?: unknown }): Promise<{ error?: string; image?: string; check?: AdCheck | null }> {
   if (!p.ads || !p.image?.startsWith("https://")) return { error: "That campaign has no ads to draw." };
   const plan = cleanPlan(input.plan), i = Math.round(Number(input.i)), c = plan?.concepts[i];
   if (!plan || !c?.adId) return { error: "Nothing to draw for this ad." };
   const [ad] = await db.select({ id: schema.ads.id }).from(schema.ads).where(and(eq(schema.ads.id, c.adId), eq(schema.ads.brandId, brandId), eq(schema.ads.batchId, p.ads.batchId)));
   if (!ad) return { error: "That ad is no longer in this campaign." };
+  // After Otto's redraws: the best of the tries becomes the ad's picture again (an earlier one can outscore the last).
+  if (typeof input.keep === "string" && /^[0-9a-f-]{36}$/i.test(input.keep)) {
+    const [a] = await db.select({ id: schema.brandAssets.id }).from(schema.brandAssets).where(and(eq(schema.brandAssets.id, input.keep), eq(schema.brandAssets.brandId, brandId), sql`${schema.brandAssets.meta}->>'plan' = ${p.key}`));
+    if (!a) return { error: "That picture isn’t one of this campaign’s." };
+    await db.update(schema.ads).set({ imageUrl: `/api/assets/${a.id}`, design: null, updatedAt: new Date() }).where(eq(schema.ads.id, ad.id));
+    return { image: `/api/assets/${a.id}` };
+  }
   const ref = input.ref && /^[0-9a-f-]{36}$/i.test(input.ref) ? input.ref : null;
   const revise = (Array.isArray(input.revise) ? input.revise : []).slice(0, 4).map((v) => String(v).slice(0, 220)).filter(Boolean);
   const r = await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: "4:5", n: 1, model: "ads", referenceId: ref, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
