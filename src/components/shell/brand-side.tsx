@@ -19,16 +19,15 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const [thumb, all, wait, store] = await Promise.all([brand.imageUrl ?? brandThumb(brand.id), brandIndex(), waiting(brand.id).catch(() => ({ review: 0, changes: 0 })), storeWaiting(brand.id).catch(() => null)]);
   const builder = Boolean(brand.features?.storeBuilder); // switched on per brand by the Kaviar team, from the Brands list
   const base = `/brands/${slug}`;
-  // Five tabs. Today: the store's status and what is ready. Campaigns: every plan with its own steps, the ads running now, and the
-  // budget. Store: its health and stock. Creative studio: one place — make ads, the ads made, the brand's own pictures. Market: reference.
-  const ADS = ["campaigns", "opportunities", "signals", "plan", "audience", "run", "performance", "optimize", "meta"].map((p) => `${base}/${p}`);
+  // Brand: who it is and its own pictures. Today: the store's status and what is ready. Campaigns: every campaign, and a new one — a chat
+  // with Remy that opens the campaign's ads pipeline (this is where ads are made now). Store: its health and stock. Market: reference.
+  const ADS = ["campaigns", "creative", "opportunities", "signals", "plan", "audience", "run", "performance", "optimize", "meta"].map((p) => `${base}/${p}`);
   const STORE = ["seo", "inventory", "shopify"].map((p) => `${base}/${p}`);
-  const STUDIO = ["creative", "assets"].map((p) => `${base}/${p}`);
+  const BRAND = ["brand", "assets"].map((p) => `${base}/${p}`);
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/brand`, "Brand", "swatches", [`${base}/brand`]], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/seo`, "Store", "store", STORE],
-    [`${base}/creative`, "Creative studio", "palette", STUDIO],
+    [base, "Overview", "home"], [`${base}/brand`, "Brand", "swatches", BRAND], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/seo`, "Store", "store", STORE],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -58,19 +57,22 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         {/* The page a brand opens on: it has its own item, so there is always a way back to it. */}
         <NavLink href={base} exact icon={<Icon name="home" />} label="Overview" />
         {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. */}
-        <NavLink href={`${base}/brand`} icon={<Icon name="swatches" />} label="Brand" />
+        <NavGroup href={`${base}/brand`} match={BRAND} icon={<Icon name="swatches" />} label="Brand">
+          <NavLink href={`${base}/brand`} label="Brand kit" />
+          <NavLink href={`${base}/assets`} label="Brand assets" />
+        </NavGroup>
         <NavLink href={`${base}/today`} icon={<Icon name="lightning" />} label="Today" />
         {/* A number always means "this many things are waiting for you" — never a step number. */}
         <NavGroup href={`${base}/campaigns`} match={ADS} icon={<Icon name="megaphone" />} label="Campaigns" count={wait.changes || undefined}>
           {/* Each campaign shows its own ads and results on its page, so there is no separate list of every running ad. */}
-          <NavLink href={`${base}/campaigns`} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`]} label="All campaigns" />
+          <NavLink href={`${base}/campaigns`} not={[`${base}/campaigns/new`]} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`, `${base}/creative`]} label="All campaigns" />
+          <NavLink href={`${base}/campaigns/new`} label="New campaign" />
         </NavGroup>
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
           <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />
           <NavLink href={`${base}/inventory`} label="Inventory" />
           <NavLink href={`${base}/shopify`} label="Orders & products" />
         </NavGroup>
-        <NavLink href={`${base}/creative`} also={[`${base}/assets`]} icon={<Icon name="palette" />} label="Creative studio" />
         <NavGroup href={`${base}/competitors`} match={MARKET} icon={<Icon name="globe" />} label="Market">
           <NavLink href={`${base}/competitors`} label="Competitors" />
           <NavLink href={`${base}/research`} label="Market research" />

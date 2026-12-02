@@ -1,0 +1,138 @@
+/**
+ * What a brand says when it starts a campaign in the chat, read into the campaign's settings — the same ones an ad platform asks for:
+ * the product, who sees it, a daily budget, how long it runs and a name. Read on the spot, without a model, so a reply is instant and
+ * nothing is guessed: a setting is taken only when the words say it plainly. Whatever is left is the brief — what the ads should say.
+ */
+export type AskProduct = { title: string };
+export type AskAudience = { key: string; label: string; kind: "cold" | "lookalike" | "warm" };
+export type Field = "product" | "audience" | "daily" | "days";
+export type Draft = { product: string | null; audience: string | null; daily: number | null; days: number | null; name: string; note: string };
+export type Read = Partial<Omit<Draft, "note">> & { note: string; total?: number; products?: string[] }; // products: a word fits more than one
+
+export const EMPTY: Draft = { product: null, audience: null, daily: null, days: null, name: "", note: "" };
+export const RUNS = [7, 14, 28] as const;
+export const MIN_TOTAL = 50;
+
+const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fourteen: 14, thirty: 30 };
+const num = (v: string) => (/^\d/.test(v) ? Number(v.replace(/,/g, "")) : WORDS[v.toLowerCase()] ?? NaN);
+const STOP = new Set(["with", "from", "your", "this", "that", "ads", "ad", "for", "and", "the", "set", "kit", "pack", "new", "mini", "size"]);
+const sig = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d/.test(w));
+
+/** The audience a sentence names, among the ones this brand can pick. */
+function audienceIn(t: string, audiences: AskAudience[]): string | null {
+  const has = (k: string) => audiences.some((a) => a.key === k);
+  const rules: [RegExp, string][] = [
+    [/\b(lapsed|gone quiet|went quiet|win ?back|haven'?t (bought|ordered)|stopped buying|inactive)\b/i, "lapsed"],
+    [/\b(look-?alikes?|people like (my|our) (buyers|customers)|similar (people|to (my|our) buyers))\b/i, "lookalike"],
+    [/\b(past|existing|previous|my|our|old|repeat|loyal) (buyers|customers|shoppers)\b|\b(bought before|retarget(ing)?|re-?engage)\b/i, "buyers"],
+    [/\b(new (people|customers|buyers|audience|shoppers)|cold (audience|traffic)|prospect(ing|s)?|strangers|broad|everyone|anyone)\b/i, "new"],
+  ];
+  for (const [re, k] of rules) if (re.test(t) && has(k)) return k;
+  // A buyer group from market research, named by its own words ("busy mums", "oily skin").
+  for (const a of audiences.filter((x) => x.key.startsWith("seg:"))) {
+    const name = a.label.split(" · ")[0].toLowerCase();
+    if (name.length >= 4 && t.toLowerCase().includes(name)) return a.key;
+  }
+  return null;
+}
+
+/** The product a sentence names: its whole title, or words that fit only one product. Several fits are returned to ask between. */
+function productIn(t: string, products: AskProduct[]): { one: string | null; some: string[] } {
+  const low = t.toLowerCase();
+  const whole = products.filter((p) => low.includes(p.title.toLowerCase())).sort((a, b) => b.title.length - a.title.length);
+  if (whole.length) return { one: whole[0].title, some: [] };
+  const words = new Set(sig(t));
+  if (!words.size) return { one: null, some: [] };
+  const scored = products.map((p) => ({ p, n: sig(p.title).filter((w) => words.has(w)).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+  if (!scored.length) return { one: null, some: [] };
+  const top = scored.filter((x) => x.n === scored[0].n);
+  return top.length === 1 ? { one: top[0].p.title, some: [] } : { one: null, some: top.slice(0, 6).map((x) => x.p.title) };
+}
+
+/**
+ * Read one message. `asking` is the question Remy left open, so a bare answer ("40", "two weeks") fills it. @names the composer put in
+ * (`@Title`) are the product; they are not part of the brief.
+ */
+export function readAsk(text: string, o: { products: AskProduct[]; audiences: AskAudience[]; asking?: Field | null }): Read {
+  let t = ` ${text.replace(/\s+/g, " ").trim()} `;
+  const out: Read = { note: "" };
+
+  // @Title — the longest title first, so "@Serum 40ml" isn't read as "@Serum".
+  for (const p of [...o.products].sort((a, b) => b.title.length - a.title.length)) {
+    const at = `@${p.title}`;
+    if (t.includes(at)) { out.product ??= p.title; t = t.split(at).join(" "); }
+  }
+  // A name: "call it Christmas glow", "named “Gift guide”".
+  const nm = /\b(?:call it|name it|named|called|name:)\s*["“']?([^"”\n.,;!?]{2,60}?)["”']?(?=$|[.,;!?]| (?:for|with|at|and|on|to) |\s{2}| $)/i.exec(t);
+  if (nm) { out.name = nm[1].trim(); t = t.replace(nm[0], " "); }
+
+  // Money. "$40 a day", "40 dollars per day", "daily budget 40" is the daily budget; "$600 in total", "total budget 500" is a total.
+  // A plain "$40" is read as a day's budget under 150 and as a total from 150 — the card shows both, so a wrong read is plain to see.
+  const N = String.raw`(\d[\d,]*(?:\.\d+)?)\s*(k)?`, CUR = String.raw`(?:dollars|usd|bucks|eur|euros|gbp|pounds)`;
+  const pick = (m: RegExpExecArray | null) => {
+    if (!m) return null;
+    for (let k = 1; k < m.length; k += 2) if (m[k]) { const v = Number(m[k].replace(/,/g, "")) * (m[k + 1] ? 1000 : 1); if (Number.isFinite(v) && v > 0) return { v: Math.round(v), at: m[0] }; }
+    return null;
+  };
+  const daily = pick(new RegExp(String.raw`(?:[$€£]\s*${N}|${N}\s*${CUR}?)\s*(?:a|per|\/|each|every)\s*day\b|\b(?:daily(?: budget)?|per day|a day)\s*(?:of|is|:|at)?\s*[$€£]?\s*${N}`, "i").exec(t));
+  if (daily) { out.daily = daily.v; t = t.replace(daily.at, " "); }
+  else {
+    const total = pick(new RegExp(String.raw`(?:[$€£]\s*${N}|${N}\s*${CUR})\s*(?:in total|total|in all|overall|all in)\b|\b(?:total|overall)(?: budget)?\s*(?:of|is|:)?\s*[$€£]?\s*${N}`, "i").exec(t));
+    const plain = total ? null : pick(new RegExp(String.raw`[$€£]\s*${N}|${N}\s*${CUR}\b|\bbudget\s*(?:of|is|:)?\s*${N}`, "i").exec(t));
+    if (total) { out.total = total.v; t = t.replace(total.at, " "); }
+    else if (plain) { if (plain.v < 150) out.daily = plain.v; else out.total = plain.v; t = t.replace(plain.at, " "); }
+  }
+  // Days: "14 days", "two weeks", "a month", "10d". A campaign runs three days at least, so "a day" is never a length.
+  const dy = /\b(\d{1,3}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fourteen|thirty)\s*(?:-\s*)?(days?|d|weeks?|wks?|months?)\b/i.exec(t) ?? /\b(fortnight)\b/i.exec(t);
+  if (dy) {
+    const unit = (dy[2] ?? dy[1]).toLowerCase(), n = dy[2] ? num(dy[1]) : 1;
+    const v = unit.startsWith("fortnight") ? 14 : unit.startsWith("w") ? n * 7 : unit.startsWith("m") ? n * 28 : n;
+    if (Number.isFinite(v) && v >= 3 && v <= 90) { out.days = Math.round(v); t = t.replace(dy[0], " "); }
+  }
+  // A bare answer to the open question.
+  const bare = /^\s*[$€£]?\s*(\d[\d,]*(?:\.\d+)?)\s*$/.exec(t);
+  if (bare && o.asking === "daily" && out.daily == null) { out.daily = Math.round(Number(bare[1].replace(/,/g, ""))); t = " "; }
+  else if (bare && o.asking === "days" && out.days == null) { const v = Math.round(Number(bare[1])); if (v >= 1 && v <= 90) { out.days = v; t = " "; } }
+
+  const aud = audienceIn(t, o.audiences);
+  if (aud) out.audience = aud;
+  if (!out.product) {
+    const p = productIn(t, o.products);
+    if (p.one) out.product = p.one; else if (p.some.length) out.products = p.some;
+  }
+  // The rest is the brief, unless it only answered the question (a bare "yes", "ok", an audience or product picked by its name).
+  const rest = t.replace(/\s+/g, " ").replace(/^[\s,.;:–—-]+|[\s,.;:–—-]+$/g, "").trim();
+  const filler = /^(?:(?:ok|okay|yes|yep|sure|fine|great|perfect|thanks|thank you|please|go|go ahead|do it|for|to|and|with|run it|let'?s go|sounds good)\b[\s,.!]*)+$/i;
+  const onlyPick = (out.audience || out.product) && rest.split(/\s+/).length <= 4 && !/\b(ad|ads|say|show|lead|angle|hook|gift|offer|sale|launch)\b/i.test(rest);
+  out.note = !rest || filler.test(rest) || onlyPick ? "" : rest.slice(0, 600);
+  return out;
+}
+
+/** The read merged into what the chat already has. A total becomes a daily budget once the length is known. */
+export function merge(d: Draft, r: Read): Draft {
+  const days = r.days ?? d.days;
+  const daily = r.daily ?? (r.total && days ? Math.max(1, Math.round(r.total / days)) : d.daily);
+  return { product: r.product ?? d.product, audience: r.audience ?? d.audience, daily, days, name: r.name ?? d.name, note: [d.note, r.note].filter(Boolean).join(" · ").slice(-600) };
+}
+
+/** What Remy asks next — product first, then who sees it, then money and time. Null: everything is there. */
+export function nextField(d: Draft): Field | null {
+  if (!d.product) return "product";
+  if (!d.audience) return "audience";
+  if (!d.daily) return "daily";
+  if (!d.days) return "days";
+  return null;
+}
+
+/** Daily budgets to offer: the brand's usual minimum to learn spread over two weeks, with one lower and one higher. */
+export function dailyChoices(minBudget: number): number[] {
+  const mid = Math.max(5, Math.round(minBudget / 14));
+  const round = (v: number) => (v >= 100 ? Math.round(v / 10) * 10 : v >= 10 ? Math.round(v / 5) * 5 : Math.round(v));
+  return [...new Set([Math.max(4, round(mid * 0.6)), round(mid), round(mid * 1.6)])];
+}
+
+/** The name a campaign gets when the brand gives none: what it sells and who sees it. */
+export function autoName(d: Draft, audiences: AskAudience[]): string {
+  const who = audiences.find((a) => a.key === d.audience)?.label.split(" · ")[0];
+  return [d.product, who].filter(Boolean).join(" · ").slice(0, 80);
+}

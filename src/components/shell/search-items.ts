@@ -1,9 +1,8 @@
 import type { SearchItem } from "./search";
 
-const PAGES: [string, string][] = [["Overview", ""], ["Today", "/today"], ["Campaigns", "/campaigns"],
+const PAGES: [string, string][] = [["Overview", ""], ["Brand · Brand kit", "/brand"], ["Brand · Brand assets", "/assets"], ["Today", "/today"], ["Campaigns", "/campaigns"], ["Campaigns · New campaign", "/campaigns/new"],
   ["Campaigns · Running ads", "/performance"], ["Campaigns · Meta Ads data", "/meta"], ["Campaigns · Audience test", "/audience"], ["Campaigns · Run ads", "/run"],
   ["Store · Health: SEO, AI search, speed", "/seo"], ["Store · Inventory", "/inventory"], ["Store · Orders & products", "/shopify"],
-  ["Creative studio · Ads", "/creative?tab=ads"], ["Creative studio · Brand assets", "/assets"],
   ["Market · Competitors", "/competitors"], ["Market · Market research", "/research"],
   ["Settings · Integrations", "/integrations"], ["Settings · Data sync", "/sync"]];
 

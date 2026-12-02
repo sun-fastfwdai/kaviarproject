@@ -5,10 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
-import { Combo } from "@/components/combo";
 import { RangeTabs } from "@/components/ui";
-import type { Plans } from "@/lib/growth/plans";
-import { createOwnPlan, switchPlan } from "./actions";
+import { switchPlan } from "./actions";
 
 /**
  * Campaigns as an ad platform shows them: a filter for what is running, paused, still a draft or suggested by Kaviar, and one row a
@@ -35,8 +33,8 @@ type Tab = (typeof TABS)[number][0];
 const inTab = (r: Row, t: Tab) => t === "all" || (t === "draft" ? ["draft", "review", "ready"].includes(r.status) : r.status === t);
 const COLS = "40px minmax(220px, 2.6fr) 124px 56px 88px 80px 60px 88px 64px 108px";
 
-type Props = { slug: string; currency: string; days: number; rows: Row[]; startNew: boolean; hasMeta: boolean; options: Plans["options"]; minBudget: number };
-export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, options, minBudget }: Props) {
+type Props = { slug: string; currency: string; days: number; rows: Row[]; hasMeta: boolean };
+export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
   const base = `/brands/${slug}`, router = useRouter();
   const [busy, start] = useTransition();
   const [tab, setTab] = useState<Tab>("all");
@@ -44,7 +42,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
   const [view, setView] = useState<"board" | "table">("table"); // rows by default, cards on request
   const [flip, setFlip] = useState<Row | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [creating, setCreating] = useState(startNew);
+  const create = () => router.push(`${base}/campaigns/new`); // a new campaign starts as a conversation with Remy
   const usd = (v: number, cents = false) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: cents ? 2 : 0, minimumFractionDigits: 0 }).format(v);
   const shown = useMemo(() => rows.filter((r) => inTab(r, tab) && (!q || `${r.name} ${r.sub}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
   const sum = shown.reduce((a, r) => (r.results ? { spend: a.spend + r.results.spend, orders: a.orders + r.results.orders, revenue: a.revenue + r.results.revenue } : a), { spend: 0, orders: 0, revenue: 0 });
@@ -58,7 +56,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
             <h1 className="h2" style={{ fontWeight: 600 }}>Campaigns</h1>
             <span className="sm i3 tnum">{rows.length} campaigns · {rows.filter((r) => r.status === "active").length} running · {rows.reduce((k, r) => k + (r.status === "review" ? r.review : 0), 0)} ads waiting for you · {usd(rows.reduce((k, r) => k + (r.results?.spend ?? 0), 0))} spent in {days} days</span>
           </div>
-          <button type="button" className="btn dark" onClick={() => { setErr(null); setCreating(true); }}><Icon name="plus" size={13} color="#fff" />Create campaign</button>
+          <Link className="btn dark" href={`${base}/campaigns/new`}><Icon name="plus" size={13} color="#fff" />Create campaign</Link>
         </div>
 
         <div className="card" style={{ overflow: "hidden" }}>
@@ -72,7 +70,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
             <RangeTabs base={`${base}/campaigns`} days={days} />
             <div className="seg" role="radiogroup" aria-label="View">{([["table", "rows", "Rows"], ["board", "squares", "Cards"]] as const).map(([k, ic, t]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={`o${view === k ? " on" : ""}`} onClick={() => setView(k)}><Icon name={ic} size={13} />{t}</button>)}</div>
           </div>
-          {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onCreate={() => setCreating(true)} empty={!rows.length} /> : <>
+          {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onCreate={create} empty={!rows.length} /> : <>
 
           <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1000 }}>
             <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
@@ -81,7 +79,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
             </div>
             {shown.length === 0 && <div className="col g8" style={{ padding: "40px 16px", alignItems: "center" }}>
               <span className="sm i2">{rows.length ? "Nothing here" : "No campaigns yet"}</span>
-              {!rows.length && <button type="button" className="btn dark sm" onClick={() => setCreating(true)}><Icon name="plus" size={12} color="#fff" />Create campaign</button>}
+              {!rows.length && <Link className="btn dark sm" href={`${base}/campaigns/new`}><Icon name="plus" size={12} color="#fff" />Create campaign</Link>}
             </div>}
             {shown.map((r) => { const s = STATUS[r.status], x = r.results, ret = x ? back(x.spend, x.revenue) : null; return (
               <div key={r.key} className="hv" style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 60, alignItems: "center", borderBottom: "1px solid var(--line)", position: "relative" }}>
@@ -131,42 +129,7 @@ export function CampaignsView({ slug, currency, days, rows, startNew, hasMeta, o
           {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
         </div>
       </Modal>}
-      {creating && <NewCampaign slug={slug} usd={usd} options={options} minBudget={minBudget} onClose={() => setCreating(false)} />}
     </div>
-  );
-}
-
-/** A campaign of the brand's own, set up the way an ad platform asks: what it sells, who sees it, a daily budget and how long. The ads come next. */
-function NewCampaign({ slug, usd, options, minBudget, onClose }: { slug: string; usd: (v: number) => string; options: Plans["options"]; minBudget: number; onClose: () => void }) {
-  const router = useRouter();
-  const [busy, start] = useTransition();
-  const [err, setErr] = useState<string | null>(null);
-  const [f, setF] = useState({ name: "", product: options.products[0]?.title ?? "", audience: options.audiences.find((a) => a.key === "new")?.key ?? options.audiences[0]?.key ?? "new", daily: String(Math.max(5, Math.round(minBudget / 14))), days: 14 });
-  const total = (Number(f.daily) || 0) * f.days, ok = Boolean(f.product) && total >= 50;
-  const create = () => { setErr(null); start(async () => { const r = await createOwnPlan(slug, { name: f.name, product: f.product, audience: f.audience, budget: total, days: f.days }); if (r.error || !r.key) setErr(r.error ?? "Couldn’t create it"); else router.push(`/brands/${slug}/campaigns/${encodeURIComponent(r.key)}/create`); }); };
-  return (
-    <Modal icon={<Icon name="megaphone" size={16} />} title="Create campaign" onClose={onClose} width={500}
-      footer={<><button type="button" className="btn quiet" onClick={onClose}>Cancel</button><button type="button" className="btn dark" disabled={busy || !ok} onClick={create}>{busy && <Icon name="spinner" size={13} className="spin" color="#fff" />}Next: create ads<Icon name="arrow-r" size={12} color="#fff" /></button></>}>
-      <div className="col g12">
-        <div className="col g4"><span className="xs i2 w5">Product</span>
-          <Combo label="Product" searchText="Search products" value={f.product} onChange={(v) => setF({ ...f, product: v })}
-            items={options.products.map((x) => ({ value: x.title, label: x.title, image: x.image, sub: usd(x.price), right: x.stock > 0 ? `${x.stock.toLocaleString("en-US")} in stock` : "Out of stock", ...(x.stock > 0 ? {} : { tone: "warn" as const }) }))} /></div>
-        <div className="col g4"><span className="xs i2 w5">Audience</span>
-          <Combo label="Audience" searchText="Search audiences" value={f.audience} onChange={(v) => setF({ ...f, audience: v })}
-            items={options.audiences.map((x) => ({ value: x.key, label: x.label.split(" · ")[0], icon: x.kind === "warm" ? "repeat" : x.kind === "lookalike" ? "users" : "globe",
-              sub: x.kind === "warm" ? "Your own customers" : x.kind === "lookalike" ? "People like your buyers" : x.key === "new" ? "Meta finds them" : "A buyer group from market research",
-              ...(x.size ? { right: `${x.size >= 1e6 ? `${(x.size / 1e6).toFixed(1)}M` : x.size.toLocaleString("en-US")}` } : {}) }))} /></div>
-        <div className="row g10" style={{ alignItems: "flex-end" }}>
-          <label className="col g4 fill"><span className="xs i2 w5">Daily budget</span>
-            <span className="input"><span className="i3">$</span><input inputMode="numeric" value={f.daily} onChange={(e) => setF({ ...f, daily: e.target.value.replace(/[^0-9]/g, "").slice(0, 6) })} style={{ border: 0, outline: 0, background: "transparent", font: "inherit", width: "100%" }} /><span className="xs i3">a day</span></span></label>
-          <div className="col g4"><span className="xs i2 w5">Run for</span>
-            <div className="seg">{[7, 14, 28].map((d) => <button key={d} type="button" className={`o${f.days === d ? " on" : ""}`} style={{ height: 32 }} onClick={() => setF({ ...f, days: d })}>{d} days</button>)}</div></div>
-        </div>
-        <span className="xs tnum" style={{ color: total >= 50 ? "var(--ink-3)" : "var(--red)" }}>{total >= 50 ? `${usd(total)} in all · nothing is spent until you publish and switch it on` : `At least ${usd(50)} in all`}</span>
-        <label className="col g4"><span className="xs i2 w5">Name <span className="i3" style={{ fontWeight: 400 }}>· optional</span></span><input className="input" placeholder="e.g. Christmas · serum" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
-      </div>
-    </Modal>
   );
 }
 

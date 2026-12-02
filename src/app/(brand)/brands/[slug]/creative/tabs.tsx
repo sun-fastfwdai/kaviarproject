@@ -2,10 +2,10 @@ import Link from "next/link";
 import { Icon, type IconName } from "@/components/icon";
 
 export type CreativeTab = "make" | "plan" | "batches" | "assets" | "editor" | "shoots" | "insights";
-// What a brand comes here for, first: make ads for a campaign, look at the ads made, and the brand's own pictures. Then the tools.
+// Ads are made from a campaign (Campaigns › New campaign → its ads pipeline); Brand assets live under Brand. Insights is kept for later.
 const TABS: [CreativeTab, string, string, IconName][] = [
-  ["make", "Make ads", "/creative", "pencil"], ["batches", "Ads", "/creative?tab=ads", "squares"], ["assets", "Brand assets", "/assets", "swatches"],
-  ["shoots", "Shoots", "/creative/shoots", "image"], ["editor", "Editor", "/creative/editor", "pen"], ["insights", "Insights", "/creative/insights", "chart-bar"],
+  ["make", "New campaign", "/campaigns/new", "plus"], ["batches", "Ads", "/creative?tab=ads", "squares"],
+  ["shoots", "Shoots", "/creative/shoots", "image"], ["editor", "Editor", "/creative/editor", "pen"],
 ];
 
 /** Board 17's studio tabs, inline in the top bar. A count shows what needs a person (e.g. "8 to review"). */

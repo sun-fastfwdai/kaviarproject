@@ -6,6 +6,7 @@ import { REASON_NAME } from "@/lib/growth/plans-rules";
 import { Bar } from "@/components/shell/parts";
 import { db } from "@/lib/db";
 import { sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { CampaignsView, type Row } from "./view";
 
 export const metadata = { title: "Campaigns" };
@@ -18,6 +19,7 @@ export const metadata = { title: "Campaigns" };
 export default async function CampaignsPage({ params, searchParams }: PageProps<"/brands/[slug]/campaigns">) {
   const { slug } = await params, sp = await searchParams;
   const days = parseRange(sp.days);
+  if (sp.new === "1") redirect(`/brands/${slug}/campaigns/new`); // older links to the Create campaign window
   const brand = await getBrand(slug), conns = await getConnections(brand.id), base = `/brands/${slug}`;
   const [plans, lines, metaPics] = await Promise.all([getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }), campaignLines(brand.id, brand.timezone, days).catch(() => []),
     db.execute(sql`select campaign_id as id, thumbnail_url as url from meta_ads where brand_id = ${brand.id} and thumbnail_url is not null order by created_time desc nulls last`).then((r) => r.rows as { id: string; url: string }[]).catch(() => [])]);
@@ -47,8 +49,7 @@ export default async function CampaignsPage({ params, searchParams }: PageProps<
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: base }, { label: "Campaigns" }]} />
-      <CampaignsView slug={slug} currency={brand.currency ?? "USD"} days={days} rows={rows} startNew={sp.new === "1"} hasMeta={Boolean(conns.meta)}
-        options={plans.options} minBudget={plans.minBudget} />
+      <CampaignsView slug={slug} currency={brand.currency ?? "USD"} days={days} rows={rows} hasMeta={Boolean(conns.meta)} />
     </>
   );
 }

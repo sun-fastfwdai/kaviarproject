@@ -175,7 +175,7 @@ function NewTest({ slug, kind, batches, videos, preselect, hasBench, onStarted }
       {what === "ads" ? (
         batches.length ? <Combo label="Batch" prefix="Batch" value={batchId} onChange={setBatchId} menuWidth={420} searchable
           options={batches.map((b) => ({ value: b.id, label: b.title, sub: `${b.ads} ad${b.ads === 1 ? "" : "s"} · ${day(b.createdAt)}` }))} />
-          : <span className="xs i3">No batches yet — <Link className="lnk" href={`/brands/${slug}/creative`}>write ads in Creative studio</Link> first</span>
+          : <span className="xs i3">No batches yet — <Link className="lnk" href={`/brands/${slug}/campaigns/new`}>start a campaign</Link> first</span>
       ) : null}
       {what === "ads" && chosen?.audience && (
         <div className="row top g10" style={{ flexWrap: "wrap" }}>

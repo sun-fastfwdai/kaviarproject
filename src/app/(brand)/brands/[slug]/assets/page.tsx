@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getBrand } from "@/lib/queries/brands";
-import { StudioBar } from "../creative/tabs";
+import { Bar } from "@/components/shell/parts";
 import { moveToStorage, storageOn } from "@/lib/assets/storage";
 import { storeImages } from "@/lib/shopify/media";
 import { AssetsView, type AssetRow } from "./view";
@@ -47,7 +47,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/b
   })));
   return (
     <>
-      <StudioBar base={`/brands/${slug}`} brand={brand.name} on="assets" />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Brand", href: `/brands/${slug}/brand` }, { label: "Brand assets" }]} />
       <AssetsView slug={slug} brand={brand.name} assets={assets} moving={pending} initial={typeof sp.open === "string" ? sp.open : null}
         insta={ig ? { username: ig.account?.username ?? null, followers: ig.account?.followers ?? null, picture: ig.account?.picture ?? null, problem: ig.problem ?? null, insights: ig.insights, audience: ig.audience, at: ig.at } : null} />
     </>

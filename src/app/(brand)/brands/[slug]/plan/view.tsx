@@ -89,7 +89,7 @@ export function Budget({ slug, currency, plans, input, level, minBudget, figures
           </div>
           <span className="row g8">
             <span className={`pill${level === 2 ? " green" : ""}`} style={level === 0 ? { background: "#FBF1DC", color: "#7A5A12" } : undefined} title={level === 0 ? "No ad results here yet — the numbers start from typical rates and are replaced by your own as ads run" : `Worked out from ${f.adDays} days of your own Meta results`}>{LEVEL[level]}</span>
-            <Link className="btn" href={`${base}/campaigns?new=1`}><Icon name="plus" size={13} />New campaign</Link>
+            <Link className="btn" href={`${base}/campaigns/new`}><Icon name="plus" size={13} />New campaign</Link>
           </span>
         </div>
 
@@ -131,7 +131,7 @@ export function Budget({ slug, currency, plans, input, level, minBudget, figures
         </div>}
         {!plans.length && <div className="col g10" style={{ alignItems: "flex-start", padding: "24px 22px", borderRadius: 18, background: "#fff", boxShadow: "0 0 0 1px var(--line)" }}>
           <span className="h3">No campaign yet</span><span className="sm i3">A budget belongs to a campaign: one product, one audience, one reason.</span>
-          <Link className="btn dark" href={`${base}/campaigns?new=1`}><Icon name="plus" size={13} color="#fff" />New campaign</Link></div>}
+          <Link className="btn dark" href={`${base}/campaigns/new`}><Icon name="plus" size={13} color="#fff" />New campaign</Link></div>}
 
         {/* ---- the few figures every campaign's numbers rest on */}
         <div className="col g8">

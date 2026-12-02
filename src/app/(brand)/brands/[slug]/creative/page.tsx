@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getBrand, getConnections } from "@/lib/queries/brands";
 import { signalData } from "@/lib/queries/signals";
@@ -14,33 +15,7 @@ import { NeedsSource, SidePanel } from "@/components/ui";
 import { BatchArt, EmptyState } from "@/components/empty";
 import { StudioBar, reviewCount } from "./tabs";
 import { PlanChat } from "./plan-chat";
-import { MakeAds } from "./make";
-import { getPlans } from "@/lib/growth/plans";
-import { studioAds } from "../campaigns/actions";
-import { money } from "@/lib/format";
 import { researchSignals } from "@/lib/research/context";
-import { hfPresets, hfPrices, hfReady } from "@/lib/creative/higgsfield";
-import { totalOf } from "@/lib/creative/rubric";
-import type { AdStyle } from "./ad-styles";
-
-/** The static ad styles for Make ads, with how often this brand made each and Otto's best score for it. */
-async function adStyles(brandId: string): Promise<{ styles: AdStyle[]; price: number | null }> {
-  if (!hfReady()) return { styles: [], price: null };
-  const A = schema.brandAssets;
-  const [list, prices, rows] = await Promise.all([
-    hfPresets().catch(() => []), hfPrices().catch(() => null),
-    db.select({ meta: A.meta }).from(A).where(and(eq(A.brandId, brandId), sql`(${A.meta}->'preset') is not null`)).orderBy(desc(A.createdAt)).limit(500),
-  ]);
-  const made = new Map<string, { n: number; best: number | null }>();
-  for (const r of rows) {
-    const id = r.meta.preset?.id;
-    if (!id) continue;
-    const m = made.get(id) ?? { n: 0, best: null }, score = r.meta.check?.scores ? totalOf(r.meta.check.scores) : null;
-    made.set(id, { n: m.n + 1, best: score != null && (m.best == null || score > m.best) ? score : m.best });
-  }
-  return { styles: list.map((x) => ({ id: x.id, name: x.name, group: x.group, ratio: x.ratio, cover: x.cover, made: made.get(x.id)?.n ?? 0, best: made.get(x.id)?.best ?? null })),
-    price: prices?.photos.sunburst ?? prices?.photo ?? null };
-}
 
 export const metadata = { title: "Creative studio" };
 export const maxDuration = 800; // a static batch is designed in the background after Remy writes it
@@ -53,20 +28,8 @@ export default async function CreativePage({ params, searchParams }: PageProps<"
   const sp = await searchParams;
   const tab = sp.tab === "ads" ? "batches" : "plan";
   const brand = await getBrand(slug);
-  // The studio opens on "Make ads": a conversation with Remy. `?for=` opens one campaign's ads in it.
-  if (sp.tab !== "ads" && sp.tab !== "plan") {
-    const wanted = typeof sp.for === "string" ? sp.for : null;
-    const [plans, initial, gallery] = await Promise.all([getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }), wanted ? studioAds(slug, wanted) : null, adStyles(brand.id)]);
-    const waiting = plans.list.reduce((n, q) => n + (q.meta ? 0 : q.ads?.review ?? 0), 0);
-    return (
-      <>
-        <StudioBar base={`/brands/${slug}`} brand={brand.name} on="make" counts={reviewCount(waiting)} />
-        <MakeAds key={initial?.plan.key ?? "new"} slug={slug} brand={brand.name} aiOk={aiReady()} initial={initial} styles={gallery.styles} stylePrice={gallery.price}
-          products={plans.options.products.map((x) => ({ title: x.title, price: money(x.price, plans.currency), stock: x.stock, image: x.image }))}
-          campaigns={plans.list.map((q) => ({ key: q.key, title: q.title, product: q.c.product, image: q.image, onMeta: Boolean(q.meta), review: q.ads?.review ?? 0, ads: q.ads ? q.ads.review + q.ads.approved : 0,
-            needsAds: !q.ads && (q.stage === "approved" || q.reason === "holiday"), when: q.when ?? null, thumbs: q.ads?.thumbs ?? [] }))} />
-      </>);
-  }
+  // Making ads starts from a campaign now: the studio's first screen is Campaigns › New campaign, and `?for=` opens that campaign's ads pipeline.
+  if (sp.tab !== "ads" && sp.tab !== "plan") redirect(typeof sp.for === "string" ? `/brands/${slug}/campaigns/${encodeURIComponent(sp.for)}/create` : `/brands/${slug}/campaigns/new`);
   const conns = await getConnections(brand.id);
   const base = `/brands/${slug}`;
   // Without Shopify, buyer groups from market research are enough to plan from.

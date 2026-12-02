@@ -27,6 +27,7 @@ import { getIdentity } from "@/lib/brand/identity";
 import { designScript, splitAd } from "@/lib/creative/split";
 import { read, write } from "@/lib/seo/run";
 import type { AdPlan } from "@/lib/db/schema";
+import type { SavedPlans } from "@/lib/growth/plans-rules";
 
 /** A picture's width and height, in the words an asset keeps them in. */
 const dims = (b: Buffer) => { const z = imageSize(b); return z ? { width: z.w, height: z.h } : {}; };
@@ -343,6 +344,15 @@ export async function saveBrief(slug: string, key: string, note: string, shoot: 
   const brand = await getBrand(slug), b = await planBrief(brand.id, key);
   await savePlanChoice(brand.id, key, { brief: { ...b, note: note.trim().slice(0, 600), shoot } });
   fresh(slug);
+}
+
+/** Pictures sent in the New campaign chat: picked for the campaign's ads, so the pipeline opens with them in "Your pictures". */
+export async function pickPictures(slug: string, key: string, ids: string[]): Promise<void> {
+  await requireMember();
+  const brand = await getBrand(slug), ok = ids.filter((v) => /^[0-9a-f-]{36}$/i.test(v)).slice(0, 3);
+  if (!ok.length) return;
+  const mix = (await read<SavedPlans>(brand.id, "plans"))?.plans?.[key]?.mix;
+  await savePlanChoice(brand.id, key, { mix: { rivals: mix?.rivals ?? [], reviews: mix?.reviews ?? [], pictures: ok } });
 }
 
 // ---------------------------------------------------------------- the studio: "make ads for this"

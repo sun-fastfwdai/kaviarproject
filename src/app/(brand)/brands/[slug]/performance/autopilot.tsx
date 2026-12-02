@@ -75,7 +75,7 @@ export function AutopilotPanel({ slug, mode: saved, access, owner, last, week, w
         <div className="row g6" style={{ minWidth: 232, justifyContent: "flex-end", flexShrink: 0 }}>
           {c.status === "proposed" && <>
             {c.kind === "add" && c.signal ? <Link className="btn dark sm" href={`${base}/signals/${c.signal}`}>Make the ads</Link>
-              : c.kind === "refresh" ? <Link className="btn dark sm" href={c.planKey ? `${base}/creative?for=${encodeURIComponent(c.planKey)}` : `${base}/creative`}>Make new ads</Link>
+              : c.kind === "refresh" ? <Link className="btn dark sm" href={c.planKey ? `${base}/campaigns/${encodeURIComponent(c.planKey)}/create` : `${base}/creative`}>Make new ads</Link>
               : <button type="button" className="btn dark sm" disabled={busy} onClick={() => act([c.id], "approved")}>{doing === c.id ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : <Icon name="check" size={12} color="#fff" />}Approve</button>}
             <button type="button" className="btn quiet sm" disabled={busy} onClick={() => act([c.id], "skipped")}>Skip</button>
           </>}
