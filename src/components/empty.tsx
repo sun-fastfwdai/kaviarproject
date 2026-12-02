@@ -1,5 +1,6 @@
 import { AgentFace } from "./agent";
 import { Icon, type IconName } from "./icon";
+import { KaviarMark } from "./logo";
 
 type Agent = "analyst" | "builder" | "catalog" | "qa";
 export type Step = { agent?: Agent; icon?: IconName; title: string; body: string };
@@ -176,7 +177,7 @@ export function WeeklyLoopArt() {
       {steps.map(([d, t, a], i) => (
         <div key={t} className="row g10" style={{ padding: "8px 10px", background: "#fff", border: "1px solid var(--line)", borderRadius: 10, marginLeft: i * 10 }}>
           <span className="xs i3" style={{ width: 52 }}>{d}</span>
-          {a ? <AgentFace kind={a} size={16} /> : <span style={{ width: 16, height: 16, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 8, display: "flex", alignItems: "center", justifyContent: "center" }}>K</span>}
+          {a ? <AgentFace kind={a} size={16} /> : <span style={{ width: 16, height: 16, borderRadius: 99, background: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center" }}><KaviarMark size={6} color="#fff" /></span>}
           <span className="xs i1">{t}</span>
         </div>
       ))}

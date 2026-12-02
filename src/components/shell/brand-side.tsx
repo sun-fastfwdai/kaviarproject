@@ -10,6 +10,7 @@ import { storeWaiting } from "@/lib/seo/run";
 import { BrandThumb, MemberFoot, Wordmark } from "./parts";
 import { RailLink, SideSwitch } from "./side-switch";
 import Link from "next/link";
+import { KaviarMark } from "../logo";
 
 export async function BrandSide({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -34,9 +35,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const rail = (
     <aside className="col rail" style={{ width: 60, flexShrink: 0, alignItems: "center", padding: "14px 0 12px", gap: 12 }} aria-label="Navigation">
       <Link href="/brands" className="wordmark" style={{ padding: 0 }} title="All brands" aria-label="All brands">
-        <div className="m" style={{ width: 22, height: 22, borderRadius: 6 }}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 4v16M18 4 8 12l10 8" /></svg>
-        </div>
+        <KaviarMark size={16} />
       </Link>
       <Link href={base} title={brand.name} style={{ marginTop: 4 }}><BrandThumb name={brand.name} imageUrl={thumb} size={30} /></Link>
       <div className="hr" style={{ width: 24, alignSelf: "center" }} />

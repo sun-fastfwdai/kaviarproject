@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- screens and example ads, shown full size */
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { KaviarLogo } from "@/components/logo";
 import { AgentFace } from "@/components/agent";
 import { Icon, type IconName } from "@/components/icon";
 import { AD_LOOKS, shortLook } from "@/lib/creative/layouts";
@@ -497,8 +498,7 @@ export function Deck({ slides = SLIDES, plain = false, pptx = "/deck/kaviar-full
         <div key={s.key} className="dk-slide" style={{ position: "absolute", inset: 0 }}>{s.body({ t, look })}</div>
         <div style={{ position: "absolute", left: 0, top: 0, height: 5, width: `${((i + 1) / SLIDES_.length) * 100}%`, background: dark ? "#fff" : INK, transition: "width .5s cubic-bezier(.2,.7,.2,1)" }} />
         <div style={{ position: "absolute", left: 96, right: 96, bottom: 34, display: "flex", alignItems: "center", gap: 14, pointerEvents: "none" }}>
-          <span style={{ width: 24, height: 24, borderRadius: 7, background: dark ? "#fff" : INK, color: dark ? INK : "#fff", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>K</span>
-          <span style={{ fontSize: 17, fontWeight: 600, color: dark ? "#fff" : INK }}>Kaviar</span>
+          <KaviarLogo height={22} color={dark ? "#fff" : INK} />
           <span style={{ flex: 1 }} />
           {pptx && <a href={pptx} download onClick={(e) => e.stopPropagation()} title="Download this deck as a PowerPoint file — editable text, the same pictures"
             style={{ pointerEvents: "auto", display: "flex", alignItems: "center", gap: 7, height: 34, padding: "0 14px", marginRight: 10, borderRadius: 99, fontSize: 15, fontWeight: 500, textDecoration: "none", color: dark ? "#fff" : INK, background: dark ? "rgba(255,255,255,.08)" : "#fff", boxShadow: `0 0 0 1px ${dark ? "rgba(255,255,255,.3)" : "#CFCBC4"}` }}>

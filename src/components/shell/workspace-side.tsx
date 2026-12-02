@@ -6,6 +6,7 @@ import { newLeadCount } from "@/lib/queries/leads";
 import { Icon } from "../icon";
 import { NavLink } from "./nav-link";
 import { BrandThumb, MemberFoot, Wordmark } from "./parts";
+import { KaviarMark } from "../logo";
 
 export async function WorkspaceSide() {
   const member = await requireMember();
@@ -14,7 +15,7 @@ export async function WorkspaceSide() {
     <aside className="side">
       <Wordmark />
       <div className="switcher boxed">
-        <div className="av l" style={{ borderRadius: 8, background: "var(--ink)" }}>K</div>
+        <div className="av l" style={{ borderRadius: 8, background: "#fff" }}><KaviarMark size={9} color="#121212" /></div>
         <div className="col fill">
           <span className="nm">Operations</span>
           <span className="sb">{brands.length} brand{brands.length === 1 ? "" : "s"}</span>

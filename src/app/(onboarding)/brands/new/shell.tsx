@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { KaviarLogo } from "@/components/logo";
 import { AgentFace } from "@/components/agent";
 import { Icon } from "@/components/icon";
 import { STEP_PATHS, STEPS } from "@/lib/onboarding/types";
@@ -17,7 +18,7 @@ export function OnboardingShell({ id, step, reached, name, thumb, subs, children
   return (
     <div className="sheet" style={{ margin: 0 }}>
       <header className="bar">
-        <div className="wordmark" style={{ padding: 0 }}><div className="m"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 4v16M18 4 8 12l10 8" /></svg></div>Kaviar</div>
+        <div className="wordmark" style={{ padding: 0 }}><KaviarLogo height={17} /></div>
         <div className="vr" style={{ margin: "14px 4px" }} />
         <nav className="crumb">
           <Link className="lnk" href="/brands">Brands</Link><span className="i4">›</span><span>New brand</span>
