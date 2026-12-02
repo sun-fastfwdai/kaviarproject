@@ -302,8 +302,8 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
       </span>
       <span style={{ margin: "0 10px 8px", fontSize: 12, lineHeight: "16px", height: 32, color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" }}>{r.title ? <b>{r.title} </b> : null}{r.text || " "}</span>
       <AdMedia r={r} />
-      <span className="row between" style={{ padding: "8px 10px", borderTop: "1px solid var(--line)" }}>
-        <span className="row g4 xs w5 tnum ell" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)" }}>{r.proven && <Icon name="seal-check" size={12} color="#1F8A5B" />}{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : "–"}</span>
+      <span className="row between g8" style={{ padding: "8px 10px", borderTop: "1px solid var(--line)", minWidth: 0 }}>
+        <span className="row g4 xs w5 tnum" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)", minWidth: 0, whiteSpace: "nowrap" }}>{r.proven && <Icon name="seal-check" size={12} color="#1F8A5B" />}{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : "–"}</span>
         <span className="xs i3" style={{ flexShrink: 0 }}>{r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : r.kind === "text" ? "Text" : "Image"}</span>
       </span>
       {on && <span style={{ position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>}
@@ -318,7 +318,7 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
   const [err, setErr] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const pages = [...new Set(rivals.map((r) => r.page))];
-  const list = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who)).slice(0, 60);
+  const list = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who)).slice(0, 96);
   const toggle = (id: string) => onPick(picked.includes(id) ? picked.filter((v) => v !== id) : picked.length >= MAX_RIVALS ? picked : [...picked, id]);
   const upload = async (f?: File) => {
     if (!f) return;
