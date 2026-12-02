@@ -75,7 +75,7 @@ type Props = {
   slug: string; base: string; brand: string; currency: string; autoRun: boolean; initial: ShootFlow; preset: boolean; planned?: "static" | "video" | "ugc" | "full" | null; savedAt: string | null; savedBy: string | null;
   perImage: number; perVideoSecond: number; month: { photos: number; clips: number; cost: number }; toReview: number;
   examples?: Record<string, string>;
-  engines: { photo: string; photoModel: string; photoModels: { key: string; name: string; note: string; price: number }[]; video: string; via: string; sound: boolean; perSoundSecond: number; res: Record<"480p" | "720p" | "1080p", number>; model: string; models: ClipModel[] }; voices: Voice[]; characters: (Character & { at: string })[];
+  engines: { perSheet?: number; photo: string; photoModel: string; photoModels: { key: string; name: string; note: string; price: number }[]; video: string; via: string; sound: boolean; perSoundSecond: number; res: Record<"480p" | "720p" | "1080p", number>; model: string; models: ClipModel[] }; voices: Voice[]; characters: (Character & { at: string })[];
   batches: Batch[]; signals: Signal[]; palette: string[]; look: string | null; tone: string | null; lessons: Lesson[]; products: Product[]; refs: { id: string; name: string }[]; templates: { id: string; name: string }[]; store: { url: string; name: string }[]; shots: Shot[];
 };
 
@@ -1172,7 +1172,7 @@ function Studio(props: Props) {
         </div>
         <span className="xs i2" style={{ lineHeight: "17px", flexShrink: 0, padding: "8px 10px", borderRadius: 8, background: "var(--tray)" }}>{n.type === "prompt" && nAds ? "What is true of the brand, who the ads are for, and one idea per ad with its words and its picture. Read it and edit it before anything is rendered." : NODES[n.type].does}</span>
 
-        {n.type === "character" && <CharacterPicker slug={slug} characters={props.characters} value={c.characterId} onChange={(id) => patchNode(n.id, { characterId: id })} price={perImage}
+        {n.type === "character" && <CharacterPicker slug={slug} characters={props.characters} value={c.characterId} onChange={(id) => patchNode(n.id, { characterId: id })} price={props.engines.perSheet ?? perImage}
           signal={(() => { const d = flow.nodes.find((x) => x.type === "data"); const sg = d ? signals.find((y) => y.key === cfgOf(d).signal) : null; return sg ? `${sg.data}: ${sg.value ?? ""}` : null; })()} product={headProduct?.title ?? null} onView={(id) => setViewer({ node: n.id, id })} />}
 
         {n.type === "product" && <>

@@ -57,7 +57,7 @@ export default async function CreateAdsPage({ params, searchParams }: PageProps<
         identity={identity ? { filled: [identity.what, identity.tone, identity.category, identity.audiences.length, identity.colors.length].filter(Boolean).length, colors: identity.colors.map((c) => c.hex), words: identity.use.slice(0, 8), avoid: identity.avoid.slice(0, 8), audiences: identity.audiences.slice(0, 5) } : null}
         lessons={(notes?.lessons ?? []).filter((l) => l.strength !== "Weak").map((l) => l.lesson).slice(0, 3)} competitors={competitors}
         characters={people.map((c) => { const m = (c.meta ?? {}) as { character?: { description?: string; uploaded?: boolean } }; return { id: c.id, name: c.name, description: m.character?.description ?? "", uploaded: Boolean(m.character?.uploaded) }; })}
-        signals={signals} sheetPrice={prices?.photo ?? null}
+        signals={signals} sheetPrice={prices?.character ?? prices?.photo ?? null}
         frame={prices?.photos.sunburst ?? null} clipSecond={prices ? (prices.video.wan ? prices.video.wan.second * (prices.video.wan.res["720p"] ?? 1) : prices.videoSecond) : null} />
     </>
   );

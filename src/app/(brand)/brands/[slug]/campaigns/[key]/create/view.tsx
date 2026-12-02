@@ -58,6 +58,8 @@ type Api = {
   props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: Quote[]; pics: PicturePick[]; draws: Draw[]; plan: AdPlan | null;
   setCount: (n: number) => void; open: (k: Pick) => void; remove: (k: "character" | "signal") => void; review: () => void; empty: (k: Src) => boolean;
   character: Character | null; signal: Sig | null;
+  casting: { state: "reading" | "busy" | "ready" | "open"; preset: { name: string; description: string } | null; why?: string; faces: number } | null; // the Character node waiting for its person
+  castOpen: () => void;
   decoded: Record<string, Decoded | "fail">; openSheet: (id: string) => void;
   formatOf: (i: number) => Format; setFormat: (i: number, f: Format) => void; films: Record<string, Film>;
 };
@@ -106,6 +108,8 @@ function Studio(props: Props) {
   const [signal, setSignal] = useState<Sig | null>(saved?.signal ? props.signals.find((x) => x.key === saved.signal!.key) ?? { ...saved.signal, group: "" } : null);
   const character = props.characters.find((c) => c.id === characterId) ?? null;
   const [noPerson, setNoPerson] = useState(saved?.character === "none"); // the brand said: no person in these ads
+  // Video ads from the chat (with a person wanted): the Character node is on the canvas from the start, waiting for its person.
+  const [wantPerson, setWantPerson] = useState((props.kind === "video" || saved?.format === "video" || Boolean(props.addPerson)) && saved?.character !== "none" && !character);
   const [cast, setCast] = useState<{ busy: boolean; preset: { name: string; description: string } | null; why?: string } | null>(null); // a person Remy cast like the winning ads
   const flow = useReactFlow<PipeNodeT, PipeEdgeT>();
   const [tool, setTool] = useState<"select" | "hand">("select"); // move boxes, or only pan the canvas
@@ -136,8 +140,21 @@ function Studio(props: Props) {
   const faces = chosen.flatMap((r) => { const d = decoded[r.id]; return d && d !== "fail" ? [{ r, d }] : []; })
     .filter(({ d }) => d.camera.talent && !/\b(no (person|one|people|human|talent)|nobody|none|hands? only|product only)\b/i.test(d.camera.talent))
     .map(({ r, d }) => [`On camera: ${d.camera.talent}`, d.audience && `Speaks to: ${d.audience}`, r.tags?.persona && `Persona: ${r.tags.persona}`, d.camera.setting && `Films in: ${d.camera.setting}`].filter(Boolean).join(" · "));
-  const needPerson = phase === "pick" && !character && !noPerson && (Boolean(props.addPerson) || (combos.some((_, i) => formatOf(i) === "video") && faces.length > 0));
+  // Switched to video here, or picked video ads with people: a bar asks. (From the chat, the node is already there.)
+  const needPerson = phase === "pick" && !character && !noPerson && !wantPerson && (combos.some((_, i) => formatOf(i) === "video") || chosen.some((r) => r.kind === "video")) && faces.length > 0;
+  const reading = chosen.some((r) => !decoded[r.id]); // Iris hasn't read every picked ad yet
+  // With the node waiting, Remy casts on his own once Iris has seen who is on camera; the sheet is made only when the brand presses it.
+  const castAsked = useRef(false), facesKey = faces.join("\n");
+  useEffect(() => {
+    if (!wantPerson || character || castAsked.current || !facesKey || reading) return;
+    castAsked.current = true;
+    void suggestCasting(slug, { product: props.product, talent: facesKey.split("\n") }).then(
+      (r) => setCast({ busy: false, preset: r.name && r.description ? { name: r.name, description: r.description } : null, why: r.why }),
+      () => setCast({ busy: false, preset: null }));
+  }, [wantPerson, character, facesKey, reading, slug, props.product]);
+  const casting = wantPerson && !character ? { state: cast?.preset ? "ready" as const : !cast && facesKey && !reading ? "busy" as const : !cast && reading && chosen.length ? "reading" as const : "open" as const, preset: cast?.preset ?? null, why: cast?.why, faces: faces.length } : null;
   const castLike = async () => {
+    if (cast?.preset) { setPicker("character"); return; }
     setPicker("character");
     if (!faces.length) { setCast(null); return; }
     setCast({ busy: true, preset: null });
@@ -217,12 +234,12 @@ function Studio(props: Props) {
     router.refresh();
   };
 
-  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, formatOf, films, setFormat: (i, f) => setFormats((m) => ({ ...m, [i]: f })), pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), remove: (k) => (k === "character" ? setCharacter(null) : setAim(null)), review: () => router.push(back), empty, character, signal };
+  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, formatOf, films, setFormat: (i, f) => setFormats((m) => ({ ...m, [i]: f })), pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), remove: (k) => { if (k === "character") { setCharacter(null); setWantPerson(false); setNoPerson(true); } else setAim(null); }, casting, castOpen: () => void castLike(), review: () => router.push(back), empty, character, signal };
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
   const node = (id: string, x: number, y: number): PipeNodeT => ({ id, type: "pipe", position: { x, y }, data: {} });
   const [nodes, setNodes, onNodesChange] = useNodesState<PipeNodeT>([
     ...([["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 600], ["brand", 0, 760], ["results", 0, 920], ["director", 450, 300], ["ads", 890, 230]] as const).map(([id, x, y]) => node(id, x, y)),
-    ...(character ? [node("character", 0, 1140)] : []), ...(signal ? [node("signal", 0, character ? 1290 : 1140)] : []),
+    ...(character || wantPerson ? [node("character", 0, 1140)] : []), ...(signal ? [node("signal", 0, character || wantPerson ? 1290 : 1140)] : []),
   ]);
   // An added input appears under the others, wired to the director, and the canvas moves to show it; removing it takes it away.
   const place = (id: "character" | "signal", on: boolean) => {
@@ -239,7 +256,7 @@ function Studio(props: Props) {
   const setAim = (v: Sig | null) => { setSignal(v); place("signal", Boolean(v)); };
   const focus = (id: string) => void flow.fitView({ nodes: [{ id }], padding: 0.6, maxZoom: 1, duration: 350 });
   const edges: PipeEdgeT[] = [
-    ...INPUTS.filter((s) => !ADDED.has(s) || (s === "character" ? character : signal)).map((s): PipeEdgeT => ({ id: `${s}-d`, source: s, target: "director", type: "pipe", data: { color: COLOR[s], off: empty(s), flow: phase === "write" } })),
+    ...INPUTS.filter((s) => !ADDED.has(s) || (s === "character" ? character || wantPerson : signal)).map((s): PipeEdgeT => ({ id: `${s}-d`, source: s, target: "director", type: "pipe", data: { color: COLOR[s], off: empty(s), flow: phase === "write" } })),
     { id: "d-ads", source: "director", target: "ads", type: "pipe", data: { color: COLOR.ads, off: false, flow: phase === "draw" || phase === "film" } },
   ];
 
@@ -296,7 +313,7 @@ function Studio(props: Props) {
         {!cast?.busy && <CharacterPicker key={cast?.preset ? "cast" : "plain"} talent={faces} preset={cast?.preset ?? null} note={cast?.preset ? cast.why || "Like the people in your winning ads · made for your brand" : undefined} slug={slug} characters={props.characters} value={characterId} onChange={setCharacter} price={props.sheetPrice ?? each ?? 0} signal={signal?.key ?? null} product={props.product} onView={(id) => window.open(`/api/assets/${id}`, "_blank", "noopener")} />}
       </Modal>}
       {picker === "signal" && <SignalPicker slug={slug} signals={props.signals} value={signal} onChange={setAim} onClose={() => setPicker(null)} />}
-      <Working work={work} onClear={clear} />
+      <Working work={work} onClear={clear} lift={84} /> {/* above the canvas toolbar */}
     </div>
   );
 }
@@ -461,6 +478,20 @@ function Body({ id }: { id: string }) {
     <div className="row g10">
       <img src={`/api/assets/${s.character.id}?w=480`} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />
       <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{s.character.name}</span><span className="xs i3" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{s.character.description || (s.character.uploaded ? "Real creator · photo" : "Character sheet")}</span><span className="xs i2">In every picture · same face</span></span>
+    </div>) : s.casting ? (
+    // Waiting for its person: Iris reads who is on camera, Remy casts someone like them, the brand makes the sheet.
+    <div className="col g8">
+      {s.casting.state === "ready" && s.casting.preset ? <>
+        <span className="row g6 xs w5"><AgentFace kind="builder" size={14} />{s.casting.preset.name} · cast for your brand</span>
+        {s.casting.why && <span className="xs i3">{s.casting.why}</span>}
+        <span className="xs i2" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{s.casting.preset.description}</span>
+        <button type="button" className="nodrag btn dark sm" style={{ alignSelf: "flex-start" }} onClick={s.castOpen}><Icon name="pencil" size={11} color="#fff" />Check and make the sheet</button>
+      </> : s.casting.state === "busy" ? <span className="row g6 xs i2"><Icon name="spinner" size={12} className="spin" />Remy is casting someone like the people in your winning ads…</span>
+        : s.casting.state === "reading" ? <span className="row g6 xs i2"><Icon name="spinner" size={12} className="spin" />Iris is reading who is on camera in your winning ads…</span>
+        : <>
+          <span className="xs i2">The same person in every video</span>
+          <button type="button" className="nodrag btn sm" style={{ alignSelf: "flex-start" }} onClick={s.castOpen}><Icon name="user" size={11} />Choose or make one</button>
+        </>}
     </div>) : null;
   if (id === "signal") return s.signal ? (
     <div className="col g4">

@@ -1,4 +1,7 @@
 import "server-only";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { experimental_generateVideo as generateVideo, generateImage } from "ai";
 import { gateway } from "@ai-sdk/gateway";
 import { z } from "zod";
@@ -6,7 +9,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ask } from "../ai/client";
 import { fetchPublic } from "../ai/site";
-import { DEFAULT_PHOTO, DEFAULT_VIDEO, HF_ADS, HF_PHOTO, PHOTO_MODELS, VIDEO_MODELS, isPhotoModel, type PhotoModel, hfDownload, hfEstimate, hfImage, hfPresets, type HfPreset, hfPrices, hfReady, hfRun, hfStatus, hfSubmit, hfUpload, imageSize, isVideoModel, nearestRatio, type Rate, type VideoModel } from "./higgsfield";
+import { DEFAULT_PHOTO, DEFAULT_VIDEO, HF_ADS, HF_ANGLES, HF_PHOTO, HF_SOUL, PHOTO_MODELS, VIDEO_MODELS, isPhotoModel, type PhotoModel, hfDownload, hfEstimate, hfImage, hfPresets, type HfPreset, hfPrices, hfReady, hfRun, hfStatus, hfSubmit, hfUpload, imageSize, isVideoModel, nearestRatio, type Rate, type VideoModel } from "./higgsfield";
 import { ANGLES, CAMERA, PRO_RULES, SIZES, STYLE, autoShots, fitTimes } from "./director";
 import type { AdPlan, ShotPlan } from "../db/schema";
 import { adBrief, planAds } from "./adplan";
@@ -14,6 +17,7 @@ import { cleanScores, type AdCheck } from "./rubric";
 import { marketContext } from "../research/context";
 import { readAssets, saveAsset } from "@/lib/assets/storage";
 import { adLook } from "./layouts";
+import { ffmpegPath, run } from "./cut";
 
 /** FLUX Kontext keeps the real product from the reference photo and builds the scene around it. */
 export const SHOOT_MODEL = "bfl/flux-kontext-pro";
@@ -26,12 +30,12 @@ export type ClipModel = { key: string; name: string; note: string; rate: Rate };
 /** Which models Shoots uses: Higgsfield when its key is set (Marketing Studio photos; Wan 3.0 Prime or Seedance 2.5 clips with sound), else AI Gateway. */
 export async function shootEngines() {
   const flat = { "480p": 1, "720p": 1, "1080p": 1 };
-  if (!hfReady()) return { photo: "FLUX Kontext", video: "Kling", via: "AI Gateway", sound: false, perImage: COST_PER_IMAGE, perVideoSecond: COST_PER_VIDEO_SECOND, perSoundSecond: 0, res: flat, model: "kling", models: [] as ClipModel[], photoModel: "", photoModels: [] as { key: string; name: string; note: string; price: number }[] };
+  if (!hfReady()) return { photo: "FLUX Kontext", video: "Kling", via: "AI Gateway", sound: false, perImage: COST_PER_IMAGE, perSheet: COST_PER_IMAGE, perVideoSecond: COST_PER_VIDEO_SECOND, perSoundSecond: 0, res: flat, model: "kling", models: [] as ClipModel[], photoModel: "", photoModels: [] as { key: string; name: string; note: string; price: number }[] };
   const p = await hfPrices().catch(() => null);
   const fallback: Rate = { second: p?.videoSecond ?? 0.1, sound: p?.soundSecond ?? 0, res: p?.res ?? { "480p": 0.6, "720p": 1, "1080p": 1.8 } };
   const models: ClipModel[] = (Object.keys(VIDEO_MODELS) as VideoModel[]).map((k) => ({ key: k, name: VIDEO_MODELS[k].name, note: VIDEO_MODELS[k].note, rate: p?.video[k] ?? fallback }));
   const photoModels = (Object.keys(PHOTO_MODELS) as PhotoModel[]).map((k) => ({ key: k as string, name: PHOTO_MODELS[k].name, note: PHOTO_MODELS[k].note, price: p?.photos[k] ?? p?.photo ?? 0.084 }));
-  return { photo: PHOTO_MODELS[DEFAULT_PHOTO].name, photoModel: DEFAULT_PHOTO as string, photoModels, video: VIDEO_MODELS[DEFAULT_VIDEO].name, via: "Higgsfield", sound: true, perImage: p?.photos[DEFAULT_PHOTO] ?? p?.photo ?? 0.084, perVideoSecond: fallback.second, perSoundSecond: fallback.sound, res: fallback.res, model: DEFAULT_VIDEO as string, models };
+  return { photo: PHOTO_MODELS[DEFAULT_PHOTO].name, photoModel: DEFAULT_PHOTO as string, photoModels, video: VIDEO_MODELS[DEFAULT_VIDEO].name, via: "Higgsfield", sound: true, perImage: p?.photos[DEFAULT_PHOTO] ?? p?.photo ?? 0.084, perSheet: p?.character ?? 0.17, perVideoSecond: fallback.second, perSoundSecond: fallback.sound, res: fallback.res, model: DEFAULT_VIDEO as string, models };
 }
 
 export type PromptIn = {
@@ -493,17 +497,65 @@ const CHARACTER_SHEET = (d: string) => `Character turnaround sheet of ONE real-l
 Four panels of the same person side by side on a plain light-grey studio background, soft even light: 1) head and shoulders from the front, relaxed natural expression; 2) three-quarter head and shoulders, a small genuine smile; 3) side profile; 4) full body standing in the outfit above.
 Identical face, features, hair, skin and outfit in every panel. Photorealistic phone-camera realism: real skin texture with pores, no retouching, no beauty filter. No text, labels, logos or watermarks.`;
 
-/** Make a character sheet (Higgsfield Marketing Studio, or AI Gateway without the key) and save it as a brand character. */
+/** The close-up: a real photograph of the face, sharp enough to read skin, eyes and hair — what every ad copies the person from. */
+const FACE = (d: string) => `Close-up portrait photograph of one real adult, head and shoulders, facing the camera, relaxed natural expression. ${d}
+Plain light-grey studio wall, soft diffused window light from one side. Full-frame camera, 85mm lens, f/2.8, tack-sharp focus on the eyes, true-to-life colour.
+Real skin: visible pores, fine lines, small natural imperfections and fine facial hair; individual hair strands and a few flyaways. No retouching, no beauty filter, no airbrushing. A real photo, not a render, not CGI, not an illustration. No text, no watermark.`;
+/** The other angles, drawn from the close-up so the face stays the same. */
+const TURN = (d: string) => `The exact same person as in the reference photo — the same face, features, skin, hair and age — photographed three more times, side by side, on the same plain light-grey studio wall in the same soft light: 1) three-quarter view of the head and shoulders with a small genuine smile; 2) side profile of the head and shoulders; 3) full body standing relaxed, head to shoes. ${/Wears:\s*([^.]+)\./.exec(d)?.[1] ? `They wear ${/Wears:\s*([^.]+)\./.exec(d)![1]}.` : d}
+Real photographs: real skin texture with pores, natural hair, no retouching, no beauty filter. Three equal panels, no borders, no text, no labels.`;
+const NOT_REAL = "a different person, changed face, cartoon, illustration, anime, 3d render, CGI, plastic skin, airbrushed, beauty filter, doll-like, text, labels, watermark, borders";
+
+/** The sheet: the close-up large on the left, the three angles on the right, on one light-grey card. */
+async function composeSheet(face: Buffer, angles: Buffer): Promise<Buffer | null> {
+  const dir = await mkdtemp(join(tmpdir(), "sheet-"));
+  try {
+    const bin = await ffmpegPath();
+    const a = join(dir, "face"), b = join(dir, "angles"), out = join(dir, "sheet.jpg");
+    await Promise.all([writeFile(a, face), writeFile(b, angles)]);
+    const H = 1400, P = 40, BG = "0xEDEDEB";
+    await run(bin, ["-hide_banner", "-y", "-i", a, "-i", b, "-filter_complex",
+      `[0:v]scale=-2:${H},format=yuv420p,pad=iw+${P}:ih:0:0:color=${BG}[f];[1:v]scale=-2:${H},format=yuv420p[g];[f][g]hstack=inputs=2,pad=iw+${P * 2}:ih+${P * 2}:${P}:${P}:color=${BG}`,
+      "-frames:v", "1", "-q:v", "2", out], 60_000);
+    return await readFile(out);
+  } catch (e) { console.error("character sheet compose", (e as Error).message.slice(0, 200)); return null; }
+  finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+/** A real-looking person: Soul V2 takes the close-up, then the other angles are drawn from that face and set beside it. Falls back to the close-up alone. */
+async function realSheet(d: string): Promise<{ img?: { data: Buffer; mime: string }; prompt?: string; error?: string }> {
+  const face = await hfRun(HF_SOUL, { prompt: FACE(d), aspect_ratio: "3:4", resolution: "1080p", enhance_prompt: false, batch_size: 1 }, 120_000);
+  const faceUrl = face.out?.images?.[0]?.url;
+  if (!faceUrl) return { error: face.error ?? "No portrait came back." };
+  const faceImg = await hfDownload(faceUrl);
+  const angles = await hfRun(HF_ANGLES, { prompt: TURN(d), image_urls: [faceUrl], resolution: "2k", aspect_ratio: "3:2", negative_prompt: NOT_REAL }, 120_000);
+  const anglesUrl = angles.out?.images?.[0]?.url;
+  if (!anglesUrl) console.error("character angles", angles.error);
+  const anglesImg = anglesUrl ? await hfDownload(anglesUrl).catch(() => null) : null;
+  const sheet = anglesImg ? await composeSheet(faceImg.data, anglesImg.data) : null;
+  if (sheet) return { img: { data: sheet, mime: "image/jpeg" }, prompt: `${FACE(d)}\n\n${TURN(d)}` };
+  return { img: await hfImage(faceUrl).catch(() => faceImg), prompt: FACE(d) };
+}
+
+/** Make a character sheet (Higgsfield Soul V2 close-up + angles, or AI Gateway without the key) and save it as a brand character. */
 export async function makeCharacter(brandId: string, memberId: string, input: { name: string; description: string }): Promise<{ id?: string; error?: string }> {
-  const prompt = CHARACTER_SHEET(input.description.slice(0, 600));
+  const d = input.description.slice(0, 600);
+  let prompt = CHARACTER_SHEET(d);
   let img: { data: Buffer; mime: string } | null = null, cost: number | undefined, engine = "";
   try {
     if (hfReady()) {
-      const r = await hfRun(HF_PHOTO, { prompt, aspect_ratio: "16:9", resolution: "2k", quality: "high", enhance_prompt: false }, 150_000);
-      const url = r.out?.images?.[0]?.url;
-      if (!url) return { error: r.error ?? "No sheet came back." };
-      img = await hfImage(url); engine = "Higgsfield · Marketing Studio";
-      cost = (await hfPrices().catch(() => null))?.photo;
+      const t0 = Date.now();
+      const real = await realSheet(d);
+      if (real.img) { img = real.img; prompt = real.prompt ?? prompt; engine = "Higgsfield · Soul V2"; cost = (await hfPrices().catch(() => null))?.character; }
+      else if (Date.now() - t0 < 60_000) {
+        // Soul refused fast (not on this account, or busy): the precise Marketing Studio model draws the sheet in one picture instead.
+        console.error("character soul", real.error);
+        const r = await hfRun(PHOTO_MODELS.sunburst.path, { prompt, aspect_ratio: "16:9", resolution: "2k", quality: "high", enhance_prompt: false }, 150_000);
+        const url = r.out?.images?.[0]?.url;
+        if (!url) return { error: r.error ?? real.error ?? "No sheet came back." };
+        img = await hfImage(url); engine = "Higgsfield · Marketing Studio";
+        cost = (await hfPrices().catch(() => null))?.photos.sunburst;
+      } else return { error: real.error ?? "No sheet came back." };
     } else {
       const r = await generateImage({ model: gateway.imageModel(SHOOT_MODEL), prompt, aspectRatio: "16:9", maxRetries: 1 });
       img = { data: Buffer.from(r.image.uint8Array), mime: r.image.mediaType || "image/png" }; engine = "AI Gateway · FLUX"; cost = COST_PER_IMAGE;
@@ -511,7 +563,7 @@ export async function makeCharacter(brandId: string, memberId: string, input: { 
   } catch (e) { return { error: (e as Error).message.slice(0, 160) }; }
   const [row] = await saveAsset({
     brandId, kind: "character", name: input.name.slice(0, 40) || "Character", mime: img.mime.startsWith("image/") ? img.mime : "image/png", size: img.data.byteLength, data: img.data,
-    meta: { ai: true, prompt, engine, character: { description: input.description.slice(0, 600) }, ...(cost != null ? { cost } : {}) }, createdBy: memberId,
+    meta: { ai: true, prompt: prompt.slice(0, 4000), engine, character: { description: d }, ...(cost != null ? { cost } : {}) }, createdBy: memberId,
   });
   return { id: row.id };
 }

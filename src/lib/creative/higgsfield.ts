@@ -17,6 +17,9 @@ export const HF_PHOTO = "marketing-studio/image/flare"; // product-ad images; th
  */
 export type PhotoModel = "ads" | "sunburst" | "flare";
 export const HF_ADS = "higgsfield/ads-studio/v1.0";
+/** A person for the ads: Soul V2 (Higgsfield's photoreal people model) takes the close-up; Qwen Image 3 Edit takes the other angles from that face. */
+export const HF_SOUL = "higgsfield-ai/soul/v2/standard";
+export const HF_ANGLES = "alibaba/qwen-image-3/edit";
 export const PHOTO_MODELS: Record<PhotoModel, { name: string; path: string; note: string; finished?: boolean }> = {
   ads: { name: "Ads Studio · GPT Image", path: HF_ADS, note: "A finished ad — the scene and the words designed together", finished: true },
   sunburst: { name: "Marketing Studio · Sunburst", path: "marketing-studio/image/sunburst", note: "The precise one — keeps the product and its label closest to the real thing" },
@@ -170,20 +173,25 @@ async function videoRate(model: string): Promise<Rate | null> {
 }
 
 /** Prices for the canvas (per photo; per clip model: per second, sound, quality multipliers), from Higgsfield's estimates; cached for a few hours. */
-export async function hfPrices(): Promise<{ photo: number; photos: Partial<Record<PhotoModel, number>>; video: Partial<Record<VideoModel, Rate>>; videoSecond: number; soundSecond: number; res: Rate["res"] } | null> {
+export async function hfPrices(): Promise<{ photo: number; photos: Partial<Record<PhotoModel, number>>; character: number; video: Partial<Record<VideoModel, Rate>>; videoSecond: number; soundSecond: number; res: Rate["res"] } | null> {
   "use cache";
   cacheLife("hours");
   if (!hfReady()) return null;
   const keys = Object.keys(VIDEO_MODELS) as VideoModel[];
   const shot = { prompt: "A product on a table", resolution: "2k", aspect_ratio: "3:4", quality: "high" };
   const ad = await hfQuote(HF_ADS, { prompt: "An ad for a skincare serum", aspect_ratio: "4:5", batch_size: 1 }).catch(() => null);
-  const [p, precise, ...rates] = await Promise.all([hfQuote(HF_PHOTO, shot), hfQuote(PHOTO_MODELS.sunburst.path, shot).catch(() => null), ...keys.map((k) => videoRate(VIDEO_MODELS[k].i2v).catch(() => null))]);
+  const [p, precise, soul, angles, ...rates] = await Promise.all([hfQuote(HF_PHOTO, shot), hfQuote(PHOTO_MODELS.sunburst.path, shot).catch(() => null),
+    hfQuote(HF_SOUL, { prompt: "A portrait", aspect_ratio: "3:4", resolution: "1080p", batch_size: 1 }).catch(() => null),
+    hfQuote(HF_ANGLES, { prompt: "The same person", image_urls: ["https://example.com/face.jpg"], resolution: "2k", aspect_ratio: "3:2" }).catch(() => null),
+    ...keys.map((k) => videoRate(VIDEO_MODELS[k].i2v).catch(() => null))]);
   const video = Object.fromEntries(keys.flatMap((k, i) => (rates[i] ? [[k, rates[i]]] : []))) as Partial<Record<VideoModel, Rate>>;
   const main = video[DEFAULT_VIDEO] ?? video.seedance;
   // A failed estimate is thrown, not returned, so it isn't cached for hours — the next request asks again.
   if (!p || !main) throw new Error("Higgsfield prices unavailable");
   const flare = p.usd ?? PHOTO_APPROX;
-  return { photo: flare, photos: { flare, sunburst: precise?.usd ?? flare, ads: ad?.usd ?? ADS_APPROX }, video, videoSecond: main.second, soundSecond: main.sound, res: main.res };
+  // A character sheet is two pictures: the close-up and the other angles.
+  const character = (soul?.usd ?? PHOTO_APPROX) + (angles?.usd ?? PHOTO_APPROX);
+  return { photo: flare, photos: { flare, sunburst: precise?.usd ?? flare, ads: ad?.usd ?? ADS_APPROX }, character, video, videoSecond: main.second, soundSecond: main.sound, res: main.res };
 }
 
 /**
