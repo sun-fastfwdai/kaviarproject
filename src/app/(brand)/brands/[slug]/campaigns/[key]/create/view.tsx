@@ -304,7 +304,7 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
       <AdMedia r={r} />
       <span className="row between g8" style={{ padding: "8px 10px", borderTop: "1px solid var(--line)", minWidth: 0 }}>
         <span className="row g4 xs w5 tnum" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)", minWidth: 0, whiteSpace: "nowrap" }}>{r.proven && <Icon name="seal-check" size={12} color="#1F8A5B" />}{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : "–"}</span>
-        <span className="xs i3" style={{ flexShrink: 0 }}>{r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : r.kind === "text" ? "Text" : "Image"}</span>
+        <span title={r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : r.kind === "text" ? "Text" : "Image"} style={{ flexShrink: 0, display: "flex" }}><Icon name={r.kind === "video" ? "play" : r.kind === "carousel" ? "copy" : r.kind === "text" ? "file" : "image"} size={13} color="var(--ink-3)" /></span>
       </span>
       {on && <span style={{ position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>}
     </button>);
