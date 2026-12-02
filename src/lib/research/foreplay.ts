@@ -46,7 +46,7 @@ const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j a
 /** Ad words as people read them: Foreplay's text carries HTML line breaks and entities. */
 export const plainText = (v: string) => v.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]{1,200}>/g, " ")
   .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-  .replace(/\s+/g, " ").trim();
+  .replace(/\uFFFD/g, "").replace(/\s+/g, " ").trim();
 const daysOf = (a: RawAd): number | null => {
   const rd = typeof a.running_duration === "number" ? a.running_duration : a.running_duration?.days;
   if (typeof rd === "number" && rd >= 0) return Math.round(rd);
