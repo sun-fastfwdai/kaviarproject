@@ -288,34 +288,44 @@ const edgeTypes = { pipe: PipeEdge };
 // ---------------------------------------------------------------- pickers
 const tint = (s: string) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 45% 92%)`; };
 /** A competitor ad as it ran: who ran it, its words, its picture when Kaviar has one, and how long they kept paying for it. */
-/** The ad's picture or video in a fixed square, so every card in the grid is the same size. A link that won't load shows a plain tile. */
+/** The ad's picture or video at its own shape, the way it ran (a Pinterest-style column keeps each one whole). A link that won't load shows a plain tile. */
 function AdMedia({ r }: { r: RivalPick }) {
   const [bad, setBad] = useState(false);
   const src = r.asset ? `/api/assets/${r.asset}?w=480` : r.image ?? null;
-  const fill = { position: "absolute" as const, inset: 0, width: "100%", height: "100%", objectFit: "cover" as const };
+  const box = { display: "block", width: "100%", height: "auto", borderRadius: 8 } as const;
+  if (bad || (!src && !r.video)) return r.kind === "text" ? null : (
+    <span style={{ ...box, aspectRatio: "1 / 1", background: tint(r.page), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={r.kind === "video" ? "play" : "image"} size={22} color="rgba(18,18,18,.35)" /></span>);
   return (
-    <span style={{ position: "relative", display: "block", aspectRatio: "1 / 1", overflow: "hidden", background: r.video && !bad ? "#121212" : tint(r.page) }}>
-      {bad || (!src && !r.video) ? <span style={{ ...fill, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={r.kind === "video" ? "play" : r.kind === "text" ? "file" : "image"} size={22} color="rgba(18,18,18,.35)" /></span>
-        : r.video && !r.asset ? <video src={r.video} poster={r.image ?? undefined} muted loop playsInline preload="none" onError={() => setBad(true)} onMouseEnter={(e) => void e.currentTarget.play().catch(() => undefined)} onMouseLeave={(e) => e.currentTarget.pause()} style={fill} />
-        : <img src={src!} alt="" loading="lazy" onError={() => setBad(true)} style={fill} />}
-      {r.kind === "video" && !bad && <span style={{ position: "absolute", left: 8, bottom: 8, width: 22, height: 22, borderRadius: 99, background: "rgba(255,255,255,.92)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><Icon name="play" size={10} weight="fill" color="#121212" /></span>}
+    <span style={{ position: "relative", display: "block" }}>
+      {r.video && !r.asset ? <video src={r.video} poster={r.image ?? undefined} muted loop playsInline preload="none" onError={() => setBad(true)} onMouseEnter={(e) => void e.currentTarget.play().catch(() => undefined)} onMouseLeave={(e) => e.currentTarget.pause()} style={{ ...box, background: "#121212", minHeight: 120 }} />
+        : <img src={src!} alt="" loading="lazy" onError={() => setBad(true)} style={box} />}
+      {r.kind === "video" && <span style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: 38, height: 38, borderRadius: 99, background: "rgba(18,18,18,.45)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><Icon name="play" size={15} weight="fill" color="#fff" /></span>}
+      {r.kind === "carousel" && <span style={{ position: "absolute", right: 8, top: 8, padding: "2px 6px", borderRadius: 6, background: "rgba(18,18,18,.6)", color: "#fff", display: "flex", alignItems: "center", gap: 4, fontSize: 10, pointerEvents: "none" }}><Icon name="copy" size={10} color="#fff" />Carousel</span>}
     </span>);
 }
+const hostOf = (u: string | null | undefined) => { try { return u ? new URL(u).hostname.replace(/^www\./, "") : null; } catch { return null; } };
 
+/** A competitor ad as it ran, the way Foreplay shows one: who ran it and for how long, its words, its picture or video at its own shape, and where it sends people. */
 function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: string | null; on: boolean; disabled: boolean; onClick: () => void }) {
+  const host = hostOf(r.link);
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className="col" style={{ textAlign: "left", borderRadius: 12, overflow: "hidden", background: "#fff", boxShadow: on ? "0 0 0 2px var(--ink), 0 8px 20px rgba(18,18,18,.08)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, position: "relative", minWidth: 0 }}>
-      <span className="row g8" style={{ padding: "10px 10px 6px", minWidth: 0 }}>
-        <span style={{ width: 26, height: 26, borderRadius: 99, background: tint(r.page), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "var(--ink-2)", flexShrink: 0 }}>{r.page.slice(0, 1).toUpperCase()}</span>
-        <span className="col" style={{ minWidth: 0 }}><span className="xs w5 ell" style={{ color: "var(--ink)" }}>{r.page}</span><span className="ell" style={{ fontSize: 10, color: "var(--ink-3)" }}>{r.id.startsWith("asset:") ? "Your screenshot" : r.id.startsWith("fp:") ? "Sponsored · via Foreplay" : "Sponsored"}</span></span>
+    <button type="button" disabled={disabled} onClick={onClick} className="col g8" style={{ width: "100%", textAlign: "left", padding: "10px 10px 8px", marginBottom: 12, breakInside: "avoid", borderRadius: 12, background: "#fff", boxShadow: on ? "0 0 0 2px var(--ink), 0 8px 20px rgba(18,18,18,.08)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, position: "relative" }}>
+      <span className="row g8" style={{ minWidth: 0 }}>
+        <span style={{ width: 24, height: 24, borderRadius: 99, background: tint(r.page), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10.5, fontWeight: 700, color: "var(--ink-2)", flexShrink: 0 }}>{r.page.slice(0, 1).toUpperCase()}</span>
+        <span className="sm w5 ell fill" style={{ minWidth: 0 }}>{r.page}</span>
+        {r.days != null && <span className="row g4 xs w5 tnum" title={`${r.running ? "Still running" : "Ran"} ${r.days} days`} style={{ flexShrink: 0, color: r.proven ? "var(--green)" : "var(--ink-3)" }}><span style={{ width: 6, height: 6, borderRadius: 99, background: r.running ? "var(--green)" : "var(--line-2)" }} />{r.days.toLocaleString("en-US")}D</span>}
+        {on && <span style={{ width: 22, height: 22, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{letter}</span>}
       </span>
-      <span style={{ margin: "0 10px 8px", fontSize: 12, lineHeight: "16px", height: 32, color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" }}>{r.title ? <b>{r.title} </b> : null}{r.text || " "}</span>
+      {r.text && <span style={{ fontSize: 12.5, lineHeight: "17px", color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" }}>{r.text}</span>}
       <AdMedia r={r} />
-      <span className="row between g8" style={{ padding: "8px 10px", borderTop: "1px solid var(--line)", minWidth: 0 }}>
-        <span className="row g4 xs w5 tnum" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)", minWidth: 0, whiteSpace: "nowrap" }}>{r.proven && <Icon name="seal-check" size={12} color="#1F8A5B" />}{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : "–"}</span>
-        <span title={r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : r.kind === "text" ? "Text" : "Image"} style={{ flexShrink: 0, display: "flex" }}><Icon name={r.kind === "video" ? "play" : r.kind === "carousel" ? "copy" : r.kind === "text" ? "file" : "image"} size={13} color="var(--ink-3)" /></span>
+      {(host || r.title) && <span className="col" style={{ padding: "6px 8px", borderRadius: 8, background: "var(--tray)", minWidth: 0 }}>
+        {host && <span className="ell" style={{ fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--ink-3)" }}>{host}</span>}
+        {r.title && <span className="xs w5 ell">{r.title}</span>}
+      </span>}
+      <span className="row between xs i3" style={{ minWidth: 0 }}>
+        <span className="ell">{r.id.startsWith("asset:") ? "Your screenshot" : r.id.startsWith("fp:") ? "Foreplay" : "Meta Ad Library"}</span>
+        <Icon name={r.kind === "video" ? "play" : r.kind === "carousel" ? "copy" : r.kind === "text" ? "file" : "image"} size={12} color="var(--ink-3)" />
       </span>
-      {on && <span style={{ position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>}
     </button>);
 }
 
@@ -342,7 +352,7 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
     onAdd({ id: r.id, page: "Added by you", text: "", title: null, days: null, running: false, reach: null, asset: r.id.slice(6), kind: "image", proven: false });
   };
   return (
-    <Modal icon={<Icon name="megaphone" size={16} color={COLOR.rivals} />} title="Winning competitor ads" sub="From Meta’s Ad Library — longest-running first. Pick up to four." onClose={onClose} width={1080}
+    <Modal icon={<Icon name="megaphone" size={16} color={COLOR.rivals} />} title="Winning competitor ads" sub="Meta Ad Library and Foreplay — longest-running first. Pick up to four." onClose={onClose} width={1080}
       footer={<><button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()} style={{ marginRight: "auto" }}>{busy ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="upload" size={12} />}Add a screenshot</button>
         <span className="xs i3 tnum">{picked.length} of {MAX_RIVALS} picked</span><button type="button" className="btn dark" onClick={onClose}>Done</button>
         <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} /></>}>
@@ -359,7 +369,7 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
         </div>}
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
         {list.length === 0 ? <div className="col g6" style={{ padding: "30px 0", alignItems: "center" }}><span className="sm i2">No competitor ads yet</span><Link className="btn sm" href={`/brands/${slug}/competitors`}>Read your competitors’ ads<Icon name="arrow-r" size={11} /></Link></div>
-          : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 12, alignItems: "stretch", maxHeight: "62vh", overflowY: "auto", padding: 2 }}>
+          : <div style={{ columnWidth: 196, columnGap: 12, maxHeight: "62vh", overflowY: "auto", padding: 2 }}>
             {list.map((r) => { const at = picked.indexOf(r.id); return <AdCard key={r.id} r={r} letter={at >= 0 ? L(at) : null} on={at >= 0} disabled={at < 0 && picked.length >= MAX_RIVALS} onClick={() => toggle(r.id)} />; })}
           </div>}
       </div>

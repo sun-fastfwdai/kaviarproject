@@ -31,6 +31,7 @@ export type RivalPick = {
   asset: string | null; kind: "image" | "video" | "carousel" | "text"; proven: boolean;
   image?: string | null; video?: string | null; // Foreplay's own links to the ad's picture (or a video's thumbnail) and video — shown from there, never copied
   says?: string | null; // what a video ad says, from Foreplay's transcript
+  link?: string | null; // where the ad sends people
 };
 /**
  * A picture the brand can give Remy for the look, from wherever it lives: its Brand assets (made by Kaviar or uploaded), every photo on
@@ -76,7 +77,7 @@ export async function mixInputs(brandId: string, product: string, key: string): 
     const found = await Promise.all(names.map((n) => fpCompetitorAds(brandId, n, sites.find((r) => r.name === n)?.url ?? null).catch(() => null)));
     for (const b of found) for (const a of b?.ads ?? []) {
       const p: Omit<RivalPick, "proven"> = { id: `fp:${a.id}`, page: clean(a.brand, 60), text: clean(a.text || a.transcript, 600), title: clean(a.headline, 120) || null, days: a.days, running: a.live, reach: null,
-        asset: null, kind: a.format === "other" ? (a.video ? "video" : a.image ? "image" : "text") : a.format, image: a.image, video: a.video, says: a.transcript ? clean(a.transcript, 600) : null };
+        asset: null, kind: a.format === "other" ? (a.video ? "video" : a.image ? "image" : "text") : a.format, image: a.image, video: a.video, says: a.transcript ? clean(a.transcript, 600) : null, link: a.link };
       if (!out.has(p.id) && (p.image || p.text.length >= 12)) out.set(p.id, { ...p, proven: (p.days ?? 0) >= PROVEN_DAYS });
     }
   }
