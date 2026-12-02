@@ -19,7 +19,7 @@ const STOP = new Set(["with", "from", "your", "this", "that", "ads", "ad", "for"
 const sig = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d/.test(w));
 
 /** The audience a sentence names, among the ones this brand can pick. */
-function audienceIn(t: string, audiences: AskAudience[]): string | null {
+function audienceIn(t: string, audiences: AskAudience[]): { key: string; at: string } | null {
   const has = (k: string) => audiences.some((a) => a.key === k);
   const rules: [RegExp, string][] = [
     [/\b(lapsed|gone quiet|went quiet|win ?back|haven'?t (bought|ordered)|stopped buying|inactive)\b/i, "lapsed"],
@@ -27,11 +27,12 @@ function audienceIn(t: string, audiences: AskAudience[]): string | null {
     [/\b(past|existing|previous|my|our|old|repeat|loyal) (buyers|customers|shoppers)\b|\b(bought before|retarget(ing)?|re-?engage)\b/i, "buyers"],
     [/\b(new (people|customers|buyers|audience|shoppers)|cold (audience|traffic)|prospect(ing|s)?|strangers|broad|everyone|anyone)\b/i, "new"],
   ];
-  for (const [re, k] of rules) if (re.test(t) && has(k)) return k;
+  for (const [re, k] of rules) { const m = re.exec(t); if (m && has(k)) return { key: k, at: m[0] }; }
   // A buyer group from market research, named by its own words ("busy mums", "oily skin").
   for (const a of audiences.filter((x) => x.key.startsWith("seg:"))) {
     const name = a.label.split(" · ")[0].toLowerCase();
-    if (name.length >= 4 && t.toLowerCase().includes(name)) return a.key;
+    const i = t.toLowerCase().indexOf(name);
+    if (name.length >= 4 && i >= 0) return { key: a.key, at: t.slice(i, i + name.length) };
   }
   return null;
 }
@@ -94,14 +95,16 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
   if (bare && o.asking === "daily" && out.daily == null) { out.daily = Math.round(Number(bare[1].replace(/,/g, ""))); t = " "; }
   else if (bare && o.asking === "days" && out.days == null) { const v = Math.round(Number(bare[1])); if (v >= 1 && v <= 90) { out.days = v; t = " "; } }
 
+  // The audience is a setting, so its words leave the brief ("…, to new people").
   const aud = audienceIn(t, o.audiences);
-  if (aud) out.audience = aud;
+  if (aud) { out.audience = aud.key; t = t.replace(aud.at, " "); }
   if (!out.product) {
     const p = productIn(t, o.products);
     if (p.one) out.product = p.one; else if (p.some.length) out.products = p.some;
   }
   // The rest is the brief, unless it only answered the question (a bare "yes", "ok", an audience or product picked by its name).
-  const rest = t.replace(/\s+/g, " ").replace(/^[\s,.;:–—-]+|[\s,.;:–—-]+$/g, "").trim();
+  let rest = t.replace(/\s+/g, " ").trim();
+  for (let k = 0; k < 4; k++) rest = rest.replace(/^[\s,.;:–—-]+|[\s,.;:–—-]+$/g, "").replace(/(?:^|[\s,])(?:for|to|with|and|at|on|over|in|of)$/i, "").replace(/^(?:and|to|for|with)\s/i, "").trim();
   const filler = /^(?:(?:ok|okay|yes|yep|sure|fine|great|perfect|thanks|thank you|please|go|go ahead|do it|for|to|and|with|run it|let'?s go|sounds good)\b[\s,.!]*)+$/i;
   const onlyPick = (out.audience || out.product) && rest.split(/\s+/).length <= 4 && !/\b(ad|ads|say|show|lead|angle|hook|gift|offer|sale|launch)\b/i.test(rest);
   out.note = !rest || filler.test(rest) || onlyPick ? "" : rest.slice(0, 600);

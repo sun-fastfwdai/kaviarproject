@@ -62,3 +62,11 @@ describe("reading a new campaign from the chat", () => {
     expect(autoName({ ...EMPTY, product: "Biotech Ampoule", audience: "lapsed" }, audiences)).toBe("Biotech Ampoule · Buyers who have gone quiet");
   });
 });
+
+describe("the brief keeps only what the ads should say", () => {
+  it("drops the audience and the dangling words around settings", () => {
+    const r = readAsk("Christmas gift ads for the sun screen, $40 a day to new people", o);
+    expect(r).toMatchObject({ audience: "new", daily: 40, product: "Avocool-2.6 Sun Screen Serum 40ml" });
+    expect(r.note).toBe("Christmas gift ads for the sun screen");
+  });
+});

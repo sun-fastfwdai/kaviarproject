@@ -7,7 +7,7 @@ import { AgentFace } from "@/components/agent";
 import { MetaLogo, ShopifyLogo } from "@/components/logos";
 import { Wordmark } from "@/components/shell/parts";
 import { ContactForm } from "./contact-form";
-import { CountUp, Dock, NavShell, RevealObserver } from "./motion";
+import { Dock, NavShell, RevealObserver } from "./motion";
 import { Walkthrough } from "./walkthrough";
 import { ApproveList, LoopTabs } from "./loop-tabs";
 import { NumbersCard } from "./numbers";
@@ -17,7 +17,7 @@ import { AgentCards } from "./agent-cards";
 export const metadata: Metadata = {
   title: { absolute: "Kaviar — ads for your Shopify brand, planned from your own store data" },
   description:
-    "Kaviar reads your Shopify orders, stock and customers, works out what is worth advertising and what it should bring back, makes the ads from your real product photos and runs them on Meta. Nothing is spent until you approve it.",
+    "Kaviar reads your Shopify orders, stock and customers, works out what is worth advertising, builds the ads from competitor ads that kept running and your real product photos, and runs them on Meta. Nothing is spent until you approve it.",
   robots: { index: true, follow: true },
 };
 
@@ -43,24 +43,21 @@ function SelHandles() {
 }
 
 function ProductWindow() {
-  // An example brand's campaign, as its page shows it: the budget, what should come back, what is left — and the same budget over more time.
-  const dim = "rgba(255,255,255,.55)";
-  const figure = (label: string, value: React.ReactNode, note: string, d: number, color?: string) => (
-    <div className="col g4 anim-up" style={css({ "--d": d })}>
-      <span style={{ fontSize: 12, color: dim }}>{label}</span>
-      <span className="tnum" style={{ fontSize: 36, lineHeight: "40px", fontWeight: 500, letterSpacing: "-0.02em", color }}>{value}</span>
-      <span style={{ fontSize: 12, color: dim }}>{note}</span>
-    </div>
+  // An example brand starting a campaign the way the app does it now: say it to Remy, he asks only for what is missing, the campaign card
+  // shows what was set, and the sources its ads are built from come in. Example figures — nothing here is a forecast.
+  const tile = (label: string, value: React.ReactNode, d: number) => (
+    <div className="col g4 anim-up" style={css({ "--d": d, padding: "10px 12px", borderRadius: 12, background: "var(--tray)", minWidth: 0 })}><span className="xs i3">{label}</span>{value}</div>
   );
-  const STEPS = ["Why now", "Budget", "Ads", "Test", "Launch", "Results"];
-  const TIME: [string, string, [string, string][], boolean][] = [
-    ["1 month", "+$4,120", [["Sells without ads", "243"], ["The ads add", "14 orders"], ["Offer that earns most", "10% off"], ["Sold · left", "283 · 127"], ["First result you can read", "day 14"]], false],
-    ["3 months", "+$6,480", [["Sells without ads", "396"], ["The ads add", "14 orders"], ["Offer that earns most", "Full price"], ["Sold · left", "410 · none"], ["First result you can read", "day 42"]], true],
-    ["6 months", "+$6,480", [["Sells without ads", "396"], ["The ads add", "14 orders"], ["Offer that earns most", "Full price"], ["Sold · left", "410 · none"], ["First result you can read", "day 84"]], false],
+  const SOURCES: [IconName, string, string, string][] = [
+    ["bag", "Shopify", "Amber No. 3 · photo, price, 410 in stock", "#22A46E"],
+    ["megaphone", "Competitor ads", "48 that kept running · Meta Ad Library", "#7C5CD6"],
+    ["msg", "What customers say", "126 reviews from your product page", "#B7791F"],
+    ["swatches", "Brand kit", "colours, tone, words to use", "#C2577D"],
+    ["trend-up", "Your results", "3 lessons from your own ads", "#1AA7C8"],
   ];
   return (
-    <div className="lp-window" aria-label="Kaviar showing one campaign: its budget, what should come back and what is left">
-      <div style={{ width: 1120, height: 640, display: "flex", background: "var(--page)", borderRadius: 18, overflow: "hidden", boxShadow: "0 0 0 1px rgba(18,18,18,0.08), 0 1px 2px rgba(18,18,18,0.04), 0 24px 32px -28px rgba(18,18,18,0.28)" }}>
+    <div className="lp-window" aria-label="Kaviar starting a new campaign: a chat with Remy, the campaign card, and the sources its ads are built from">
+      <div className="mock-dark" style={{ width: 1120, height: 640, display: "flex", background: "#0F0F0F", borderRadius: 18, overflow: "hidden", boxShadow: "0 0 0 1px rgba(18,18,18,0.2), 0 1px 2px rgba(18,18,18,0.06), 0 24px 32px -28px rgba(18,18,18,0.4)" }}>
         <aside className="side" style={{ width: 204, overflow: "hidden" }}>
           <Wordmark href="/" />
           <div className="switcher boxed">
@@ -68,56 +65,49 @@ function ProductWindow() {
             <div className="col fill"><span className="nm">Maison Oré</span><span className="sb">Fine fragrance</span></div>
           </div>
           <nav className="nav">
+            <NavItem icon="home" label="Overview" />
+            <NavItem icon="swatches" label="Brand" />
             <NavItem icon="lightning" label="Today" />
             <NavItem icon="megaphone" label="Campaigns" />
-            <div className="nav-sub"><div className="ni on">All campaigns</div><div className="ni">Running ads</div><div className="ni">Budget</div></div>
+            <div className="nav-sub"><div className="ni">All campaigns</div><div className="ni on">New campaign</div></div>
             <NavItem icon="store" label="Store" />
-            <NavItem icon="palette" label="Creative studio" />
             <NavItem icon="globe" label="Market" />
             <NavItem icon="settings" label="Settings" />
           </nav>
         </aside>
         <div className="sheet" style={{ margin: "8px 8px 8px 0" }}>
           <header className="bar">
-            <div className="crumb"><span>Maison Oré</span><Icon name="chev-r" size={12} color="#B5B2AC" /><span>Campaigns</span><Icon name="chev-r" size={12} color="#B5B2AC" /><b>Win back lapsed buyers</b></div>
+            <div className="crumb"><span>Maison Oré</span><Icon name="chev-r" size={12} color="#B5B2AC" /><span>Campaigns</span><Icon name="chev-r" size={12} color="#B5B2AC" /><b>New campaign</b></div>
             <div className="fill" />
             <span className="row g6 xs i3"><span className="dot green" />synced just now</span>
           </header>
-          <div className="col" style={{ padding: "16px 20px", gap: 12 }}>
-            <div className="col g16" style={{ borderRadius: 16, background: "#121212", color: "#fff", padding: "20px 24px 16px" }}>
-              <div className="row between g16">
-                <div className="col g6">
-                  <span className="row g8"><span style={{ fontSize: 12, color: dim }}>Buyers going quiet · Suggested</span><span style={{ height: 20, padding: "0 8px", borderRadius: 6, fontSize: 11, lineHeight: "20px", background: "rgba(52,199,123,.22)", color: "#8BE8B4" }}>From your results</span></span>
-                  <span style={{ fontSize: 20, lineHeight: "24px", fontWeight: 600 }}>Win back lapsed buyers</span>
-                </div>
-                <div className="row g8">
-                  <span className="row g8" style={{ height: 36, padding: "0 12px 0 8px", borderRadius: 8, background: "rgba(255,255,255,.12)", fontSize: 13, fontWeight: 500 }}><AgentFace kind="analyst" size={20} />Find the best set-up</span>
-                  <span className="row g6" style={{ height: 36, padding: "0 16px", borderRadius: 8, background: "#34C77B", color: "#0B2B1A", fontSize: 13, fontWeight: 600 }}><Icon name="check" size={12} />Approve plan</span>
-                </div>
+          <div className="col" style={{ padding: "16px 28px", gap: 10, width: "100%", maxWidth: 780, margin: "0 auto" }}>
+            <span className="sm anim-up" style={css({ "--d": 100, alignSelf: "flex-end", maxWidth: "80%", padding: "9px 14px", borderRadius: "16px 16px 4px 16px", background: "#121212", color: "#fff", lineHeight: "20px" })}>
+              Win back buyers who went quiet — <b style={{ fontWeight: 500, color: "#9FD8E8" }}>@Amber No. 3</b>, $18 a day for two weeks. Lead with free shipping</span>
+            <span className="row top g8 anim-up" style={css({ "--d": 220 })}><AgentFace kind="builder" size={24} />
+              <span className="sm" style={{ padding: "9px 14px", borderRadius: "16px 16px 16px 4px", background: "#fff", boxShadow: "0 0 0 1px var(--line)", lineHeight: "20px" }}>Amber No. 3 · Buyers who have gone quiet · $18 a day · 14 days. Here’s the campaign.</span></span>
+            <div className="col anim-up" style={css({ "--d": 340, marginLeft: 32, borderRadius: 16, background: "#fff", boxShadow: "0 0 0 1px var(--line), 0 10px 30px rgba(18,18,18,.07)", padding: 14, gap: 10 })}>
+              <div className="row g10">
+                <div className="thumb" style={{ width: 44, height: 44, borderRadius: 10, position: "relative", flexShrink: 0 }}><Image src="/landing/amber-eau-de-parfum.jpg" alt="" fill sizes="44px" /></div>
+                <div className="col fill" style={{ minWidth: 0 }}><span className="t w5">Win back lapsed buyers</span><span className="xs i3">Amber No. 3 Eau de Parfum · $86 · 410 in stock</span></div>
+                <span className="pill">Draft</span>
               </div>
-              <div className="row g24" style={{ alignItems: "flex-start" }}>
-                {figure("Budget · yours to set", <CountUp to={250} prefix="$" />, "over 14 days · $18 a day", 200)}
-                <span aria-hidden className="anim-up" style={css({ "--d": 280, fontSize: 24, color: "rgba(255,255,255,.35)", paddingTop: 24 })}>→</span>
-                {figure("Likely comes back", <CountUp to={1214} prefix="$" />, "14 orders · $87 each", 320)}
-                {figure("Profit after costs", <CountUp to={622} prefix="+$" />, "what is left for you", 440, "#6EE7A8")}
+              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 1fr 1fr", gap: 8 }}>
+                {tile("Who sees it", <span className="sm w5">Buyers gone quiet<span className="xs i3" style={{ fontWeight: 400 }}> · 3,095</span></span>, 420)}
+                {tile("Daily budget", <span className="sm w5 tnum">$18<span className="xs i3" style={{ fontWeight: 400 }}> a day</span></span>, 460)}
+                {tile("Runs for", <span className="sm w5 tnum">14<span className="xs i3" style={{ fontWeight: 400 }}> days</span></span>, 500)}
+                {tile("In all", <span className="sm w5 tnum">$252</span>, 540)}
               </div>
-              <div className="row" style={{ borderTop: "1px solid rgba(255,255,255,.1)", paddingTop: 12 }}>
-                {STEPS.map((t, j) => (
-                  <span key={t} className="row g8 fill" style={{ fontSize: 12, color: j < 2 ? "#fff" : dim }}>
-                    <span className="row center" style={{ width: 20, height: 20, borderRadius: 99, alignItems: "center", fontSize: 11, background: j === 0 ? "#34C77B" : j === 1 ? "#fff" : "rgba(255,255,255,.12)", color: j === 0 ? "#0B2B1A" : j === 1 ? "#121212" : dim }}>{j === 0 ? "✓" : j + 1}</span>{t}
-                  </span>))}
-              </div>
+              <div className="row g10"><span className="xs i3 fill">For the ads: “Lead with free shipping” · nothing is spent until you switch it on</span>
+                <span className="btn dark sm" style={{ pointerEvents: "none" }}>Create campaign<Icon name="arrow-r" size={11} color="#fff" /></span></div>
             </div>
-            <div className="card anim-up" style={css({ padding: "12px 16px 16px", gap: 12, "--d": 420 })}>
-              <div className="row between"><span className="sm i2">The same $250 over more time</span><span className="xs i3">410 in stock · sells 243 a month without ads</span></div>
-              <div className="row g12" style={{ alignItems: "stretch" }}>
-                {TIME.map(([t, v, rows, best]) => (
-                  <div key={t} className="col g8 fill" style={{ padding: "12px 16px", borderRadius: 12, background: best ? "#121212" : "var(--tray)", color: best ? "#fff" : undefined }}>
-                    <span className="row between"><span className="sm w5">{t}</span>{best && <span style={{ height: 20, padding: "0 8px", borderRadius: 6, fontSize: 11, lineHeight: "20px", background: "rgba(52,199,123,.22)", color: "#8BE8B4" }}>Earns the most</span>}</span>
-                    <span className="tnum" style={{ fontSize: 24, lineHeight: "28px", fontWeight: 500, color: best ? "#6EE7A8" : "var(--green)" }}>{v}</span>
-                    {rows.map(([k, x]) => <span key={k} className="row between xs" style={{ color: best ? dim : "var(--ink-3)" }}><span>{k}</span><span className="tnum" style={{ color: best ? "#fff" : "var(--ink)" }}>{x}</span></span>)}
-                  </div>))}
-              </div>
+            <div className="col g6 anim-up" style={css({ "--d": 640, marginLeft: 32, padding: "10px 14px", borderRadius: 14, background: "#fff", boxShadow: "0 0 0 1px var(--line)" })}>
+              <span className="row g8 xs i2"><AgentFace kind="analyst" size={16} /><b className="w5 i1">Bringing in what the ads are built from</b><span className="fill" /><span className="i3">5 sources</span></span>
+              {SOURCES.map(([ic, name, sub, color], i) => (
+                <span key={name} className="row g10 anim-up" style={css({ "--d": 760 + i * 140 })}>
+                  <span style={{ width: 22, height: 22, borderRadius: 6, background: `${color}1A`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={ic} size={12} color={color} /></span>
+                  <span className="sm w5" style={{ width: 150 }}>{name}</span><span className="xs i3 fill ell">{sub}</span><Icon name="check-circle" size={15} weight="fill" color="#1F8A5B" />
+                </span>))}
             </div>
           </div>
         </div>
@@ -130,7 +120,7 @@ function ProductWindow() {
             <span className="sel-label" style={{ top: -21 }}>Ad picture</span>
             <SelHandles />
           </div>
-          <div className="col g2" style={{ padding: "2px 4px 4px" }}><span className="sm w5">Still thinking about it?</span><span className="xs i3">Your own photo · 1 of 3 ads</span></div>
+          <div className="col g2" style={{ padding: "2px 4px 4px" }}><span className="sm w5">Still thinking about it?</span><span className="xs i3">Your own photo · Otto 91/100</span></div>
         </div>
         <div className="row g6 lp-remy" style={{ position: "absolute", left: -46, top: 168 }}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="#1AA7C8" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round"><path d="M4 3l16 7-7 2.2L10 20z" /></svg>
@@ -144,7 +134,7 @@ function ProductWindow() {
         <div className="col g6" style={{ padding: "12px 16px", background: "#fff", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 0 0 1px rgba(18,18,18,0.04), 0 8px 20px -4px rgba(18,18,18,0.12)" }}>
           <div className="row g8"><AgentFace kind="analyst" size={20} mood="up" /><span className="sm w5">Iris</span><span className="xs i3">· read 1,032 orders</span></div>
           <span className="sm w5 i1">3,095 buyers have gone quiet</span>
-          <span className="xs i2" style={{ lineHeight: "16px" }}>They bought 2–6 months ago and haven’t been back. $250 over 14 days should bring about 14 of them back</span>
+          <span className="xs i2" style={{ lineHeight: "16px" }}>They bought 2–6 months ago and haven’t been back — a reason to run a win-back campaign now</span>
         </div>
       </div>
     </div>
@@ -154,12 +144,12 @@ function ProductWindow() {
 /* ---------------------------------------------------------------- content */
 const WALK: { num: string; title: string; muted: string; body: string; who: Kind[]; you: string }[] = [
   { num: "01", title: "Connect.", muted: "Shopify and Meta, a few clicks.", body: "Cleo reads your orders, products, stock and customers, and up to three years of your ad results. No names, emails or addresses are copied.", who: ["catalog", "analyst"], you: "You connect two accounts" },
-  { num: "02", title: "Plan.", muted: "A reason, a budget, what comes back.", body: "Iris lists the campaigns worth running today — a holiday, buyers going quiet, stock sitting — each with a budget and the profit it should leave.", who: ["analyst"], you: "You set the budget and approve" },
-  { num: "03", title: "Run.", muted: "Ads on Meta, results you can check.", body: "Remy writes the ads from your real product photos. Otto puts them on Meta paused, then watches spend against the orders Shopify can prove.", who: ["builder", "qa"], you: "You switch it on" },
+  { num: "02", title: "Plan.", muted: "A reason, then the campaign in a sentence.", body: "Iris lists the campaigns worth running today — a holiday, buyers going quiet, stock sitting. Start one, or tell Remy what you want: he asks only for what is missing.", who: ["analyst"], you: "You set the budget and approve" },
+  { num: "03", title: "Run.", muted: "Ads on Meta, results you can check.", body: "Remy builds the ads from competitor ads that kept running, what customers say and your real product photos. Otto puts them on Meta paused, then watches spend against the orders Shopify can prove.", who: ["builder", "qa"], you: "You switch it on" },
 ];
 
 const AGENTS: { kind: Kind; name: string; role: string; does: string; asks: string }[] = [
-  { kind: "analyst", name: "Iris", role: "The reason and the numbers", does: "Reads your orders, ad results and competitors’ ads, and works out each campaign: why now, how much, and what it should bring back.", asks: "Marks every assumption as an assumption" },
+  { kind: "analyst", name: "Iris", role: "The reason and the numbers", does: "Reads your orders, ad results and competitors’ ads, and works out each campaign: why now, who should see it, and which winning ads and reviews to build on.", asks: "Marks every assumption as an assumption" },
   { kind: "catalog", name: "Cleo", role: "Products and stock", does: "Keeps Shopify and Meta in sync every hour, watches what is running out or sitting, and fixes store listings Google and AI search read.", asks: "Never copies customer contact details" },
   { kind: "builder", name: "Remy", role: "Writes the ads", does: "Writes each campaign’s ads in your brand’s voice, from your real product photos and your own words. Ask for changes in plain language.", asks: "Nothing runs until you approve it" },
   { kind: "qa", name: "Otto", role: "Places the ads, watches the spend", does: "Puts approved ads on Meta paused, checks every one, and pauses what loses money once it is running.", asks: "Never raises spend on his own" },
@@ -168,7 +158,7 @@ const AGENTS: { kind: Kind; name: string; role: string; does: string; asks: stri
 const FAQ: [string, string][] = [
   ["Do we need to be on Shopify already?", "Yes. Kaviar works on the Shopify store you have, and connecting it takes a few minutes. If you are on another platform, tell us on the call."],
   ["Does Kaviar spend money or change our ads on its own?", "Only what you allow. Every campaign waits for your yes on its budget, ads go onto Meta paused, and you switch them on. Autopilot can pause what loses money if you let it. It never raises spend by itself."],
-  ["Where do the forecast numbers come from?", "From your own store: prices, margins, stock and orders. Ad rates start as labelled assumptions and are replaced by your own results as your ads run. Nothing is borrowed from competitors, because Meta does not share what their ads earn."],
+  ["Where do the ad ideas come from?", "From competitor ads that kept running — Meta’s Ad Library and Foreplay — what your customers say, your own product photos and your Brand kit. Remy borrows a hook or a layout, never a competitor’s words or pictures."],
   ["Why do Meta and Shopify show different sales numbers?", "Meta counts a sale if someone saw or clicked an ad in the last few days, even when the order came through Google or email. Shopify only counts orders that arrived through tagged Meta links. Kaviar shows both and decides on the number Shopify can prove."],
   ["What can you see about our competitors?", "What Meta publishes: every ad they run, its words, and how long they kept it — six months back, for ads shown in the EU or UK. Not their spend or sales. Kaviar also reads their public store pages the same way it reads yours."],
   ["Who owns the store and the data?", "You do. The Shopify store and the ad account stay in your name, and you can disconnect either at any time."],
@@ -202,28 +192,25 @@ const SCENES = [
     <div className="row g8 row-in" style={css({ "--i": 2, padding: "8px 12px", ...paper })}><AgentFace kind="catalog" size={18} /><span className="xs i2">Cleo syncs every hour, and the moment a new order arrives</span></div>
   </ScenePanel>,
 
-  /* 2 · Plan — the Budget screen: what is suggested, what it brings back, one press to approve */
+  /* 2 · Plan — start a campaign in a sentence; every campaign in one list, as an ad platform shows them */
   <ScenePanel key="plan">
-    <div className="row g12 row-in" style={css({ "--i": 0, alignItems: "stretch" })}>
-      {([["Suggested by Iris", "$550", "3 campaigns", "#121212"], ["Likely comes back", "$2,548", "at the likely rates", null], ["Profit after costs", "+$1,280", "after goods and ads", null]] as [string, string, string, string | null][]).map(([k, v, sub, dark], i) => (
-        <div key={k} className="col g4 fill" style={{ padding: "12px 16px", borderRadius: 12, minWidth: 0, background: dark ?? "#fff", color: dark ? "#fff" : undefined, border: dark ? 0 : "1px solid var(--line)" }}>
-          <span className="xs" style={{ color: dark ? "rgba(255,255,255,.6)" : "var(--ink-3)" }}>{k}</span>
-          <span className="tnum" style={{ fontSize: 24, lineHeight: "28px", fontWeight: 500, letterSpacing: "-0.015em", color: i === 2 ? "var(--green)" : undefined }}>{v}</span>
-          <span className="xs" style={{ color: dark ? "rgba(255,255,255,.6)" : "var(--ink-3)" }}>{sub}</span>
-        </div>
-      ))}
+    <div className="col g8 row-in" style={css({ "--i": 0, ...paper, padding: 12 })}>
+      <span className="sm" style={{ alignSelf: "flex-end", padding: "8px 12px", borderRadius: "14px 14px 4px 14px", background: "#121212", color: "#fff" }}>Christmas gifts for @Amber No. 3, $25 a day for three weeks</span>
+      <span className="row top g8"><AgentFace kind="builder" size={22} /><span className="col g6"><span className="sm" style={{ padding: "8px 12px", borderRadius: "14px 14px 14px 4px", background: "var(--tray)" }}>Who should see it?</span>
+        <span className="row g6" style={{ flexWrap: "wrap" }}>{["New people", "People who bought before", "People like your buyers"].map((t, i) => <span key={t} className="xs w5" style={{ padding: "6px 10px", borderRadius: 10, boxShadow: `0 0 0 ${i ? 1 : 1.5}px ${i ? "var(--line-2)" : "#121212"}` }}>{t}</span>)}</span></span></span>
     </div>
     <div className="col row-in" style={css({ "--i": 1, ...paper, padding: "4px 16px" })}>
       {([
-        ["amber-eau-de-parfum", "Black Friday is in 4 days", "Holiday", "$150", "+$652", true],
-        ["duo-perfume", "Win back lapsed buyers", "Buyers going quiet", "$250", "+$622", false],
-        ["cream-jars", "380 hand creams are sitting", "Stock sitting", "$150", "+$6", false],
-      ] as [string, string, string, string, string, boolean][]).map(([img, t, why, budget, profit, first], i) => (
+        ["amber-eau-de-parfum", "Black Friday is in 4 days", "Holiday", "Recommended", "$25", "Create ads"],
+        ["duo-perfume", "Win back lapsed buyers", "Buyers going quiet", "Active", "$18", null],
+        ["cream-jars", "380 hand creams are sitting", "Stock sitting", "Draft", "$12", "Create ads"],
+      ] as [string, string, string, string, string, string | null][]).map(([img, t, why, st, day, act], i) => (
         <div key={t} className="row g12" style={{ padding: "12px 0", borderTop: i ? "1px solid var(--line)" : 0 }}>
           <div className="thumb" style={{ width: 40, height: 40, borderRadius: 8, position: "relative" }}><Image src={`/landing/${img}.jpg`} alt="" fill sizes="40px" /></div>
           <div className="col fill" style={{ minWidth: 0 }}><span className="sm i1 w5 ell">{t}</span><span className="xs i3">{why}</span></div>
-          <div className="col" style={{ alignItems: "flex-end" }}><span className="sm w5 tnum">{budget}</span><span className="xs tnum c-green">{profit}</span></div>
-          <span className={`btn sm${first ? " dark" : ""}`} style={{ pointerEvents: "none" }}>{first ? "Approve" : "Open"}</span>
+          <span className="row g6 xs" style={{ width: 96 }}><span className={`dot${st === "Active" ? " green" : ""}`} style={st === "Recommended" ? { background: "#121212" } : undefined} />{st}</span>
+          <span className="sm w5 tnum" style={{ width: 64, textAlign: "right" }}>{day}<span className="xs i3" style={{ fontWeight: 400 }}>/day</span></span>
+          {act ? <span className={`btn sm${i === 0 ? " dark" : ""}`} style={{ pointerEvents: "none" }}>{act}</span> : <span className="switch on" aria-hidden><span className="k" /></span>}
         </div>
       ))}
     </div>
@@ -259,8 +246,8 @@ const SCENES = [
 
 const LOOP_TABS = [
   { icon: <Icon name="lightning" size={15} />, title: "Why now", sub: "A reason from your data" },
-  { icon: <Icon name="chart-bar" size={15} />, title: "Budget", sub: "What it should bring back" },
-  { icon: <Icon name="image" size={15} />, title: "Ads", sub: "From your real photos" },
+  { icon: <Icon name="msg" size={15} />, title: "New campaign", sub: "Said in your own words" },
+  { icon: <Icon name="image" size={15} />, title: "Ads", sub: "Built from what already wins" },
   { icon: <Icon name="target" size={15} />, title: "Launch", sub: "On Meta, paused first" },
   { icon: <Icon name="repeat" size={15} />, title: "Results", sub: "Keep, fix, go again" },
 ];
@@ -292,19 +279,22 @@ const PANES = [
     </div>
   </Fragment>,
   <Fragment key="pane-1">
-    <PaneText k="Step 2" title="A budget, and what it brings back" body="Every campaign shows what the spend should return and what is left after costs, as a range. Profit is the goal; your stock and your deadline are the limits." />
+    <PaneText k="Step 2" title="Start it in a sentence" body="Tell Remy what you want and type @ for the product. He asks only for what is missing — who sees it, a daily budget, how long — and every answer is one tap." />
     <div className="col g10 fill" style={{ minWidth: 0 }}>
-      <div className="row g16 it" style={css({ "--i": 1, padding: 16, border: "1px solid var(--line)", borderRadius: 12, flexWrap: "wrap" })}>
-        {[["Budget", "$250 · 14 days"], ["Likely comes back", "$1,214"], ["Profit after costs", "+$622"], ["If it goes badly", "+$214"]].map(([k, v]) => <div key={k} className="col"><span className="xs i3">{k}</span><span className="sm w5 i1 tnum">{v}</span></div>)}
+      <div className="col g10 it" style={css({ "--i": 1, padding: 14, border: "1px solid var(--line)", borderRadius: 12 })}>
+        <span className="row between"><span className="t w5 i1">Christmas · Amber No. 3</span><span className="pill">Draft</span></span>
+        <div className="row g8" style={{ flexWrap: "wrap" }}>
+          {[["Who sees it", "New people"], ["Daily budget", "$25 a day"], ["Runs for", "21 days"], ["In all", "$525"]].map(([k, v]) => <div key={k} className="col" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)", flex: "1 1 90px" }}><span className="xs i3">{k}</span><span className="sm w5 i1">{v}</span></div>)}
+        </div>
       </div>
-      {["The same budget compared over 1, 3 and 6 months", "It never plans to sell stock you don’t have", "Rates start as assumptions, replaced by your own results"].map((t, i) => (
+      {["Every setting changes with one tap or a few words", "Your words and pictures go to the ads", "Create campaign opens its ads pipeline"].map((t, i) => (
         <span key={t} className="row g8 sm i1 it" style={css({ "--i": i + 2 })}><Icon name="check-circle" size={16} weight="fill" color="#1F8A5B" />{t}</span>
       ))}
-      <div className="row g10 it" style={css({ "--i": 5, padding: "8px 12px", background: "var(--tray)", borderRadius: 12 })}><AgentFace kind="analyst" size={18} /><span className="xs i2">“Find the best set-up” works out who should see it, how much and for how long</span></div>
+      <div className="row g10 it" style={css({ "--i": 5, padding: "8px 12px", background: "var(--tray)", borderRadius: 12 })}><AgentFace kind="builder" size={18} /><span className="xs i2">Nothing is spent until you publish it and switch it on</span></div>
     </div>
   </Fragment>,
   <Fragment key="pane-2">
-    <PaneText k="Step 3" title="Ads made from what you sell" body="Tell Remy what you want in your own words, pick a product, add your own pictures. He writes the ads; Otto checks every one. You approve what runs." />
+    <PaneText k="Step 3" title="Ads built from what already wins" body="The pipeline brings in competitor ads that kept running, what your customers say, your photos and your Brand kit. Iris and Remy turn them into ads on your real product; Otto scores every one. You approve what runs." />
     <div className="row g10 fill" style={{ flexWrap: "wrap", minWidth: 0 }}>
       {["amber-eau-de-parfum", "duo-perfume", "gold-bottles", "cream-jars", "perfume-lineup", "dropper-pedestal"].map((p, i) => (
         <div key={p} className="lp-thumb-ad it" style={css({ "--i": i + 1, width: "calc((100% - 20px) / 3)", height: 132 })}>
