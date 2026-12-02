@@ -13,7 +13,7 @@ import { read } from "../seo/run";
 import type { KeptAd, LibAd, ManualAd, RivalAds } from "../research/types";
 import { daysRan, mixCombos, PROVEN_DAYS } from "./mix-rules";
 import { savePlanChoice } from "./plans";
-import type { Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
+import type { DataSignal, Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
 import type { Quote } from "./reviews-rules";
 import { storeImages } from "../shopify/media";
 import { keepInstagramPost, type IgFeed } from "../meta/instagram";
@@ -148,7 +148,7 @@ const letter = (i: number) => String.fromCharCode(65 + i);
  */
 /** A carousel ad's card as written: its words, what its picture shows, and the competitor card it is laid out on. */
 export type CardPlan = { headline: string; text: string; scene: string; template: string | null };
-export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number; formats?: ("static" | "carousel")[] }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[]; directionFor: (ReturnType<typeof direction>)[]; cardsFor: (CardPlan[] | null)[] } | { error: string }> {
+export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number; formats?: ("static" | "carousel")[]; person?: { id: string; name: string; description: string } | null; signal?: DataSignal | null }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[]; directionFor: (ReturnType<typeof direction>)[]; cardsFor: (CardPlan[] | null)[] } | { error: string }> {
   const combos = mixCombos(pick.rivals.length, pick.reviews.length, pick.count);
   // Iris's breakdown of each competitor ad (made when the brand picked it; made now if not yet).
   // Meta's Ad Library record of each picked ad (who it reached in the EU and UK), then Iris's breakdown built on it.
@@ -173,11 +173,13 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
 - review: what a real customer said about this brand. When "mayQuote" is true (the brand's own store published it), use it as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. When it is false (a public site such as Trustpilot or Reddit), take its point as the proof but say it in the ad's own words — no quotation marks, never name the site or the person. Never change, merge or invent what a customer said; never add a name or a star rating.
 - review with "need" instead of words: something competitors' buyers praise, complain about or still want. This ad answers that need for this brand's product — in the ad's own words, never naming or hinting at the competitor or its buyers.
 - With neither, choose a distinct angle yourself.
+- person (when given): every ad's picture shows this person using the product. Where it fits, write as their own experience of it — plain and believable, never a result they couldn't know.
+- dataSignal (when given): a real number from the brand's own Shopify or Meta data and who it is about. Aim every ad at those people — who it speaks to and what it leads with. Never print the number unless it is about customers and is given exactly.
 - format "carousel": the ad is a swipeable carousel of 3 square cards that tell one story — card 1 the hook that makes people swipe, card 2 the proof or how it works, card 3 the reason to buy now. Write each card's headline (under 40 characters), its description line and what its picture shows; the hook and primary text still introduce the whole carousel. When its competitor ad is a carousel, follow how its cards build. A "static" ad has no cards.
 Rules: this brand's product and facts only; no medical, cure or guaranteed-result claims; no invented discount, number, award or rating; the brand's guidelines come first; every ad a different hook; plain, specific words in the brand's voice. Write in English.`,
     content: [...blocks, { type: "text", text: JSON.stringify({
       brand: ctx.brand, product: p.c.product, campaign: { title: p.title, why: p.why, audience: p.c.why },
-      guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
+      guidelines: pick.note || null, person: pick.person ? { name: pick.person.name, looks: pick.person.description } : null, dataSignal: pick.signal ? { about: pick.signal.data, number: pick.signal.value, evidence: (pick.signal.evidence ?? []).map(([k, v]) => `${k}: ${v}`) } : null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
       ads: combos.map((c, i) => ({ ad: i + 1, format: pick.formats?.[i] === "carousel" ? "carousel" : "static",
         competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}), ...(decodes[c.rival] ? { decoded: direction(decodes[c.rival]) } : {}), ...(libBrief(metas[c.rival]) ? { metaAdLibrary: libBrief(metas[c.rival]) } : {}), ...(pick.rivals[c.rival].tags ? { foreplayTags: pick.rivals[c.rival].tags } : {}) } : null,
         review: c.review != null ? (pick.reviews[c.review].kind === "need" ? { need: pick.reviews[c.review].text } : { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source }) : null })),
@@ -209,7 +211,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
     ...(c.review != null ? { review: pick.reviews[c.review].text } : {}),
   }]));
   const was = (await read<SavedPlans>(brandId, "plans"))?.plans?.[p.key]?.mix;
-  await savePlanChoice(brandId, p.key, { mix: { rivals: pick.rivals.map((r) => r.id), reviews: pick.reviews, pictures: pick.pictures, at: new Date().toISOString(), made: { ...(was?.made ?? {}), ...sources } } });
+  await savePlanChoice(brandId, p.key, { mix: { rivals: pick.rivals.map((r) => r.id), reviews: pick.reviews, pictures: pick.pictures, character: pick.person?.id ?? null, signal: pick.signal ?? null, at: new Date().toISOString(), made: { ...(was?.made ?? {}), ...sources } } });
   return {
     batchId: batchId!, adIds,
     // Each ad is built on its competitor ad's layout: a screenshot the brand added, or the ad's own picture on Foreplay's link.
@@ -230,7 +232,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
  * One ad's picture: rendered from its concept on its competitor ad's layout (or in the look of the brand picture `ref`), put on the ad,
  * and checked by Otto against the real product. `revise` = what Otto sent an earlier render back for.
  */
-export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, input: { plan: unknown; i: number; ref: string | null; revise?: unknown; keep?: unknown }): Promise<{ error?: string; image?: string; check?: AdCheck | null }> {
+export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, input: { plan: unknown; i: number; ref: string | null; revise?: unknown; keep?: unknown; character?: unknown }): Promise<{ error?: string; image?: string; check?: AdCheck | null }> {
   if (!p.ads || !p.image?.startsWith("https://")) return { error: "That campaign has no ads to draw." };
   const plan = cleanPlan(input.plan), i = Math.round(Number(input.i)), c = plan?.concepts[i];
   if (!plan || !c?.adId) return { error: "Nothing to draw for this ad." };
@@ -246,7 +248,7 @@ export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, 
   const ref = input.ref && /^[0-9a-f-]{36}$/i.test(input.ref) ? input.ref : null;
   const revise = (Array.isArray(input.revise) ? input.revise : []).slice(0, 4).map((v) => String(v).slice(0, 220)).filter(Boolean);
   // A carousel card is square (Meta shows every card 1:1); a single ad is the 4:5 feed portrait.
-  const r = await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: c.card != null ? "1:1" : "4:5", n: 1, model: "ads", referenceId: ref, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
+  const r = await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: c.card != null ? "1:1" : "4:5", n: 1, model: "ads", referenceId: ref, characterId: typeof input.character === "string" && /^[0-9a-f-]{36}$/i.test(input.character) ? input.character : null, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
   const id = r.made?.[0]?.id ?? r.ids[0];
   if (!id) return { error: r.error ?? "The picture didn’t come back — try again." };
   // Made for this campaign at the brand's request: shown as the ad's picture everywhere (not swapped for the Shopify photo).

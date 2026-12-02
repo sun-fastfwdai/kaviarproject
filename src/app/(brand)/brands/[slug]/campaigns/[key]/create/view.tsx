@@ -4,14 +4,15 @@ import "@xyflow/react/dist/style.css";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Background, BackgroundVariant, BaseEdge, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
+import { Background, BackgroundVariant, BaseEdge, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, useNodesState, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
 import { Icon, type IconName } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
 import { Modal } from "@/components/modal";
 import { ShopifyLogo } from "@/components/logos";
 import { Working, type Work } from "@/components/working";
 import { mixCombos, mixCount, splitReviews, type Combo } from "@/lib/growth/mix-rules";
-import type { Mix } from "@/lib/growth/plans-rules";
+import type { DataSignal, Mix } from "@/lib/growth/plans-rules";
+import { CharacterPicker, type Character } from "../../../creative/shoots/character-ui";
 import type { PicSource, PicturePick, RivalPick } from "@/lib/growth/mix";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import type { AdPlan } from "@/lib/db/schema";
@@ -31,20 +32,27 @@ type Props = {
   rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string; each: number | null;
   identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
   competitors: string[]; // the brand's competitors by name, to learn from their buyers' reviews
+  characters: Character[]; signals: Sig[]; sheetPrice: number | null; // people for the ads, and the numbers the ads can aim at
 };
+type Sig = DataSignal & { group: string };
 type Draw = { adId: string; i: number; ref: string | null; card?: number | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string; tries?: number };
 type Format = "static" | "carousel";
 type Phase = "pick" | "write" | "draw" | "done";
-type Src = "product" | "rivals" | "reviews" | "pictures" | "brand" | "results";
+type Src = "product" | "rivals" | "reviews" | "pictures" | "brand" | "results" | "character" | "signal";
+type Pick = "rivals" | "reviews" | "pictures" | "character" | "signal";
+const INPUTS: Src[] = ["product", "rivals", "reviews", "pictures", "brand", "results", "character", "signal"];
+const ADDED = new Set<string>(["character", "signal"]); // inputs the brand adds to the pipeline; the others are always there
 const L = (i: number) => String.fromCharCode(65 + i);
+const stamp = () => Date.now(); // when a long step started, for its timer (only ever called from a press)
 const MAX_RIVALS = 4, MAX_REVIEWS = 4, MAX_PICS = 3, REDRAWS = 3;
 // One colour a source, used for its node and its wire.
-const COLOR: Record<Src | "director" | "ads", string> = { product: "#22A46E", rivals: "#7C5CD6", reviews: "#B7791F", pictures: "#4C7BD9", brand: "#C2577D", results: "#1AA7C8", director: "#121212", ads: "#EB7A3C" };
+const COLOR: Record<Src | "director" | "ads", string> = { product: "#22A46E", rivals: "#7C5CD6", reviews: "#B7791F", pictures: "#4C7BD9", brand: "#C2577D", results: "#1AA7C8", character: "#0E9F8E", signal: "#596579", director: "#121212", ads: "#EB7A3C" };
 const SEL = "#1AA7C8";
 
 type Api = {
   props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: Quote[]; pics: PicturePick[]; draws: Draw[]; plan: AdPlan | null;
-  setCount: (n: number) => void; open: (k: "rivals" | "reviews" | "pictures") => void; review: () => void; empty: (k: Src) => boolean;
+  setCount: (n: number) => void; open: (k: Pick) => void; remove: (k: "character" | "signal") => void; review: () => void; empty: (k: Src) => boolean;
+  character: Character | null; signal: Sig | null;
   decoded: Record<string, Decoded | "fail">; openSheet: (id: string) => void;
   formatOf: (i: number) => Format; setFormat: (i: number, f: Format) => void;
 };
@@ -85,7 +93,12 @@ function Studio(props: Props) {
   const [draws, setDraws] = useState<Draw[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [work, setWork] = useState<Work | null>(null);
-  const [picker, setPicker] = useState<"rivals" | "reviews" | "pictures" | null>(null);
+  const [picker, setPicker] = useState<Pick | null>(null);
+  // Added inputs: a person in every picture, and the number the ads aim at. Each shows on the canvas as its own source, wired in.
+  const [characterId, setCharacterId] = useState<string | null>(saved?.character && props.characters.some((c) => c.id === saved.character) ? saved.character : null);
+  const [signal, setSignal] = useState<Sig | null>(saved?.signal ? props.signals.find((x) => x.key === saved.signal!.key) ?? { ...saved.signal, group: "" } : null);
+  const character = props.characters.find((c) => c.id === characterId) ?? null;
+  const flow = useReactFlow<PipeNodeT, PipeEdgeT>();
   const clear = useCallback(() => setWork(null), []);
 
   const chosen = picked.map((id) => rivals.find((r) => r.id === id)).filter((r): r is RivalPick => Boolean(r));
@@ -94,20 +107,20 @@ function Studio(props: Props) {
   const formatOf = (i: number): Format => formats[i] ?? (combos[i]?.rival != null && chosen[combos[i].rival!]?.kind === "carousel" ? "carousel" : "static");
   const pictures_n = combos.reduce((a, _, i) => a + (formatOf(i) === "carousel" ? 3 : 1), 0);
   const busy = phase === "write" || phase === "draw";
-  const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : !image);
+  const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : k === "character" ? !character : k === "signal" ? !signal : !image);
   const money = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
 
-  const draw = (plan: AdPlan, d: Draw, revise?: string[], keep?: string) => fetch("/api/campaign-ads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, plan, i: d.i, ref: d.ref, revise, keep }) })
+  const draw = (plan: AdPlan, d: Draw, revise?: string[], keep?: string) => fetch("/api/campaign-ads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, plan, i: d.i, ref: d.ref, revise, keep, character: characterId }) })
     .then((r) => r.json() as Promise<{ error?: string; image?: string; check?: AdCheck | null }>).catch((e: Error) => ({ error: e.message, image: undefined, check: undefined }));
   const make = async () => {
     setErr(null); setPhase("write");
-    setWork({ who: "builder", what: `Remy is writing ${n} ads from your sources`, usually: "About a minute or two", since: Date.now() });
-    const r = await mixAds(slug, planKey, { rivals: picked, reviews, pictures: pics, note, count: n, formats: combos.map((_, i) => formatOf(i)) }).catch((e: Error) => ({ error: e.message, plan: undefined, items: undefined }));
+    setWork({ who: "builder", what: `Remy is writing ${n} ads from your sources`, usually: "About a minute or two", since: stamp() });
+    const r = await mixAds(slug, planKey, { rivals: picked, reviews, pictures: pics, note, count: n, formats: combos.map((_, i) => formatOf(i)), character: characterId, signal: signal ? { key: signal.key, data: signal.data, value: signal.value, evidence: signal.evidence } : null }).catch((e: Error) => ({ error: e.message, plan: undefined, items: undefined }));
     if (r.error || !r.plan || !r.items?.length) { setErr(r.error ?? "The ads didn’t come back — try again."); setWork({ done: r.error ?? "The ads didn’t come back", bad: true }); setPhase("pick"); return; }
     const plan = r.plan, start = r.items.map((x) => ({ ...x, state: "draw" as const }));
     setPlan(plan);
     setDraws(start); setPhase("draw");
-    setWork({ who: "builder", what: start.length > n ? `Drawing ${n} ads — ${start.length} pictures — at once` : `Drawing ${start.length} ads at once`, usually: start.length > 6 ? "Usually five to eight minutes" : "Usually two to four minutes", since: Date.now() });
+    setWork({ who: "builder", what: start.length > n ? `Drawing ${n} ads — ${start.length} pictures — at once` : `Drawing ${start.length} ads at once`, usually: start.length > 6 ? "Usually five to eight minutes" : "Usually two to four minutes", since: stamp() });
     const set = (k: number, v: Partial<Draw>) => setDraws((x) => x.map((d, j) => (j === k ? { ...d, ...v } : d)));
     // Otto scores each ad; under 85 he writes himself the fixes and it is drawn again — up to three times, aiming for 90. The best try is kept.
     // Six pictures at a time (a carousel is three): the rest wait for a free place.
@@ -135,14 +148,29 @@ function Studio(props: Props) {
     router.refresh();
   };
 
-  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, formatOf, setFormat: (i, f) => setFormats((m) => ({ ...m, [i]: f })), pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
+  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, formatOf, setFormat: (i, f) => setFormats((m) => ({ ...m, [i]: f })), pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), remove: (k) => (k === "character" ? setCharacter(null) : setAim(null)), review: () => router.push(back), empty, character, signal };
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
-  const nodes: PipeNodeT[] = useMemo(() => ([
-    ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 600], ["brand", 0, 760], ["results", 0, 920],
-    ["director", 450, 300], ["ads", 890, 230],
-  ] as const).map(([id, x, y]) => ({ id, type: "pipe", position: { x, y }, data: {} })), []);
+  const node = (id: string, x: number, y: number): PipeNodeT => ({ id, type: "pipe", position: { x, y }, data: {} });
+  const [nodes, setNodes, onNodesChange] = useNodesState<PipeNodeT>([
+    ...([["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 600], ["brand", 0, 760], ["results", 0, 920], ["director", 450, 300], ["ads", 890, 230]] as const).map(([id, x, y]) => node(id, x, y)),
+    ...(character ? [node("character", 0, 1060)] : []), ...(signal ? [node("signal", 0, character ? 1210 : 1060)] : []),
+  ]);
+  // An added input appears under the others, wired to the director, and the canvas moves to show it; removing it takes it away.
+  const place = (id: "character" | "signal", on: boolean) => {
+    setNodes((cur) => {
+      const has = cur.some((x) => x.id === id);
+      if (!on) return has ? cur.filter((x) => x.id !== id) : cur;
+      if (has) return cur;
+      const low = Math.max(920, ...cur.filter((x) => x.position.x < 200).map((x) => x.position.y));
+      return [...cur, node(id, 0, low + 150)];
+    });
+    if (on) setTimeout(() => void flow.fitView({ nodes: [{ id }], padding: 0.6, maxZoom: 1, duration: 350 }), 60);
+  };
+  const setCharacter = (id: string | null) => { setCharacterId(id); place("character", Boolean(id)); };
+  const setAim = (v: Sig | null) => { setSignal(v); place("signal", Boolean(v)); };
+  const focus = (id: string) => void flow.fitView({ nodes: [{ id }], padding: 0.6, maxZoom: 1, duration: 350 });
   const edges: PipeEdgeT[] = [
-    ...(["product", "rivals", "reviews", "pictures", "brand", "results"] as Src[]).map((s): PipeEdgeT => ({ id: `${s}-d`, source: s, target: "director", type: "pipe", data: { color: COLOR[s], off: empty(s), flow: phase === "write" } })),
+    ...INPUTS.filter((s) => !ADDED.has(s) || (s === "character" ? character : signal)).map((s): PipeEdgeT => ({ id: `${s}-d`, source: s, target: "director", type: "pipe", data: { color: COLOR[s], off: empty(s), flow: phase === "write" } })),
     { id: "d-ads", source: "director", target: "ads", type: "pipe", data: { color: COLOR.ads, off: false, flow: phase === "draw" } },
   ];
 
@@ -161,9 +189,11 @@ function Studio(props: Props) {
               {busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : <Icon name="play" size={12} color="#fff" weight="fill" />}{busy ? (phase === "write" ? "Writing…" : "Drawing…") : `Create ${n} ads`}</button></>}
       </div>
       {err && <div className="row g8 sm" style={{ padding: "8px 16px", background: "#FBEDE6", color: "#B4532A" }}><Icon name="warning-circle" size={14} weight="fill" color="#B4532A" />{err}</div>}
-      <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
+      <div className="row" style={{ flex: 1, minHeight: 0, alignItems: "stretch" }}>
+        <Inputs api={api} pickable={phase === "pick"} focus={focus} rivalsTotal={rivals.filter((r) => !r.id.startsWith("asset:")).length} picsTotal={allPics.length} />
+      <div style={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0 }}>
         <Ctx.Provider value={api}>
-          <ReactFlow<PipeNodeT, PipeEdgeT> defaultNodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodesConnectable={false} elementsSelectable={false}
+          <ReactFlow<PipeNodeT, PipeEdgeT> nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodesConnectable={false} elementsSelectable={false}
             panOnDrag panOnScroll zoomOnPinch zoomOnDoubleClick={false} fitView fitViewOptions={{ padding: 0.08, maxZoom: 1 }} minZoom={0.35} maxZoom={1.4} proOptions={{ hideAttribution: true }} style={{ background: "#F3F2EF" }}>
             <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#DEDBD6" />
             <Panel position="bottom-left">
@@ -175,13 +205,88 @@ function Studio(props: Props) {
           </ReactFlow>
         </Ctx.Provider>
       </div>
+      </div>
 
       {sheet && rivals.some((r) => r.id === sheet) && <DecodeSheet r={rivals.find((r) => r.id === sheet)!} d={decoded[sheet]} m={metaOf[sheet]} onAgain={() => { const r = rivals.find((x) => x.id === sheet)!; setDecoded((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== r.id))); void decode(r, true); }} onClose={() => setSheet(null)} />}
       {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
       {picker === "reviews" && <ReviewPicker slug={slug} planKey={planKey} reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} competitors={[...new Set([...chosen.map((r) => r.page), ...props.competitors])].slice(0, 8)} preset={[...new Set(chosen.map((r) => r.page))].slice(0, 3)} />}
       {picker === "pictures" && <PicturePicker slug={slug} product={props.product} image={image} pictures={allPics} picked={pics} onChange={setPics} onAdd={(x) => { setExtraPics((v) => [x, ...v]); setPics((v) => (v.length >= MAX_PICS ? v : [...v, x.key])); }} onClose={() => setPicker(null)} />}
+      {picker === "character" && <Modal icon={<Icon name="user" size={16} />} title="A person in the ads" sub="The same face in every picture — a character sheet, or a real creator’s photo with their yes" onClose={() => setPicker(null)} width={480}
+        footer={<>{character && <button type="button" className="btn quiet sm" onClick={() => { setCharacter(null); setPicker(null); }}>No person</button>}<span className="fill" /><button type="button" className="btn dark sm" onClick={() => setPicker(null)}>Done</button></>}>
+        <CharacterPicker slug={slug} characters={props.characters} value={characterId} onChange={setCharacter} price={props.sheetPrice ?? each ?? 0} signal={signal?.key ?? null} product={props.product} onView={(id) => window.open(`/api/assets/${id}`, "_blank", "noopener")} />
+      </Modal>}
+      {picker === "signal" && <SignalPicker slug={slug} signals={props.signals} value={signal} onChange={setAim} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- the inputs bar: every source feeding the ads, and what can be added
+function Inputs({ api: s, pickable, focus, rivalsTotal, picsTotal }: { api: Api; pickable: boolean; focus: (id: string) => void; rivalsTotal: number; picsTotal: number }) {
+  const p = s.props;
+  const pages = new Set(s.chosen.map((r) => r.page)).size;
+  const rows: { id: Src; name: string; icon: IconName; sub: string; pick?: Pick; href?: string }[] = [
+    { id: "product", name: "Product", icon: "box", sub: p.image ? `${p.product} · kept exact` : "No photo on Shopify" },
+    { id: "rivals", name: "Competitor ads", icon: "megaphone", pick: "rivals", sub: s.chosen.length ? `${s.chosen.length} picked · ${pages} brand${pages === 1 ? "" : "s"}` : `${rivalsTotal} to pick from` },
+    { id: "reviews", name: "What customers say", icon: "msg", pick: "reviews", sub: s.reviews.length ? `${s.reviews.length} picked` : "Store, web, Trustpilot" },
+    { id: "pictures", name: "Your pictures", icon: "image", pick: "pictures", sub: s.pics.length ? `${s.pics.length} picked · the look` : `${picsTotal} to pick from` },
+    { id: "brand", name: "Brand kit", icon: "swatches", sub: p.identity ? `${p.identity.filled} of 5 parts` : "Not filled in yet", href: p.identity ? undefined : `/brands/${p.slug}/brand` },
+    { id: "results", name: "What wins", icon: "trend-up", sub: p.lessons.length ? `${p.lessons.length} lesson${p.lessons.length === 1 ? "" : "s"} from your ads` : "Learns once your ads sell" },
+  ];
+  const adds: { id: "character" | "signal"; name: string; icon: IconName; sub: string; on: boolean }[] = [
+    { id: "character", name: "Character", icon: "user", sub: s.character ? s.character.name : "A person in every picture", on: Boolean(s.character) },
+    { id: "signal", name: "Data signal", icon: "database", sub: s.signal ? s.signal.data : p.signals.length ? `${p.signals.length} Shopify numbers to aim at` : "Aim at a Shopify number", on: Boolean(s.signal) },
+  ];
+  const used = [...rows, ...adds].filter((r) => !s.empty(r.id)).length;
+  const tile = (id: Src, icon: IconName) => <span style={{ width: 28, height: 28, borderRadius: 8, background: `${COLOR[id]}1A`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{id === "product" ? <ShopifyLogo size={13} /> : <Icon name={icon} size={14} color={COLOR[id]} />}</span>;
+  const rowStyle: React.CSSProperties = { width: "100%", minHeight: 50, padding: "7px 10px", borderRadius: 10, textAlign: "left", background: "transparent" };
+  return (
+    <aside className="col" aria-label="Inputs" style={{ width: 252, flexShrink: 0, borderRight: "1px solid var(--line)", background: "#fff", overflowY: "auto" }}>
+      <div className="row g8" style={{ padding: "14px 14px 6px" }}><span className="sm w5 fill">Inputs</span><span className="xs i3 tnum">{used}/{rows.length + adds.length} in use</span></div>
+      <div className="col" style={{ padding: "0 6px" }}>
+        <span className="xs i3" style={{ padding: "8px 10px 4px", fontWeight: 500 }}>Sources</span>
+        {rows.map((r) => { const on = !s.empty(r.id), inner = <>
+          {tile(r.id, r.icon)}
+          <span className="col fill" style={{ minWidth: 0, lineHeight: 1.3 }}><span className="sm w5">{r.name}</span><span className="xs i3 ell" title={r.sub}>{r.sub}</span></span>
+          {on ? <Icon name="check-circle" size={15} weight="fill" color="#1F8A5B" /> : r.pick ? <span className="xs w5" style={{ color: "var(--blue)" }}>Add</span> : <span style={{ width: 10, height: 2, borderRadius: 2, background: "#D9D6D1" }} />}
+        </>;
+          return r.href ? <Link key={r.id} href={r.href} className="row g10 hv-card" style={rowStyle}>{inner}</Link>
+            : <button key={r.id} type="button" className="row g10 hv-card" style={rowStyle} disabled={Boolean(r.pick) && !pickable} title={r.pick ? (on ? "Change" : "Pick") : "Show it on the canvas"} onClick={() => (r.pick ? s.open(r.pick) : focus(r.id))}>{inner}</button>; })}
+        <span className="xs i3" style={{ padding: "14px 10px 4px", fontWeight: 500 }}>Add to the pipeline</span>
+        {adds.map((r) => (
+          <div key={r.id} className="row g10 hv-card" style={{ ...rowStyle, padding: 0 }}>
+            <button type="button" className="row g10 fill" disabled={!pickable} onClick={() => s.open(r.id)} style={{ ...rowStyle, minWidth: 0 }} title={r.on ? "Change" : "Add"}>
+              {tile(r.id, r.icon)}
+              <span className="col fill" style={{ minWidth: 0, lineHeight: 1.3 }}><span className="sm w5">{r.name}</span><span className="xs i3 ell" title={r.sub}>{r.sub}</span></span>
+              {!r.on && <Icon name="plus" size={13} color="#8B8883" />}
+            </button>
+            {r.on && <button type="button" aria-label={`Remove ${r.name}`} title="Remove" disabled={!pickable} onClick={() => s.remove(r.id)} style={{ width: 28, height: 28, marginRight: 8, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="x" size={12} color="#8B8883" /></button>}
+          </div>))}
+      </div>
+      <span className="fill" />
+      <div className="row top g8 xs i3" style={{ padding: 14, borderTop: "1px solid var(--line)", lineHeight: "16px" }}><AgentFace kind="builder" size={16} />Every input is wired into the creative director. Change any of them, then create the ads.</div>
+    </aside>
+  );
+}
+
+/** The numbers an ad can aim at — who they are about, from the brand's own Shopify and Meta data, and from market research. */
+function SignalPicker({ slug, signals, value, onChange, onClose }: { slug: string; signals: Sig[]; value: Sig | null; onChange: (v: Sig | null) => void; onClose: () => void }) {
+  const groups = [...new Set(signals.map((x) => x.group || "Your data"))];
+  return (
+    <Modal icon={<Icon name="database" size={16} />} title="Aim the ads at" sub="A real number from your store — Remy writes every ad for those people" onClose={onClose} width={520}
+      footer={<>{value && <button type="button" className="btn quiet sm" onClick={() => { onChange(null); onClose(); }}>No signal</button>}<span className="fill" /><button type="button" className="btn dark sm" onClick={onClose}>Done</button></>}>
+      {!signals.length ? <div className="col g6" style={{ padding: 20, alignItems: "center", textAlign: "center" }}><span className="sm">No data signals yet</span><span className="xs i3">They come from your Shopify orders and customers</span><Link className="btn sm" href={`/brands/${slug}/integrations`}>Connect Shopify</Link></div>
+        : <div className="col g12" style={{ maxHeight: 440, overflowY: "auto" }}>{groups.map((g) => (
+          <div key={g} className="col g4"><span className="xs i3" style={{ fontWeight: 500 }}>{g}</span>
+            {signals.filter((x) => (x.group || "Your data") === g).map((x) => { const on = value?.key === x.key; return (
+              <button key={x.key} type="button" aria-pressed={on} onClick={() => onChange(on ? null : x)} className="row g10 hv-card" style={{ padding: "9px 12px", borderRadius: 10, textAlign: "left", background: on ? "var(--tray)" : "#fff", boxShadow: on ? `0 0 0 1.5px ${COLOR.signal}` : "0 0 0 1px var(--line)" }}>
+                <span className="col fill" style={{ minWidth: 0, lineHeight: 1.35 }}><span className="sm w5">{x.data}</span>
+                  {(x.evidence ?? []).length > 0 && <span className="xs i3 ell">{(x.evidence ?? []).slice(0, 2).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>}</span>
+                {x.value && <span className="sm w5 tnum" style={{ flexShrink: 0 }}>{x.value}</span>}
+                {on ? <Icon name="check-circle" size={16} weight="fill" color={COLOR.signal} /> : <span style={{ width: 16, height: 16, borderRadius: 99, boxShadow: "inset 0 0 0 1.5px var(--line-2)" }} />}
+              </button>); })}
+          </div>))}</div>}
+    </Modal>
   );
 }
 
@@ -191,17 +296,18 @@ type PipeEdgeT = Edge<{ color: string; off: boolean; flow: boolean }, "pipe">;
 const META: Record<string, { kind: string; title: string; icon: IconName; w: number }> = {
   product: { kind: "SOURCE", title: "Product", icon: "box", w: 330 }, rivals: { kind: "SOURCE", title: "Winning competitor ads", icon: "megaphone", w: 330 },
   reviews: { kind: "SOURCE", title: "What customers say", icon: "msg", w: 330 }, pictures: { kind: "SOURCE", title: "Your pictures", icon: "image", w: 330 },
-  brand: { kind: "SOURCE", title: "Brand", icon: "swatches", w: 330 }, results: { kind: "SOURCE", title: "Your results", icon: "trend-up", w: 330 },
+  brand: { kind: "SOURCE", title: "Brand kit", icon: "swatches", w: 330 }, results: { kind: "SOURCE", title: "What wins", icon: "trend-up", w: 330 },
+  character: { kind: "SOURCE", title: "Character", icon: "user", w: 330 }, signal: { kind: "SOURCE", title: "Data signal", icon: "database", w: 330 },
   director: { kind: "AGENT", title: "Creative director", icon: "brain", w: 340 }, ads: { kind: "OUTPUT", title: "Ads", icon: "squares", w: 380 },
 };
 
 function PipeNode({ id }: NodeProps<PipeNodeT>) {
   const s = useApi(), m = META[id], color = COLOR[id as keyof typeof COLOR], running = (id === "director" && s.phase === "write") || (id === "ads" && s.phase === "draw");
   const off = id in COLOR && id !== "director" && id !== "ads" && s.empty(id as Src);
-  const pick = id === "rivals" || id === "reviews" || id === "pictures";
+  const pick = id === "rivals" || id === "reviews" || id === "pictures" || id === "character" || id === "signal";
   return (
     <div className="col" style={{ width: m.w, background: "#fff", borderRadius: 12, boxShadow: running ? `0 0 0 1.5px ${SEL}, 0 8px 24px rgba(26,167,200,.18)` : "0 0 0 1px var(--line), 0 4px 14px rgba(18,18,18,0.05)", opacity: off ? 0.92 : 1 }}>
-      {id !== "product" && id !== "rivals" && id !== "reviews" && id !== "pictures" && id !== "brand" && id !== "results"
+      {!INPUTS.includes(id as Src)
         ? <Handle type="target" position={Position.Left} style={{ width: 11, height: 11, background: "#fff", border: `1.5px solid ${color}` }} />
         : null}
       {id !== "ads" && <Handle type="source" position={Position.Right} style={{ width: 11, height: 11, background: off ? "#fff" : color, border: `1.5px solid ${color}` }} />}
@@ -211,7 +317,8 @@ function PipeNode({ id }: NodeProps<PipeNodeT>) {
         <span className="xs w5 i1 fill ell">{m.title}</span>
         {running ? <Icon name="spinner" size={12} className="spin" color={SEL} /> : id === "director" ? <span className="row"><AgentFace kind="analyst" size={16} /><span style={{ marginLeft: -4 }}><AgentFace kind="builder" size={16} /></span></span>
           : id === "ads" ? <AgentFace kind="qa" size={16} /> : off ? (pick && s.phase === "pick" ? null : <span className="xs i3">{id === "results" ? "none yet" : "optional"}</span>) : <Icon name="check-circle" size={13} weight="fill" color="#1F8A5B" />}
-        {pick && s.phase === "pick" && <button type="button" className="nodrag btn sm" style={{ height: 22, padding: "0 8px", fontSize: 11 }} onClick={() => s.open(id as "rivals" | "reviews" | "pictures")}>{off ? "Add" : "Change"}</button>}
+        {pick && s.phase === "pick" && <button type="button" className="nodrag btn sm" style={{ height: 22, padding: "0 8px", fontSize: 11 }} onClick={() => s.open(id as Pick)}>{off ? "Add" : "Change"}</button>}
+        {ADDED.has(id) && s.phase === "pick" && <button type="button" className="nodrag" aria-label="Remove from the pipeline" title="Remove" onClick={() => s.remove(id as "character" | "signal")} style={{ display: "flex", padding: 2 }}><Icon name="x" size={11} color="#8B8883" /></button>}
       </div>
       {running && <div className="run-bar" />}
       <div className="col g8" style={{ padding: 10 }}><Body id={id} /></div>
@@ -248,6 +355,17 @@ function Body({ id }: { id: string }) {
   if (id === "results") return p.lessons.length ? (
     <div className="col g4"><span className="xs i3">What your own ads taught Remy — he follows these</span>{p.lessons.map((l) => <span key={l} className="row top g6 xs i2"><Icon name="check" size={11} color="#1F8A5B" style={{ marginTop: 2, flexShrink: 0 }} /><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{l}</span></span>)}<Link href={`/brands/${p.slug}/creative/insights`} className="nodrag row g4 xs" style={{ color: "var(--blue)", alignSelf: "flex-start" }}>Where these come from<Icon name="arrow-r" size={10} /></Link></div>)
     : <span className="xs i3">Learns once your ads have sold</span>;
+  if (id === "character") return s.character ? (
+    <div className="row g10">
+      <img src={`/api/assets/${s.character.id}?w=480`} alt="" style={{ width: 52, height: 52, borderRadius: 8, objectFit: "cover", boxShadow: "0 0 0 1px var(--line)" }} />
+      <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{s.character.name}</span><span className="xs i3" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{s.character.description || (s.character.uploaded ? "Real creator · photo" : "Character sheet")}</span><span className="xs i2">In every picture · same face</span></span>
+    </div>) : null;
+  if (id === "signal") return s.signal ? (
+    <div className="col g4">
+      <span className="row g8"><span className="sm w5 fill" style={{ minWidth: 0 }}>{s.signal.data}</span>{s.signal.value && <span className="sm w5 tnum" style={{ color: COLOR.signal }}>{s.signal.value}</span>}</span>
+      {(s.signal.evidence ?? []).slice(0, 2).map(([k, v]) => <span key={k} className="row between xs"><span className="i3">{k}</span><span className="i2 tnum">{v}</span></span>)}
+      <span className="xs i3">Remy aims every ad at these people</span>
+    </div>) : null;
   if (id === "director") return (
     <>
       <Tags />

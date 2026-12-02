@@ -27,7 +27,7 @@ import { getIdentity } from "@/lib/brand/identity";
 import { designScript, splitAd } from "@/lib/creative/split";
 import { read, write } from "@/lib/seo/run";
 import type { AdPlan } from "@/lib/db/schema";
-import type { SavedPlans } from "@/lib/growth/plans-rules";
+import type { DataSignal, SavedPlans } from "@/lib/growth/plans-rules";
 
 /** A picture's width and height, in the words an asset keeps them in. */
 const dims = (b: Buffer) => { const z = imageSize(b); return z ? { width: z.w, height: z.h } : {}; };
@@ -401,7 +401,7 @@ export async function studioAds(slug: string, key: string): Promise<StudioAds | 
  * ad's layout. Returns the creative plan and, for each ad, which concept it is and the brand picture its look comes from — the screen then
  * has every picture drawn at once through /api/campaign-ads (one request an ad, side by side), so no single request runs long.
  */
-export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; note: string; count: number; formats?: string[] }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null; card: number | null }[] }> {
+export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; note: string; count: number; formats?: string[]; character?: string | null; signal?: DataSignal | null }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null; card: number | null }[] }> {
   const me = await requireMember();
   if (!aiReady()) return { error: "Remy needs the Claude API key." };
   const { brand, p } = await planOf(slug, key);
@@ -417,9 +417,16 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   const b = await planBrief(brand.id, key);
   if (note !== b.note) await savePlanChoice(brand.id, key, { brief: { ...b, note } });
   const formats = (Array.isArray(input.formats) ? input.formats : []).slice(0, 6).map((f) => (f === "carousel" ? "carousel" as const : "static" as const));
-  const w = await writeMix(brand.id, me.id, p, { rivals, reviews, pictures, note, count, formats });
+  // A person in every picture (a character sheet of this brand's) and the number the ads aim at — both optional.
+  const ch = typeof input.character === "string" && /^[0-9a-f-]{36}$/i.test(input.character)
+    ? (await db.select({ id: schema.brandAssets.id, name: schema.brandAssets.name, meta: schema.brandAssets.meta }).from(schema.brandAssets).where(and(eq(schema.brandAssets.id, input.character), eq(schema.brandAssets.brandId, brand.id), eq(schema.brandAssets.kind, "character"))))[0] : undefined;
+  const person = ch ? { id: ch.id, name: ch.name.slice(0, 40), description: String((ch.meta as { character?: { description?: string } } | null)?.character?.description ?? "").slice(0, 400) } : null;
+  const sg = input.signal && typeof input.signal === "object" && typeof input.signal.data === "string" ? input.signal : null;
+  const signal: DataSignal | null = sg ? { key: String(sg.key ?? "").slice(0, 60), data: sg.data.slice(0, 160), value: typeof sg.value === "string" ? sg.value.slice(0, 120) : null,
+    evidence: (Array.isArray(sg.evidence) ? sg.evidence : []).slice(0, 4).filter((e): e is [string, string] => Array.isArray(e) && e.length === 2).map(([k, v]) => [String(k).slice(0, 60), String(v).slice(0, 120)] as [string, string]) } : null;
+  const w = await writeMix(brand.id, me.id, p, { rivals, reviews, pictures, note, count, formats, person, signal });
   if ("error" in w) return { error: w.error };
-  const plan = await planCreative(brand.id, { product: p.c.product, imageUrl: p.image, n: w.adIds.length, forBatch: w.batchId, adIds: w.adIds, templateFor: w.templateFor, directionFor: w.directionFor });
+  const plan = await planCreative(brand.id, { product: p.c.product, imageUrl: p.image, n: w.adIds.length, forBatch: w.batchId, adIds: w.adIds, templateFor: w.templateFor, directionFor: w.directionFor, person: Boolean(person) });
   // A carousel ad becomes one picture per card: each card a concept of its own, on the ad's art direction with the card's words and picture.
   const items: { i: number; adId: string; ref: string | null; card: number | null }[] = [];
   w.adIds.forEach((adId, n) => {
