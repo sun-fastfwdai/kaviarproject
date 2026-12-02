@@ -159,16 +159,6 @@ export async function fpPageAds(brandId: string, pageId: string, name: string): 
   return ads;
 }
 
-/** Temporary: the raw category fields of one ad in a Foreplay brand's list (1 credit; never the key). */
-export async function fpRawTags(brand: string): Promise<Record<string, unknown> | null> {
-  if (!fpReady() || !/^[\w-]{1,80}$/.test(brand)) return null;
-  const j = await get<unknown>("/api/brand/getAdsByBrandId", { brand_ids: [brand], order: "longest_running", limit: 1 });
-  const a = list<Record<string, unknown>>(j)[0];
-  if (!a) return { empty: true, top: j && typeof j === "object" ? Object.keys(j as object) : null };
-  const keep = ["id", "ad_id", "content_filter", "emotional_drivers", "persona", "niches", "categories", "product_category", "market_target", "creative_targeting"];
-  return { ...Object.fromEntries(keep.map((k) => [k, a[k]])), keys: Object.keys(a) };
-}
-
 /** One ad, read fresh by Foreplay's own id (1 credit): today's media links, every card of a carousel, and the transcript with times. */
 export async function fpAd(id: string): Promise<(FpAd & { timed: string | null }) | null> {
   if (!fpReady() || !/^[\w-]{1,80}$/.test(id)) return null;
