@@ -43,6 +43,10 @@ async function get<T>(path: string, params: Record<string, string | number | boo
 }
 const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j as { data?: unknown })?.data) ? (j as { data: T[] }).data : []) as T[];
 
+/** Ad words as people read them: Foreplay's text carries HTML line breaks and entities. */
+export const plainText = (v: string) => v.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]{1,200}>/g, " ")
+  .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+  .replace(/\s+/g, " ").trim();
 const daysOf = (a: RawAd): number | null => {
   const rd = typeof a.running_duration === "number" ? a.running_duration : a.running_duration?.days;
   if (typeof rd === "number" && rd >= 0) return Math.round(rd);
@@ -56,9 +60,9 @@ function toAd(a: RawAd, brand: string): FpAd | null {
   const f = String(a.display_format ?? "").toLowerCase();
   const video = a.video ?? card?.video ?? null, image = a.image ?? a.thumbnail ?? card?.image ?? null;
   return {
-    id: String(id), brand, text: String(a.description ?? card?.description ?? "").replace(/\s+/g, " ").trim().slice(0, 800), headline: a.headline ?? card?.headline ?? null, cta: a.cta_title ?? null,
+    id: String(id), brand, text: plainText(String(a.description ?? card?.description ?? "")).slice(0, 800), headline: plainText(a.headline ?? card?.headline ?? "") || null, cta: a.cta_title ?? null,
     format: f.includes("video") ? "video" : f.includes("carousel") || f.includes("multi") ? "carousel" : f === "image" ? "image" : video ? "video" : image ? "image" : "other",
-    image, video, transcript: a.full_transcription ? a.full_transcription.replace(/\s+/g, " ").trim().slice(0, 1500) : null,
+    image, video, transcript: a.full_transcription ? plainText(a.full_transcription).slice(0, 1500) : null,
     days: daysOf(a), live: a.live !== false, platforms: a.publisher_platform ?? [], link: a.link_url ?? null,
   };
 }

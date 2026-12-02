@@ -17,7 +17,7 @@ import type { Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
 import type { Quote } from "./reviews-rules";
 import { storeImages } from "../shopify/media";
 import { keepInstagramPost, type IgFeed } from "../meta/instagram";
-import { fpCompetitorAds, fpReady, imageOk } from "../research/foreplay";
+import { fpCompetitorAds, fpReady, imageOk, plainText } from "../research/foreplay";
 import { getCompete } from "../seo/bench";
 
 /**
@@ -41,7 +41,7 @@ export type PicSource = "product" | "shopify" | "instagram" | "kaviar" | "upload
 export type PicturePick = { key: string; src: string; name: string; source: PicSource; mine: boolean };
 export type MixInputs = { rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string };
 
-const clean = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const clean = (v: unknown, n: number) => plainText(String(v ?? "")).slice(0, n);
 
 /** Every competitor ad Kaviar has for the brand — the live ones read from the Ad Library, the ones they ran longest, and screenshots — longest-running first. */
 export async function mixInputs(brandId: string, product: string, key: string): Promise<MixInputs> {
