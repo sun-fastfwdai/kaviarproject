@@ -31,7 +31,9 @@ export type MixSource = { rival?: { page: string; days: number | null; text: str
 /** What the brand picked to make a campaign's ads from — competitor ads (Ad Library ids or screenshot assets), reviews, its own pictures — and where each ad made came from. */
 /** A number from the brand's own Shopify or Meta data and who it is about ("Lapsed buyers · 312 haven't ordered in 90 days"). */
 export type DataSignal = { key: string; data: string; value: string | null; evidence?: [string, string][] };
-export type Mix = { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; character?: string | null; signal?: DataSignal | null; at?: string; made?: Record<string, MixSource> }; // a review: a pasted line (older) or a found one with its source
+/** What a campaign's ads are: one picture, a carousel of 3 cards, or a short video. */
+export type AdKind = "static" | "carousel" | "video";
+export type Mix = { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; format?: AdKind | null; character?: string | null; signal?: DataSignal | null; at?: string; made?: Record<string, MixSource> }; // a review: a pasted line (older) or a found one with its source
 export type SavedPlans = { target?: number; plans?: Record<string, { budget?: number; days?: number; approvedAt?: string; by?: string; meta?: OnMeta; brief?: Brief; mix?: Mix }>; own?: OwnPlan[] };
 
 // ---------------------------------------------------------------- the calendar

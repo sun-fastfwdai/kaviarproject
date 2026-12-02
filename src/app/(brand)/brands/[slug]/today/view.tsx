@@ -73,7 +73,7 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
                   <span style={{ fontSize: 10, color: "var(--ink-3)" }}>{x.day}</span>
                 </span>))}</span>); })()}
           </Link>}
-          {t.more.rivals && <Link href={`${base}/competitors`} className="bt tray rise" title="From Meta’s Ad Library" style={{ padding: "12px 16px 12px", gap: 4, ["--i" as string]: 13 }}>
+          {t.more.rivals && <Link href={`${base}/competitors`} className="bt tray rise" style={{ padding: "12px 16px 12px", gap: 4, ["--i" as string]: 13 }}>
             <span className="row between g8"><span style={{ fontSize: 13, color: "var(--ink-2)" }}>Competitors’ ads now</span><Icon name="globe" size={15} color="#8B8883" /></span>
             <span className="row g6" style={{ alignItems: "baseline" }}><span className="bt-n" style={{ fontSize: 28, lineHeight: "36px" }}>{t.more.rivals.ads.toLocaleString("en-US")}</span><span className="xs i2">from {t.more.rivals.brands} brand{t.more.rivals.brands === 1 ? "" : "s"}</span></span>
             <span className="xs i3 tnum">{t.more.rivals.new30.toLocaleString("en-US")} started in the last 30 days</span>

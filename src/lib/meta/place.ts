@@ -1,7 +1,7 @@
 import "server-only";
 import { metaGet, metaWrite } from "./client";
 import { metaConn, WHOLE_UNITS } from "./apply";
-import { adSetParams, carouselParams, creativeParams, ctaType, problem, type AdCopy } from "./place-rules";
+import { adSetParams, carouselParams, creativeParams, ctaType, problem, videoParams, type AdCopy } from "./place-rules";
 
 /**
  * Putting a campaign's ads on Meta. Kaviar makes one ad set in the campaign it made earlier, then one ad per approved ad: the picture
@@ -72,7 +72,7 @@ export async function sendPicture(brandId: string, v: { name: string; picture: B
 }
 
 /** One ad: its picture into the account's library, its words as a link ad from the brand's Page, filed in the plan's ad set. */
-export async function makeAd(brandId: string, v: { adsetId: string; pageId: string; name: string; copy: AdCopy; picture: Buffer; urlTags: string; cards?: { picture: Buffer; headline: string; text: string }[] }): Promise<Out<{ id: string }>> {
+export async function makeAd(brandId: string, v: { adsetId: string; pageId: string; name: string; copy: AdCopy; picture: Buffer; urlTags: string; cards?: { picture: Buffer; headline: string; text: string }[]; video?: string | null }): Promise<Out<{ id: string }>> {
   const c = await metaConn(brandId);
   if (!c || !c.granted || !c.test?.ok) return { ok: false, message: "Kaviar may not change this ad account yet" };
   // Three requests make one ad (a carousel sends each card's picture first). When Meta refuses, the brand is told which step it was.
@@ -80,7 +80,23 @@ export async function makeAd(brandId: string, v: { adsetId: string; pageId: stri
   const upload = async (b: Buffer) => Object.values((await metaWrite<{ images?: Record<string, { hash: string }> }>("POST", `${c.account}/adimages`, { bytes: b.toString("base64") }, c.token)).images ?? {})[0]?.hash ?? null;
   try {
     let params: Record<string, string>;
-    if (v.cards && v.cards.length >= 2) {
+    if (v.video) {
+      // A video goes in by its link; Meta fetches and processes it (usually under a minute) before an ad can use it. Its first frame is the cover.
+      step = "the video";
+      const up = await metaWrite<{ id: string }>("POST", `${c.account}/advideos`, { file_url: v.video, name: v.name.slice(0, 100) }, c.token);
+      for (let t = 0; t < 24; t++) {
+        const st = await metaGet<{ status?: { video_status?: string } }>(up.id, { fields: "status" }, c.token).catch(() => null);
+        const s = st?.status?.video_status;
+        if (s === "ready") break;
+        if (s === "error") return { ok: false, message: "Meta couldn’t process the video" };
+        if (t === 23) return { ok: false, message: "Meta is still processing the video — press Publish again in a minute" };
+        await new Promise((ok) => setTimeout(ok, 5000));
+      }
+      step = "the video’s cover";
+      const hash = await upload(v.picture);
+      if (!hash) return { ok: false, message: "Meta didn’t take the video’s cover" };
+      params = videoParams({ name: v.name, pageId: v.pageId, videoId: up.id, hash, copy: v.copy, urlTags: v.urlTags });
+    } else if (v.cards && v.cards.length >= 2) {
       step = "the carousel’s pictures";
       const hashes = [];
       for (const cd of v.cards.slice(0, 10)) { const h = await upload(cd.picture); if (!h) return { ok: false, message: "Meta didn’t take one of the carousel’s pictures" }; hashes.push({ hash: h, headline: cd.headline, text: cd.text }); }

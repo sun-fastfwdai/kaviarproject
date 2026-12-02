@@ -588,6 +588,7 @@ export type AdConcept = {
   scene: string; light: string; palette: string; type: string; layout: string;
   adId?: string | null; template?: string | null;
   card?: number | null; cards?: number | null; // a carousel card: which one (from 0) of how many
+  frame?: boolean; motion?: string; // a video ad's beat: its opening frame (drawn without words) and how it moves
 };
 /** What a set of finished ads is made from: what is true of the brand and the pack, who it is for, and one concept per ad. */
 export type AdPlan = {

@@ -1,15 +1,16 @@
 /**
  * What a brand says when it starts a campaign in the chat, read into the campaign's settings — the same ones an ad platform asks for:
- * the product, who sees it, a daily budget, how long it runs and a name. Read on the spot, without a model, so a reply is instant and
+ * the product, who sees it, a daily budget, how long it runs, the kind of ads and a name. Read on the spot, without a model, so a reply is instant and
  * nothing is guessed: a setting is taken only when the words say it plainly. Whatever is left is the brief — what the ads should say.
  */
 export type AskProduct = { title: string };
 export type AskAudience = { key: string; label: string; kind: "cold" | "lookalike" | "warm" };
-export type Field = "product" | "audience" | "daily" | "days";
-export type Draft = { product: string | null; audience: string | null; daily: number | null; days: number | null; name: string; note: string };
+export type AdKind = "static" | "carousel" | "video";
+export type Field = "product" | "audience" | "daily" | "days" | "format";
+export type Draft = { product: string | null; audience: string | null; daily: number | null; days: number | null; format: AdKind | null; name: string; note: string };
 export type Read = Partial<Omit<Draft, "note">> & { note: string; total?: number; products?: string[] }; // products: a word fits more than one
 
-export const EMPTY: Draft = { product: null, audience: null, daily: null, days: null, name: "", note: "" };
+export const EMPTY: Draft = { product: null, audience: null, daily: null, days: null, format: null, name: "", note: "" };
 export const RUNS = [7, 14, 28] as const;
 export const MIN_TOTAL = 50;
 
@@ -95,6 +96,15 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
   if (bare && o.asking === "daily" && out.daily == null) { out.daily = Math.round(Number(bare[1].replace(/,/g, ""))); t = " "; }
   else if (bare && o.asking === "days" && out.days == null) { const v = Math.round(Number(bare[1])); if (v >= 1 && v <= 90) { out.days = v; t = " "; } }
 
+  // The kind of ads: "video ads", "a carousel", "static ads" — or a bare "image" when that was the question.
+  const kind: [RegExp, AdKind][] = [
+    [/\b(?:as\s+)?(?:an?\s+)?(?:carousels?|swipe(?:able)?(?:\s+cards?)?|slides?)(?:\s+ads?)?\b/i, "carousel"],
+    [/\b(?:as\s+)?(?:an?\s+)?(?:videos?|reels?|clips?|ugc|motion)(?:\s+ads?)?\b/i, "video"],
+    [/\b(?:as\s+)?(?:an?\s+)?(?:static|still|single[- ]image|image|photo|picture)\s+ads?\b/i, "static"],
+  ];
+  for (const [re, k] of kind) { const m = re.exec(t); if (m) { out.format = k; t = t.replace(m[0], " "); break; } }
+  if (!out.format && o.asking === "format" && /^\s*(?:an?\s+)?(?:images?|static|stills?|photos?|pictures?|single)\s*$/i.test(t)) { out.format = "static"; t = " "; }
+
   // The audience is a setting, so its words leave the brief ("…, to new people").
   const aud = audienceIn(t, o.audiences);
   if (aud) { out.audience = aud.key; t = t.replace(aud.at, " "); }
@@ -112,7 +122,7 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
   let rest = t.replace(/\s+/g, " ").trim();
   for (let k = 0; k < 4; k++) rest = rest.replace(/^[\s,.;:–—-]+|[\s,.;:–—-]+$/g, "").replace(/(?:^|[\s,])(?:for|to|with|and|at|on|over|in|of)$/i, "").replace(/^(?:and|to|for|with)\s/i, "").trim();
   const filler = /^(?:(?:ok|okay|yes|yep|sure|fine|great|perfect|thanks|thank you|please|go|go ahead|do it|for|to|and|with|run it|let'?s go|sounds good)\b[\s,.!]*)+$/i;
-  const onlyPick = (out.audience || out.product) && rest.split(/\s+/).length <= 4 && !/\b(ad|ads|say|show|lead|angle|hook|gift|offer|sale|launch)\b/i.test(rest);
+  const onlyPick = (out.audience || out.product) && rest.split(/\s+/).length <= 4 && !/\b(ad|ads|say\w*|show\w*|lead\w*|angle|hook|gift|offer|sale|launch|feature\w*|highlight\w*|focus\w*)\b/i.test(rest);
   out.note = !rest || filler.test(rest) || onlyPick ? "" : rest.slice(0, 600);
   return out;
 }
@@ -121,15 +131,16 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
 export function merge(d: Draft, r: Read): Draft {
   const days = r.days ?? d.days;
   const daily = r.daily ?? (r.total && days ? Math.max(1, Math.round(r.total / days)) : d.daily);
-  return { product: r.product ?? d.product, audience: r.audience ?? d.audience, daily, days, name: r.name ?? d.name, note: [d.note, r.note].filter(Boolean).join(" · ").slice(-600) };
+  return { product: r.product ?? d.product, audience: r.audience ?? d.audience, daily, days, format: r.format ?? d.format, name: r.name ?? d.name, note: [d.note, r.note].filter(Boolean).join(" · ").slice(-600) };
 }
 
-/** What Remy asks next — product first, then who sees it, then money and time. Null: everything is there. */
+/** What Remy asks next — product first, then who sees it, then money and time, then the kind of ads. Null: everything is there. */
 export function nextField(d: Draft): Field | null {
   if (!d.product) return "product";
   if (!d.audience) return "audience";
   if (!d.daily) return "daily";
   if (!d.days) return "days";
+  if (!d.format) return "format";
   return null;
 }
 

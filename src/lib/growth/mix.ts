@@ -6,7 +6,10 @@ import { ask, type Block } from "../ai/client";
 import { readAssets, saveAsset } from "../assets/storage";
 import { brandContext } from "../creative/remy";
 import { cleanPlan } from "../creative/adplan";
-import { checkShot, shoot } from "../creative/shoots";
+import { checkShot, finishVideoJob, shoot, startVideoJob, type VideoJob } from "../creative/shoots";
+import { cutAd } from "../creative/cut";
+import { getIdentity } from "../brand/identity";
+import type { AdConcept, AdPlan } from "../db/schema";
 import type { AdCheck } from "../creative/rubric";
 import { marketContext } from "../research/context";
 import { read } from "../seo/run";
@@ -138,6 +141,11 @@ const MixOut = z.object({
       text: z.string().describe("Under 12 words — the card's description line"),
       scene: z.string().describe("What this card's picture shows, under 30 words"),
     })).describe("Only for an ad whose format is \"carousel\": exactly 3 cards. Empty for a static ad."),
+    beats: z.array(z.object({
+      caption: z.string().describe("The words on screen during this beat — under 7 words"),
+      scene: z.string().describe("The frame this beat opens on: the set, the product, any hand or person — under 30 words"),
+      motion: z.string().describe("What moves in these 4 seconds and how the camera moves — one simple move, under 20 words"),
+    })).describe("Only for an ad whose format is \"video\": exactly 2 beats. Empty otherwise."),
   })),
 });
 const letter = (i: number) => String.fromCharCode(65 + i);
@@ -147,8 +155,8 @@ const letter = (i: number) => String.fromCharCode(65 + i);
  * Returns the new ads in order, the competitor picture each ad's layout follows, and the brand picture it takes its look from.
  */
 /** A carousel ad's card as written: its words, what its picture shows, and the competitor card it is laid out on. */
-export type CardPlan = { headline: string; text: string; scene: string; template: string | null };
-export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number; formats?: ("static" | "carousel")[]; person?: { id: string; name: string; description: string } | null; signal?: DataSignal | null }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[]; directionFor: (ReturnType<typeof direction>)[]; cardsFor: (CardPlan[] | null)[] } | { error: string }> {
+export type CardPlan = { headline: string; text: string; scene: string; template: string | null; frame?: boolean; motion?: string };
+export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number; formats?: ("static" | "carousel" | "video")[]; person?: { id: string; name: string; description: string } | null; signal?: DataSignal | null }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[]; directionFor: (ReturnType<typeof direction>)[]; cardsFor: (CardPlan[] | null)[] } | { error: string }> {
   const combos = mixCombos(pick.rivals.length, pick.reviews.length, pick.count);
   // Iris's breakdown of each competitor ad (made when the brand picked it; made now if not yet).
   // Meta's Ad Library record of each picked ad (who it reached in the EU and UK), then Iris's breakdown built on it.
@@ -176,11 +184,12 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
 - person (when given): every ad's picture shows this person using the product. Where it fits, write as their own experience of it — plain and believable, never a result they couldn't know.
 - dataSignal (when given): a real number from the brand's own Shopify or Meta data and who it is about. Aim every ad at those people — who it speaks to and what it leads with. Never print the number unless it is about customers and is given exactly.
 - format "carousel": the ad is a swipeable carousel of 3 square cards that tell one story — card 1 the hook that makes people swipe, card 2 the proof or how it works, card 3 the reason to buy now. Write each card's headline (under 40 characters), its description line and what its picture shows; the hook and primary text still introduce the whole carousel. When its competitor ad is a carousel, follow how its cards build. A "static" ad has no cards.
+- format "video": an 8-second vertical video in 2 beats of 4 seconds, then an end card with the real product photo, the headline and the button. Beat 1 stops the scroll in its first second — its caption is the hook; beat 2 is the proof or the product in use. For each beat write its caption (on screen, under 7 words), the frame it opens on and its motion: one simple camera move and one thing that moves (a pour, a turn, a hand reaching, the texture spreading). When its competitor ad is a video, follow its edit beats. Only a video ad has beats.
 Rules: this brand's product and facts only; no medical, cure or guaranteed-result claims; no invented discount, number, award or rating; the brand's guidelines come first; every ad a different hook; plain, specific words in the brand's voice. Write in English.`,
     content: [...blocks, { type: "text", text: JSON.stringify({
       brand: ctx.brand, product: p.c.product, campaign: { title: p.title, why: p.why, audience: p.c.why },
       guidelines: pick.note || null, person: pick.person ? { name: pick.person.name, looks: pick.person.description } : null, dataSignal: pick.signal ? { about: pick.signal.data, number: pick.signal.value, evidence: (pick.signal.evidence ?? []).map(([k, v]) => `${k}: ${v}`) } : null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
-      ads: combos.map((c, i) => ({ ad: i + 1, format: pick.formats?.[i] === "carousel" ? "carousel" : "static",
+      ads: combos.map((c, i) => ({ ad: i + 1, format: pick.formats?.[i] === "carousel" ? "carousel" : pick.formats?.[i] === "video" ? "video" : "static",
         competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}), ...(decodes[c.rival] ? { decoded: direction(decodes[c.rival]) } : {}), ...(libBrief(metas[c.rival]) ? { metaAdLibrary: libBrief(metas[c.rival]) } : {}), ...(pick.rivals[c.rival].tags ? { foreplayTags: pick.rivals[c.rival].tags } : {}) } : null,
         review: c.review != null ? (pick.reviews[c.review].kind === "need" ? { need: pick.reviews[c.review].text } : { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source }) : null })),
     }) }],
@@ -199,8 +208,12 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
   }
   const list = combos.map((c, i) => ({ c, a: out.ads[i] ?? out.ads[i % out.ads.length] }));
   const isCarousel = (i: number) => pick.formats?.[i] === "carousel" && (list[i].a.cards?.length ?? 0) >= 2;
+  const isVideo = (i: number) => pick.formats?.[i] === "video" && (list[i].a.beats?.length ?? 0) >= 1;
+  // A video ad keeps its beats as cards: the caption, the motion, and (once drawn) the frame each beat opens on.
+  const beatsOf = (i: number) => list[i].a.beats.slice(0, 3).map((b) => ({ headline: clean(b.caption, 60), text: clean(b.motion, 200), image: null }));
   const made = await db.insert(schema.ads).values(list.map(({ c, a }, i) => ({
-    batchId: batchId!, brandId, position: start + i, format: isCarousel(i) ? "carousel" as const : "static" as const,
+    batchId: batchId!, brandId, position: start + i, format: isCarousel(i) ? "carousel" as const : isVideo(i) ? "video" as const : "static" as const,
+    ...(isVideo(i) ? { design: { image: null, overlay: 0, layers: [], cards: beatsOf(i) } } : {}),
     ...(isCarousel(i) ? { design: { image: null, overlay: 0, layers: [], cards: a.cards.slice(0, 5).map((x) => ({ headline: clean(x.headline, 45), text: clean(x.text, 120), image: null })) } } : {}), hook: clean(a.hook, 120), primaryText: clean(a.primaryText, 1200), headline: clean(a.headline, 80),
     cta: a.cta, offer: "No offer", product: p.c.product, imageUrl: p.image,
     why: clean([c.rival != null ? `${a.borrowed || "Hook and layout"} from ${pick.rivals[c.rival].page}${pick.rivals[c.rival].days != null ? ` (ran ${pick.rivals[c.rival].days} days)` : ""}` : "", c.review != null ? (pick.reviews[c.review].kind === "need" ? `answers a need ${pick.reviews[c.review].source.split(" · ")[0]} voiced` : pick.reviews[c.review].quotable ? "proof from a customer review" : `proof from a ${pick.reviews[c.review].source} review`) : ""].filter(Boolean).join(" · ") || "Remy’s own angle", 240),
@@ -215,12 +228,13 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
   return {
     batchId: batchId!, adIds,
     // Each ad is built on its competitor ad's layout: a screenshot the brand added, or the ad's own picture on Foreplay's link.
-    templateFor: list.map(({ c }) => { const r = c.rival != null ? pick.rivals[c.rival] : null; return r ? r.asset ?? (r.image ? `url:${r.image}` : null) : null; }),
+    templateFor: list.map(({ c }, i) => { const r = c.rival != null && !isVideo(i) ? pick.rivals[c.rival] : null; return r ? r.asset ?? (r.image ? `url:${r.image}` : null) : null; }),
     refs: list.map((_, i) => (pick.pictures.length ? pick.pictures[i % pick.pictures.length] : null)),
     // Each ad's picture follows its competitor ad's camera and layout as Iris decoded them.
     directionFor: list.map(({ c }) => (c.rival != null ? direction(decodes[c.rival]) : null)),
     // A carousel's cards; each laid out on the matching card of its competitor carousel, else on that ad's own layout.
     cardsFor: list.map(({ c, a }, i) => {
+      if (isVideo(i)) return a.beats.slice(0, 3).map((b) => ({ headline: clean(b.caption, 60), text: clean(b.motion, 200), scene: clean(b.scene, 300), template: null, frame: true, motion: clean(b.motion, 200) }));
       if (!isCarousel(i)) return null;
       const r = c.rival != null ? pick.rivals[c.rival] : null, base = r ? r.asset ?? (r.image ? `url:${r.image}` : null) : null;
       return a.cards.slice(0, 5).map((x, k) => ({ headline: clean(x.headline, 45), text: clean(x.text, 120), scene: clean(x.scene, 300), template: r?.kind === "carousel" && r.cards?.[k] ? `url:${r.cards[k]}` : base }));
@@ -247,8 +261,12 @@ export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, 
   }
   const ref = input.ref && /^[0-9a-f-]{36}$/i.test(input.ref) ? input.ref : null;
   const revise = (Array.isArray(input.revise) ? input.revise : []).slice(0, 4).map((v) => String(v).slice(0, 220)).filter(Boolean);
-  // A carousel card is square (Meta shows every card 1:1); a single ad is the 4:5 feed portrait.
-  const r = await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: c.card != null ? "1:1" : "4:5", n: 1, model: "ads", referenceId: ref, characterId: typeof input.character === "string" && /^[0-9a-f-]{36}$/i.test(input.character) ? input.character : null, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
+  // A video's frame: a photograph the beat opens on, 9:16 and without words — the captions and end card are added in the cut.
+  const character = typeof input.character === "string" && /^[0-9a-f-]{36}$/i.test(input.character) ? input.character : null;
+  const r = c.frame
+    ? await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: framePrompt(plan, c, Boolean(character)), aspect: "9:16", n: 1, model: "sunburst", referenceId: ref, characterId: character })
+    // A carousel card is square (Meta shows every card 1:1); a single ad is the 4:5 feed portrait.
+    : await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: c.card != null ? "1:1" : "4:5", n: 1, model: "ads", referenceId: ref, characterId: character, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
   const id = r.made?.[0]?.id ?? r.ids[0];
   if (!id) return { error: r.error ?? "The picture didn’t come back — try again." };
   // Made for this campaign at the brand's request: shown as the ad's picture everywhere (not swapped for the Shopify photo).
@@ -256,6 +274,58 @@ export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, 
   await place(ad.id, c.card ?? null, `/api/assets/${id}`);
   const check = await checkShot(brandId, id, p.image, p.c.product).catch(() => null);
   return { image: `/api/assets/${id}`, check };
+}
+
+/** What the photo model is asked for a video ad's frame: the beat's scene in the ad's light and palette, calm where captions go, no words. */
+function framePrompt(plan: AdPlan, c: AdConcept, person: boolean): string {
+  return [
+    `Cinematic advertising photograph, vertical 9:16 — the opening frame of one beat of a short video ad for ${plan.brand}. ${c.scene}`,
+    c.light && `Light: ${c.light}.`, c.palette && `Palette: ${c.palette}.`,
+    "Every frame of this ad shares one set, light and palette.",
+    person ? "The person is exactly the one in the character sheet: same face, hair and build, shown once." : "",
+    "Keep the top 14% and the bottom 25% calm and uncluttered — captions sit there.",
+    "Photorealistic. No added text, captions, logos or watermarks.",
+  ].filter(Boolean).join("\n").slice(0, 2400);
+}
+
+/**
+ * A video ad from its drawn frames: each beat's frame becomes a 4-second clip (Higgsfield, started here, finished by `pollAdVideo`), then
+ * `cutAdVideo` cuts the clips together with the captions burned in and an end card made from the real Shopify photo.
+ */
+export async function startAdVideo(brandId: string, p: PlanCard, adId: string): Promise<{ jobs?: VideoJob[]; error?: string }> {
+  if (!p.ads) return { error: "That campaign has no ads yet." };
+  const [ad] = await db.select({ format: schema.ads.format, design: schema.ads.design }).from(schema.ads).where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brandId), eq(schema.ads.batchId, p.ads.batchId)));
+  if (!ad || ad.format !== "video") return { error: "That isn’t one of this campaign’s video ads." };
+  const beats = ad.design?.cards ?? [];
+  const frames = beats.map((b) => /\/api\/assets\/([0-9a-f-]{36})/.exec(b.image ?? "")?.[1] ?? null);
+  if (!beats.length || frames.some((f) => !f)) return { error: "A frame of this video isn’t drawn yet." };
+  const out = await Promise.all(beats.map((b, k) => startVideoJob(brandId, { fromAssetId: frames[k]!, prompt: `${b.text}. Keep the camera steady and the product label readable.`, seconds: 4, res: "720p", model: "wan" })));
+  const bad = out.find((x) => !x.job);
+  if (bad) return { error: bad.error ?? "Higgsfield didn’t take the clip." };
+  return { jobs: out.map((x) => x.job!) };
+}
+export async function pollAdVideo(brandId: string, memberId: string, jobs: VideoJob[]): Promise<{ clips: (string | null)[]; error?: string }> {
+  const r = await Promise.all(jobs.slice(0, 3).map((j) => finishVideoJob(brandId, memberId, j).catch((e: Error) => ({ error: e.message, id: undefined }))));
+  return { clips: r.map((x) => x.id ?? null), ...(r.find((x) => x.error) ? { error: r.find((x) => x.error)!.error } : {}) };
+}
+export async function cutAdVideo(brandId: string, memberId: string, p: PlanCard, adId: string, clips: string[]): Promise<{ video?: string; error?: string }> {
+  if (!p.ads) return { error: "That campaign has no ads yet." };
+  const [ad] = await db.select({ hook: schema.ads.hook, headline: schema.ads.headline, cta: schema.ads.cta, design: schema.ads.design }).from(schema.ads)
+    .where(and(eq(schema.ads.id, adId), eq(schema.ads.brandId, brandId), eq(schema.ads.batchId, p.ads.batchId), eq(schema.ads.format, "video")));
+  if (!ad) return { error: "That isn’t one of this campaign’s video ads." };
+  const beats = ad.design?.cards ?? [], ok = clips.filter((c) => /^[0-9a-f-]{36}$/i.test(c)).slice(0, beats.length);
+  if (!ok.length || ok.length < beats.length) return { error: "A clip of this video is missing." };
+  const id = await getIdentity(brandId).catch(() => null);
+  const r = await cutAd(brandId, memberId, {
+    scenes: ok.map((clip, k) => ({ clip, seconds: 4, text: beats[k]?.headline ?? "" })), captions: true, sound: false, endCard: true,
+    end: { headline: clean(ad.headline || ad.hook, 60), sub: clean(p.c.product, 80), cta: ad.cta || "Shop now", offer: "" },
+    productImage: p.image?.startsWith("https://") ? p.image : null, palette: (id?.colors ?? []).map((c) => c.hex).filter(Boolean), title: clean(ad.hook, 80), product: p.c.product,
+  });
+  if (!r.id) return { error: r.error ?? "The cut didn’t finish — try again." };
+  await db.update(schema.brandAssets).set({ meta: sql`${schema.brandAssets.meta} || ${JSON.stringify({ plan: p.key, ad: adId })}::jsonb` }).where(and(eq(schema.brandAssets.id, r.id), eq(schema.brandAssets.brandId, brandId)));
+  const url = `/api/assets/${r.id}`;
+  await db.execute(sql`update ads set design = jsonb_set(coalesce(design, '{}'::jsonb), '{video}', to_jsonb(${url}::text)), updated_at = now() where id = ${adId}`);
+  return { video: url };
 }
 
 /**

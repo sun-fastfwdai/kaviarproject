@@ -55,7 +55,8 @@ describe("reading a new campaign from the chat", () => {
     expect(nextField({ ...EMPTY, product: "x" })).toBe("audience");
     expect(nextField({ ...EMPTY, product: "x", audience: "new" })).toBe("daily");
     expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30 })).toBe("days");
-    expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14 })).toBeNull();
+    expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14 })).toBe("format");
+    expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14, format: "video" })).toBeNull();
   });
   it("budgets to offer and a name when none is given", () => {
     expect(dailyChoices(448)).toEqual([20, 30, 50]);
@@ -76,5 +77,21 @@ describe("small talk is not a brief", () => {
     expect(readAsk("hi i want to create a campaign", o).note).toBe("");
     expect(readAsk("hey, can you make a new campaign @", o).note).toBe("");
     expect(readAsk("hi! I'd like to start a campaign — lead with free shipping", o).note).toMatch(/^lead with free shipping$/i);
+  });
+});
+
+describe("the kind of ads", () => {
+  it("reads video, carousel and static from a sentence and keeps them out of the brief", () => {
+    const v = readAsk("video ads for @Biotech Ampoule showing the texture", o);
+    expect(v.format).toBe("video");
+    expect(v.note).toBe("showing the texture");
+    expect(readAsk("make it a carousel", o).format).toBe("carousel");
+    expect(readAsk("static ads, $30 a day", o).format).toBe("static");
+    expect(readAsk("Christmas gift ads", o).format).toBeUndefined();
+  });
+  it("takes a bare answer to the question", () => {
+    expect(readAsk("image", { ...o, asking: "format" }).format).toBe("static");
+    expect(readAsk("Video", { ...o, asking: "format" }).format).toBe("video");
+    expect(readAsk("image", o).format).toBeUndefined();
   });
 });

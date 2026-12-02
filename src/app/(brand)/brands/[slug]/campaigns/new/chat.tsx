@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
-import { MetaLogo, ShopifyLogo } from "@/components/logos";
+import { ShopifyLogo } from "@/components/logos";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import { addReference, createOwnPlan, prefillMix, saveBrief } from "../actions";
 import { AdStyles, type AdStyle } from "../../creative/ad-styles";
-import { autoName, dailyChoices, EMPTY, merge, MIN_TOTAL, nextField, readAsk, RUNS, type AskAudience, type Draft, type Field, type Read } from "@/lib/growth/campaign-ask";
+import { autoName, dailyChoices, EMPTY, merge, MIN_TOTAL, nextField, readAsk, RUNS, type AdKind, type AskAudience, type Draft, type Field, type Read } from "@/lib/growth/campaign-ask";
 
 /**
  * New campaign, as a conversation with Remy. The brand says what it wants ("Christmas ads for @Serum, $40 a day for two weeks") or picks
@@ -34,6 +34,13 @@ function Pic({ src, size, radius = 8 }: { src: string | null | undefined; size: 
 }
 const whoIcon = (a: Audience): IconName => (a.kind === "warm" ? "repeat" : a.kind === "lookalike" ? "users" : "globe");
 const whoSub = (a: Audience) => (a.key === "lapsed" ? "Haven’t bought in a while" : a.kind === "warm" ? "Your own customers" : a.kind === "lookalike" ? "People like your buyers" : a.key === "new" ? "Meta finds them" : "From market research");
+// The three kinds of ads, as the chat offers them and the card shows them.
+const KINDS: { k: AdKind; label: string; sub: string; icon: IconName }[] = [
+  { k: "static", label: "Image", sub: "One picture · 4:5 feed", icon: "image" },
+  { k: "carousel", label: "Carousel", sub: "3 cards that tell one story", icon: "copy" },
+  { k: "video", label: "Video", sub: "8 seconds · captions and end card", icon: "video" },
+];
+const kindOf = (k: AdKind | null) => KINDS.find((x) => x.k === k) ?? null;
 const chip = { height: 32, padding: "0 12px", borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line-2)", fontSize: 13, whiteSpace: "nowrap" } as const;
 
 export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, suggested, waiting, campaigns, styles, stylePrice }: {
@@ -87,10 +94,11 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     ? products.slice(0, 4).map((p) => ({ label: p.title, sub: `${p.price} · ${p.stock > 0 ? `${p.stock.toLocaleString("en-US")} in stock` : "out of stock"}`, image: p.image, set: { product: p.title } }))
     : f === "audience" ? audiences.slice(0, 5).map((a) => ({ label: a.label.split(" · ")[0], sub: `${whoSub(a)}${a.size ? ` · ${a.size.toLocaleString("en-US")}` : ""}`, icon: whoIcon(a), set: { audience: a.key } }))
     : f === "daily" ? dailyChoices(minBudget).map((v) => ({ label: `${usd(v)} a day`, sub: d.days ? `${usd(v * d.days)} for ${d.days} days` : undefined, set: { daily: v } }))
+    : f === "format" ? KINDS.map((x) => ({ label: x.label, sub: x.sub, icon: x.icon, set: { format: x.k } }))
     : RUNS.map((n) => ({ label: `${n} days`, sub: d.daily ? `${usd(d.daily * n)} in all` : undefined, set: { days: n } }));
-  const QUESTION: Record<Field, string> = { product: "Which product is it for?", audience: "Who should see it?", daily: "How much a day?", days: "For how long?" };
+  const QUESTION: Record<Field, string> = { product: "Which product is it for?", audience: "Who should see it?", daily: "How much a day?", days: "For how long?", format: "What kind of ads?" };
   const ask = (f: Field, d: Draft, lead = "") => { setAsking(f); say({ who: "remy", text: `${lead}${QUESTION[f]}`, options: options(f, d), ask: f }); };
-  const heard = (r: Read) => [r.product, r.audience && aud(r.audience)?.label.split(" · ")[0], r.daily && `${usd(r.daily)} a day`, r.total && `${usd(r.total)} in all`, r.days && `${r.days} days`, r.name && `“${r.name}”`, r.note && !r.product && !r.audience && !r.daily && !r.days && !r.total && !r.name && "Noted for the ads"].filter(Boolean).join(" · ");
+  const heard = (r: Read) => [r.product, r.audience && aud(r.audience)?.label.split(" · ")[0], r.daily && `${usd(r.daily)} a day`, r.total && `${usd(r.total)} in all`, r.days && `${r.days} days`, r.format && `${kindOf(r.format)?.label} ads`, r.name && `“${r.name}”`, r.note && !r.product && !r.audience && !r.daily && !r.days && !r.total && !r.format && !r.name && "Noted for the ads"].filter(Boolean).join(" · ");
   const respond = (d: Draft, r?: Read) => {
     if (r?.products?.length && !d.product) {
       setAsking("product");
@@ -130,6 +138,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
       if (r.error || !r.key) { say({ who: "remy", text: r.error ?? "That didn’t go through — try again", bad: true }); setWorking(null); return; }
       const key = r.key;
       setCreated(key);
+      if (d.format) await prefillMix(slug, key, { rivals: [], reviews: [], pictures: [], format: d.format });
       if (d.note) await saveBrief(slug, key, d.note, false);
       const ids: string[] = [];
       for (const [i, f] of sent.entries()) {
@@ -163,7 +172,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
             <button type="button" aria-label={`Remove ${f.file.name}`} onClick={() => setFiles((cur) => cur.filter((x) => x.url !== f.url))} style={{ position: "absolute", right: -5, top: -5, width: 16, height: 16, borderRadius: 99, background: "#121212", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="x" size={8} color="#fff" /></button></span>))}
       </div>}
       <textarea ref={area} value={text} rows={started ? 1 : 3} maxLength={600} disabled={locked} aria-label="What the campaign is for" aria-autocomplete="list"
-        placeholder={created ? "The campaign is made — open its ads pipeline above" : !started ? "e.g. Christmas ads for @product, $30 a day for two weeks" : asking === "daily" ? "Or type an amount, e.g. 40" : asking === "days" ? "Or type a length, e.g. 21 days" : asking ? "Pick one above, or type it" : "Change anything — e.g. 28 days, show it in use"}
+        placeholder={created ? "The campaign is made — open its ads pipeline above" : !started ? "e.g. Christmas ads for @product, $30 a day for two weeks" : asking === "daily" ? "Or type an amount, e.g. 40" : asking === "days" ? "Or type a length, e.g. 21 days" : asking === "format" ? "Or type it, e.g. video" : asking ? "Pick one above, or type it" : "Change anything — e.g. 28 days, show it in use"}
         onChange={(e) => typed(e.target.value, e.target.selectionStart ?? e.target.value.length)}
         onPaste={(e) => { const pics = [...e.clipboardData.files]; if (pics.length) { e.preventDefault(); addFiles(pics); } }}
         onKeyDown={(e) => {
@@ -308,10 +317,11 @@ function Card({ draft, setDraft, product, audience, usd, auto, pics, busy, occas
         </div>
         <span className="pill" style={{ flexShrink: 0 }}>Draft</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)) minmax(0, 1fr)", gap: 8, padding: "0 16px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) repeat(4, minmax(0, 1fr))", gap: 8, padding: "0 16px" }}>
         {tile("audience", "Who sees it", audience?.label.split(" · ")[0] ?? "—", audience ? `${whoSub(audience)}${audience.size ? ` · ${audience.size.toLocaleString("en-US")}` : ""}` : undefined)}
         {tile("daily", "Daily budget", draft.daily ? <>{usd(draft.daily)}<span className="xs i3" style={{ fontWeight: 400 }}> a day</span></> : "—")}
         {tile("days", "Runs for", draft.days ? <>{draft.days}<span className="xs i3" style={{ fontWeight: 400 }}> days</span></> : "—")}
+        {tile("format", "Ads", kindOf(draft.format) ? <span className="row g4"><Icon name={kindOf(draft.format)!.icon} size={13} />{kindOf(draft.format)!.label}</span> : "—", draft.format === "video" ? "8 s · 9:16" : draft.format === "carousel" ? "3 cards" : draft.format ? "4:5" : undefined)}
         <div className="col g4" style={{ padding: "10px 12px", borderRadius: 12, background: "#121212", color: "#fff", minWidth: 0 }}>
           <span className="xs" style={{ color: "rgba(255,255,255,.6)" }}>In all</span><span className="sm w5 tnum">{usd(total)}</span></div>
       </div>
@@ -327,7 +337,7 @@ function Card({ draft, setDraft, product, audience, usd, auto, pics, busy, occas
       </div>
       <div className="row g10" style={{ padding: "14px 16px 16px" }}>
         <span className="xs i3 fill">Nothing is spent until you publish and switch it on</span>
-        <button type="button" className="btn dark" disabled={busy || !product || !audience || total < MIN_TOTAL} onClick={onCreate}>
+        <button type="button" className="btn dark" disabled={busy || !product || !audience || !draft.format || total < MIN_TOTAL} onClick={onCreate}>
           {busy && <Icon name="spinner" size={13} className="spin" color="#fff" />}Create campaign<Icon name="arrow-r" size={12} color="#fff" /></button>
       </div>
     </div>
@@ -376,11 +386,9 @@ function Sources({ slug, planKey, pics, sentHere, usd, onOpen }: { slug: string;
   const lines: { key: string; logo: React.ReactNode; name: string; state: State; text: string; loading: string; extra?: React.ReactNode }[] = [
     { key: "shopify", logo: <ShopifyLogo size={14} />, name: "Shopify", state: st("product", Boolean(p)), loading: "Reading the product…",
       text: p ? `${p.title} · ${usd(p.price)} · ${p.stock.toLocaleString("en-US")} in stock · photo kept exact` : "Product not found" },
-    { key: "library", logo: <MetaLogo size={14} />, name: "Meta Ad Library", state: st("ads", (a?.lib ?? 0) > 0), loading: "Finding competitor ads that kept running…",
-      text: a ? (a.lib ? `${a.lib} competitor ads · ${a.competitors.slice(0, 4).join(", ")}` : "No competitor ads in the EU or UK") : "Couldn’t read it" },
-    { key: "foreplay", logo: <span style={{ width: 14, height: 14, borderRadius: 4, background: "#121212", color: "#fff", fontSize: 9, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>F</span>, name: "Foreplay",
-      state: a && !a.fpOn ? "none" : st("ads", (a?.fp ?? 0) > 0), loading: "Fetching their pictures and videos…",
-      text: a ? (!a.fpOn ? "Not connected" : a.fp ? `${a.fp} ads with pictures and videos · US included` : "No ads found") : "Couldn’t read it",
+    // Competitor ads: every place they're found, as one list — the brand sees the ads, not where they came from.
+    { key: "rivals", logo: <Icon name="megaphone" size={13} color="#7C5CD6" />, name: "Competitor ads", state: st("ads", (a?.lib ?? 0) + (a?.fp ?? 0) > 0), loading: "Finding competitor ads that kept running…",
+      text: a ? (a.lib + a.fp ? `${a.lib + a.fp} that kept running · ${a.competitors.slice(0, 4).join(", ")}` : "None found yet") : "Couldn’t read them",
       extra: a && a.picked.length > 0 ? <span className="row g6" style={{ flexWrap: "wrap", paddingTop: 4 }}><span className="xs i3">Starting from</span>
         {a.picked.map((x) => <span key={x.id} className="row g6" title={x.page} style={{ height: 30, padding: "0 10px 0 3px", borderRadius: 8, background: "var(--tray)" }}><Pic src={x.image} size={24} radius={6} /><span className="xs w5">{x.page}</span>{x.days ? <span className="xs i3 tnum">{x.days}d</span> : null}</span>)}</span> : undefined },
     { key: "reviews", logo: <Icon name="msg" size={13} color="#B7791F" />, name: "Customer reviews", state: st("reviews", (r?.store ?? 0) + (r?.web ?? 0) > 0), loading: "Reading your product page and the web…",

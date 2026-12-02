@@ -24,6 +24,15 @@ export function creativeParams(v: { name: string; pageId: string; hash: string; 
   };
 }
 
+/** A video ad: the uploaded video with its first frame as the cover, the same words, link and button as a single ad. */
+export function videoParams(v: { name: string; pageId: string; videoId: string; hash: string; copy: AdCopy; urlTags: string }): Record<string, string> {
+  const link = v.copy.link;
+  return {
+    name: v.name.slice(0, 200), url_tags: v.urlTags,
+    object_story_spec: JSON.stringify({ page_id: v.pageId, video_data: { video_id: v.videoId, image_hash: v.hash, message: v.copy.text, title: v.copy.headline.slice(0, 255), call_to_action: { type: ctaType(v.copy.cta), value: { link } } } }),
+  };
+}
+
 /**
  * A carousel: the same words and link as a single ad, with 2–10 square cards — each its own picture, a headline under it and a line of
  * description — and Meta free to show the best card first.

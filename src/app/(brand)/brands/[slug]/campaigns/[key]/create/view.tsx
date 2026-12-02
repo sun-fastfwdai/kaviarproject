@@ -29,15 +29,19 @@ import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPictu
  */
 type Props = {
   slug: string; planKey: string; title: string; product: string; price: number; image: string | null; back: string; ai: boolean; audience: string; currency: string;
+  frame: number | null; clipSecond: number | null; // what one video frame and one second of film cost
   rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string; each: number | null;
   identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
   competitors: string[]; // the brand's competitors by name, to learn from their buyers' reviews
   characters: Character[]; signals: Sig[]; sheetPrice: number | null; // people for the ads, and the numbers the ads can aim at
 };
 type Sig = DataSignal & { group: string };
-type Draw = { adId: string; i: number; ref: string | null; card?: number | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string; tries?: number };
-type Format = "static" | "carousel";
-type Phase = "pick" | "write" | "draw" | "done";
+type Draw = { adId: string; i: number; ref: string | null; card?: number | null; video?: boolean; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string; tries?: number };
+/** A video ad after its frames: each frame filmed for four seconds, then cut with captions and the end card. */
+type Film = { state: "film" | "cut" | "done" | "fail"; got?: number; of?: number; video?: string; error?: string };
+const BEATS = 2, BEAT_SECONDS = 4; // a video ad: two beats of four seconds, then a three-second end card
+type Format = "static" | "carousel" | "video";
+type Phase = "pick" | "write" | "draw" | "film" | "done";
 type Src = "product" | "rivals" | "reviews" | "pictures" | "brand" | "results" | "character" | "signal";
 type Pick = "rivals" | "reviews" | "pictures" | "character" | "signal";
 const INPUTS: Src[] = ["product", "rivals", "reviews", "pictures", "brand", "results", "character", "signal"];
@@ -54,7 +58,7 @@ type Api = {
   setCount: (n: number) => void; open: (k: Pick) => void; remove: (k: "character" | "signal") => void; review: () => void; empty: (k: Src) => boolean;
   character: Character | null; signal: Sig | null;
   decoded: Record<string, Decoded | "fail">; openSheet: (id: string) => void;
-  formatOf: (i: number) => Format; setFormat: (i: number, f: Format) => void;
+  formatOf: (i: number) => Format; setFormat: (i: number, f: Format) => void; films: Record<string, Film>;
 };
 const Ctx = createContext<Api | null>(null);
 const useApi = () => useContext(Ctx)!;
@@ -67,6 +71,7 @@ function Studio(props: Props) {
   const { slug, planKey, back, ai, image, each, rivals: all, pictures, saved } = props;
   const router = useRouter();
   const [extra, setExtra] = useState<RivalPick[]>([]);
+  // One list: the server already joins an ad found both ways (same Meta id or same words) into one, with its picture.
   const rivals = useMemo(() => [...extra, ...all], [extra, all]);
   const [picked, setPicked] = useState<string[]>((saved?.rivals ?? []).filter((id) => all.some((r) => r.id === id)).slice(0, MAX_RIVALS));
   // Iris decodes each picked competitor ad in the background (angle, hook, camera, edit); a breakdown already made comes back at once.
@@ -91,6 +96,7 @@ function Studio(props: Props) {
   const [formats, setFormats] = useState<Record<number, Format>>({});
   const [phase, setPhase] = useState<Phase>("pick");
   const [draws, setDraws] = useState<Draw[]>([]);
+  const [films, setFilms] = useState<Record<string, Film>>({});
   const [err, setErr] = useState<string | null>(null);
   const [work, setWork] = useState<Work | null>(null);
   const [picker, setPicker] = useState<Pick | null>(null);
@@ -116,9 +122,12 @@ function Studio(props: Props) {
   const chosen = picked.map((id) => rivals.find((r) => r.id === id)).filter((r): r is RivalPick => Boolean(r));
   useEffect(() => { for (const r of chosen) if (!asked.current.has(r.id)) void decode(r); }, [chosen, decode]);
   const n = count ?? mixCount(chosen.length, reviews.length), combos = mixCombos(chosen.length, reviews.length, n);
-  const formatOf = (i: number): Format => formats[i] ?? (combos[i]?.rival != null && chosen[combos[i].rival!]?.kind === "carousel" ? "carousel" : "static");
-  const pictures_n = combos.reduce((a, _, i) => a + (formatOf(i) === "carousel" ? 3 : 1), 0);
-  const busy = phase === "write" || phase === "draw";
+  // The kind of ads chosen in the chat; else one built on a competitor's carousel starts as a carousel.
+  const formatOf = (i: number): Format => formats[i] ?? (saved?.format ? saved.format : combos[i]?.rival != null && chosen[combos[i].rival!]?.kind === "carousel" ? "carousel" : "static");
+  const pictures_n = combos.reduce((a, _, i) => a + (formatOf(i) === "carousel" ? 3 : formatOf(i) === "video" ? 0 : 1), 0);
+  const videos_n = combos.filter((_, i) => formatOf(i) === "video").length;
+  const cost = each != null ? each * pictures_n + videos_n * BEATS * ((props.frame ?? each) + BEAT_SECONDS * (props.clipSecond ?? 0)) : null;
+  const busy = phase === "write" || phase === "draw" || phase === "film";
   const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : k === "character" ? !character : k === "signal" ? !signal : !image);
   const money = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
 
@@ -139,6 +148,8 @@ function Studio(props: Props) {
     const one = async (d: Draw, k: number) => {
       const first = await draw(plan, d);
       if (first.error) { set(k, { state: "fail", error: first.error }); return; }
+      // A video's frame is drawn once: Otto's score is kept, and the film shows the product moving.
+      if (d.video) { set(k, { state: "done", image: first.image, check: first.check ?? null }); return; }
       let best = first, last = first;
       for (let t = 1; t <= REDRAWS && best.check && !passes(best.check); t++) {
         const score = best.check.scores ? totalOf(best.check.scores) : null;
@@ -154,13 +165,42 @@ function Studio(props: Props) {
       set(k, { state: "done", image: best.image, check: best.check ?? null, tries: undefined });
     };
     const queue = start.map((d, k) => ({ d, k }));
-    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => { for (let x = queue.shift(); x; x = queue.shift()) await one(x.d, x.k); }));
+    const outcome: { adId: string; ok: boolean }[] = [];
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => { for (let x = queue.shift(); x; x = queue.shift()) { await one(x.d, x.k); } }));
+    // Video ads: every frame of the ad drawn → each filmed (Higgsfield) → cut with captions and the end card. All the videos at once.
+    const vids = [...new Set(start.filter((d) => d.video).map((d) => d.adId))];
+    if (vids.length) {
+      setPhase("film");
+      setWork({ who: "builder", what: `Filming ${vids.length} video${vids.length === 1 ? "" : "s"} — ${BEATS} clips each, then the cut`, usually: "Usually three to six minutes", since: stamp() });
+      const film = (adId: string, v: Partial<Film>) => setFilms((m) => ({ ...m, [adId]: { ...(m[adId] ?? { state: "film" as const }), ...v } }));
+      const post = (body: Record<string, unknown>) => fetch("/api/campaign-video", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, ...body }) })
+        .then((x) => x.json() as Promise<{ error?: string; jobs?: unknown[]; clips?: (string | null)[]; video?: string }>).catch((e: Error) => ({ error: e.message, jobs: undefined, clips: undefined, video: undefined }));
+      await Promise.all(vids.map(async (adId) => {
+        film(adId, { state: "film", got: 0, of: BEATS });
+        const s = await post({ step: "start", adId });
+        if (!s.jobs?.length) { film(adId, { state: "fail", error: s.error ?? "The frames couldn’t be filmed." }); outcome.push({ adId, ok: false }); return; }
+        let clips: (string | null)[] = [];
+        for (let t = 0; t < 60; t++) { // up to about twelve minutes
+          await new Promise((ok) => setTimeout(ok, 12_000));
+          const p = await post({ step: "poll", adId, jobs: s.jobs });
+          if (p.error && !p.clips?.some(Boolean)) { film(adId, { state: "fail", error: p.error }); outcome.push({ adId, ok: false }); return; }
+          clips = p.clips ?? [];
+          film(adId, { got: clips.filter(Boolean).length, of: s.jobs.length });
+          if (clips.length && clips.every(Boolean)) break;
+        }
+        if (!clips.length || !clips.every(Boolean)) { film(adId, { state: "fail", error: "The clips took too long — make the ad again." }); outcome.push({ adId, ok: false }); return; }
+        film(adId, { state: "cut" });
+        const c = await post({ step: "cut", adId, clips });
+        if (!c.video) { film(adId, { state: "fail", error: c.error ?? "The cut didn’t finish." }); outcome.push({ adId, ok: false }); return; }
+        film(adId, { state: "done", video: c.video }); outcome.push({ adId, ok: true });
+      }));
+    }
     setPhase("done");
-    setWork({ done: "Your ads are ready — say yes or no to each on the campaign" });
+    setWork(outcome.some((x) => !x.ok) ? { done: `${outcome.filter((x) => !x.ok).length} video${outcome.filter((x) => !x.ok).length === 1 ? "" : "s"} didn’t finish — the rest are ready on the campaign`, bad: true } : { done: "Your ads are ready — say yes or no to each on the campaign" });
     router.refresh();
   };
 
-  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, formatOf, setFormat: (i, f) => setFormats((m) => ({ ...m, [i]: f })), pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), remove: (k) => (k === "character" ? setCharacter(null) : setAim(null)), review: () => router.push(back), empty, character, signal };
+  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, formatOf, films, setFormat: (i, f) => setFormats((m) => ({ ...m, [i]: f })), pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), remove: (k) => (k === "character" ? setCharacter(null) : setAim(null)), review: () => router.push(back), empty, character, signal };
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
   const node = (id: string, x: number, y: number): PipeNodeT => ({ id, type: "pipe", position: { x, y }, data: {} });
   const [nodes, setNodes, onNodesChange] = useNodesState<PipeNodeT>([
@@ -183,7 +223,7 @@ function Studio(props: Props) {
   const focus = (id: string) => void flow.fitView({ nodes: [{ id }], padding: 0.6, maxZoom: 1, duration: 350 });
   const edges: PipeEdgeT[] = [
     ...INPUTS.filter((s) => !ADDED.has(s) || (s === "character" ? character : signal)).map((s): PipeEdgeT => ({ id: `${s}-d`, source: s, target: "director", type: "pipe", data: { color: COLOR[s], off: empty(s), flow: phase === "write" } })),
-    { id: "d-ads", source: "director", target: "ads", type: "pipe", data: { color: COLOR.ads, off: false, flow: phase === "draw" } },
+    { id: "d-ads", source: "director", target: "ads", type: "pipe", data: { color: COLOR.ads, off: false, flow: phase === "draw" || phase === "film" } },
   ];
 
   return (
@@ -196,9 +236,9 @@ function Studio(props: Props) {
         <span className="row g10 xs i2" style={{ whiteSpace: "nowrap" }}>{([["Sources", COLOR.product], ["Creative director", COLOR.director], ["Ads", COLOR.ads]] as const).map(([t, c]) => <span key={t} className="row g4"><span style={{ width: 6, height: 6, borderRadius: 99, background: c }} />{t}</span>)}</span>
         <span style={{ width: 1, height: 22, background: "var(--line)" }} />
         {phase === "done" ? <button type="button" className="btn dark" onClick={() => router.push(back)}>Review them in the campaign<Icon name="arrow-r" size={12} color="#fff" /></button>
-          : <>{each != null && <span className="xs i3 tnum" style={{ whiteSpace: "nowrap" }} title="Each ad Otto sends back to be redrawn costs the same again, up to three times">About {money(each * pictures_n)}+</span>}
+          : <>{cost != null && <span className="xs i3 tnum" style={{ whiteSpace: "nowrap" }} title={videos_n ? `Each picture Otto sends back costs the same again; each video is ${BEATS} frames and ${BEATS * BEAT_SECONDS} seconds of film` : "Each ad Otto sends back to be redrawn costs the same again, up to three times"}>About {money(cost)}+</span>}
             <button type="button" className="btn dark" disabled={!ai || !image || busy} onClick={() => void make()} title={!ai ? "Remy needs the Claude API key" : !image ? "This product has no photo on Shopify" : undefined}>
-              {busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : <Icon name="play" size={12} color="#fff" weight="fill" />}{busy ? (phase === "write" ? "Writing…" : "Drawing…") : `Create ${n} ads`}</button></>}
+              {busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : <Icon name="play" size={12} color="#fff" weight="fill" />}{busy ? (phase === "write" ? "Writing…" : phase === "film" ? "Filming…" : "Drawing…") : `Create ${n} ads`}</button></>}
       </div>
       {err && <div className="row g8 sm" style={{ padding: "8px 16px", background: "#FBEDE6", color: "#B4532A" }}><Icon name="warning-circle" size={14} weight="fill" color="#B4532A" />{err}</div>}
       <div className="row" style={{ flex: 1, minHeight: 0, alignItems: "stretch" }}>
@@ -212,7 +252,7 @@ function Studio(props: Props) {
             <Panel position="bottom-left">
               <div className="row g8" style={{ padding: "8px 12px", background: "#fff", borderRadius: 10, boxShadow: "0 0 0 1px var(--line)" }}>
                 <AgentFace kind="builder" size={18} mood={busy ? "focus" : "happy"} />
-                <span className="xs i2">{phase === "pick" ? <><span className="w5 i1">{n} ads</span> · you approve each one</> : phase === "write" ? "Remy is writing, then Iris plans each picture…" : phase === "draw" ? `Drawing ${draws.length > 6 ? "six pictures at a time" : "every ad at once"} · Otto checks each…` : <><span className="w5 i1">Done</span> · {draws.filter((d) => d.state === "done").length} of {draws.length} drawn</>}</span>
+                <span className="xs i2">{phase === "pick" ? <><span className="w5 i1">{n} ads</span> · you approve each one</> : phase === "write" ? "Remy is writing, then Iris plans each picture…" : phase === "draw" ? `Drawing ${draws.length > 6 ? "six pictures at a time" : "every ad at once"} · Otto checks each…` : phase === "film" ? "Filming the videos, then the cut with captions…" : <><span className="w5 i1">Done</span> · {draws.filter((d) => d.state === "done").length} of {draws.length} drawn</>}</span>
               </div>
             </Panel>
           </ReactFlow>
@@ -337,7 +377,7 @@ const META: Record<string, { kind: string; title: string; icon: IconName; w: num
 };
 
 function PipeNode({ id }: NodeProps<PipeNodeT>) {
-  const s = useApi(), m = META[id], color = COLOR[id as keyof typeof COLOR], running = (id === "director" && s.phase === "write") || (id === "ads" && s.phase === "draw");
+  const s = useApi(), m = META[id], color = COLOR[id as keyof typeof COLOR], running = (id === "director" && s.phase === "write") || (id === "ads" && (s.phase === "draw" || s.phase === "film"));
   const off = id in COLOR && id !== "director" && id !== "ads" && s.empty(id as Src);
   const pick = id === "rivals" || id === "reviews" || id === "pictures" || id === "character" || id === "signal";
   return (
@@ -412,29 +452,48 @@ function Body({ id }: { id: string }) {
           {r ? <span className="row g4" style={{ minWidth: 0, flex: 1 }}><span style={{ width: 16, height: 16, borderRadius: 99, background: COLOR.rivals, color: "#fff", fontSize: 9, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{L(c.rival!)}</span><span className="ell">{r.page}</span></span> : <span className="i3" style={{ flex: 1 }}>Remy’s own angle</span>}
           {c.review != null && <span className="row g4" style={{ color: COLOR.reviews, flexShrink: 0 }}><Icon name="msg" size={10} color={COLOR.reviews} />{c.review + 1}</span>}
           {(() => { const f = s.formatOf(i); return (
-            <button type="button" className="nodrag row g4" disabled={s.phase !== "pick"} onClick={() => s.setFormat(i, f === "carousel" ? "static" : "carousel")} title={f === "carousel" ? "A carousel of 3 cards — press for a single picture" : "A single picture — press for a carousel of 3 cards"}
-              style={{ height: 18, padding: "0 6px", borderRadius: 5, background: f === "carousel" ? "var(--ink)" : "#fff", color: f === "carousel" ? "#fff" : "var(--ink-2)", boxShadow: f === "carousel" ? "none" : "0 0 0 1px var(--line)", fontSize: 10, flexShrink: 0, cursor: s.phase === "pick" ? "pointer" : "default" }}>
-              <Icon name={f === "carousel" ? "copy" : "image"} size={10} color={f === "carousel" ? "#fff" : "var(--ink-2)"} />{f === "carousel" ? "Carousel" : "Image"}</button>); })()}
+            <button type="button" className="nodrag row g4" disabled={s.phase !== "pick"} onClick={() => s.setFormat(i, f === "static" ? "carousel" : f === "carousel" ? "video" : "static")} title={f === "carousel" ? "A carousel of 3 cards — press for a video" : f === "video" ? "An 8-second video — press for a single picture" : "A single picture — press for a carousel of 3 cards"}
+              style={{ height: 18, padding: "0 6px", borderRadius: 5, background: f !== "static" ? "var(--ink)" : "#fff", color: f !== "static" ? "#fff" : "var(--ink-2)", boxShadow: f !== "static" ? "none" : "0 0 0 1px var(--line)", fontSize: 10, flexShrink: 0, cursor: s.phase === "pick" ? "pointer" : "default" }}>
+              <Icon name={f === "carousel" ? "copy" : f === "video" ? "video" : "image"} size={10} color={f !== "static" ? "#fff" : "var(--ink-2)"} />{f === "carousel" ? "Carousel" : f === "video" ? "Video" : "Image"}</button>); })()}
         </span>); })}</div>
       {s.phase === "pick" && <span className="row between nodrag"><span className="xs i3">Ads to make</span><div className="seg">{[2, 3, 4, 6].map((k) => <button key={k} type="button" className={`o${s.n === k ? " on" : ""}`} style={{ height: 22, padding: "0 8px" }} onClick={() => s.setCount(k)}>{k}</button>)}</div></span>}
     </>);
-  // the ads
-  const slots = s.draws.length ? s.draws : s.combos.flatMap((_, i) => (s.formatOf(i) === "carousel" ? [0, 1, 2] : [null]).map((card) => ({ adId: `slot${i}`, i, ref: null, card, state: s.phase === "write" ? "draw" as const : null })));
-  const adNo = (d: { adId: string }) => [...new Set(slots.map((x) => x.adId))].indexOf(d.adId) + 1;
+  // the ads: one tile a picture — a carousel shows each card, a video one tall tile that plays once it is cut
+  const KIND = (i: number) => s.formatOf(i);
+  type Tile = { key: string; ad: number; kind: Format; card: number | null; draws: Draw[] };
+  const order = [...new Set(s.draws.map((d) => d.adId))];
+  const tiles: Tile[] = s.draws.length
+    ? order.flatMap((adId, a): Tile[] => {
+      const ds = s.draws.filter((d) => d.adId === adId), kind: Format = ds.some((d) => d.video) ? "video" : ds.some((d) => d.card != null) ? "carousel" : "static";
+      return kind === "video" ? [{ key: adId, ad: a + 1, kind, card: null, draws: ds }] : ds.map((d) => ({ key: `${adId}:${d.card ?? "-"}`, ad: a + 1, kind, card: d.card ?? null, draws: [d] }));
+    })
+    : s.combos.flatMap((_, i) => (KIND(i) === "carousel" ? [0, 1, 2] : [null]).map((card) => ({ key: `slot${i}:${card ?? "-"}`, ad: i + 1, kind: KIND(i), card, draws: [] })));
+  const anyVideo = tiles.some((t) => t.kind === "video");
   return (
     <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-        {slots.map((d, k) => { const x = d as Draw; return (
-          <div key={`${x.adId}:${x.card ?? "-"}`} className="col" style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)" }}>
-            <span style={{ aspectRatio: x.card != null ? "1 / 1" : "4 / 5", background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", border: x.state ? undefined : "1px dashed var(--line-2)" }}>
-              {x.image ? <img src={`${x.image}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: x.state === "fix" ? 0.45 : 1 }} /> : x.state === "fail" ? <Icon name="warning-circle" size={16} color="#C8423B" /> : x.state ? <Icon name="spinner" size={16} className="spin" color="#8B8883" /> : <Icon name="image" size={16} color="#C9C5BF" />}
-              {x.state === "fix" && <span className="xs w5 tnum" style={{ position: "absolute", padding: "3px 6px", borderRadius: 6, background: "#fff", fontSize: 10 }}>Otto: redraw {x.tries ?? 1}/{REDRAWS}{x.check?.scores ? ` · ${totalOf(x.check.scores)}` : ""}</span>}
-            </span>
-            <span className="row between" style={{ padding: "4px 6px", fontSize: 10 }}><span className="i3 row g4">Ad {adNo(x) || k + 1}{x.card != null && <><Icon name="copy" size={9} />{x.card + 1}/3</>}</span>
-              {x.state === "done" && x.check?.scores ? <span className="tnum w5" style={{ color: passes(x.check) ? "var(--green)" : "var(--amber)" }}>{totalOf(x.check.scores)}</span> : x.state === "fail" ? <span style={{ color: "var(--red)" }} title={x.error}>failed</span> : x.state === "done" ? <span className="i3">drawn</span> : null}</span>
-          </div>); })}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, alignItems: "start" }}>
+        {tiles.map((t) => {
+          const x = t.draws[0], film = t.kind === "video" ? s.films[t.draws[0]?.adId ?? ""] : undefined;
+          const shown = t.kind === "video" ? t.draws.find((d) => d.image)?.image : x?.image;
+          const state = t.kind === "video"
+            ? (film?.state ?? (t.draws.length ? (t.draws.some((d) => d.state === "fail") ? "fail" : t.draws.every((d) => d.state === "done") ? "film" : "draw") : null))
+            : x?.state ?? (s.phase === "write" ? "draw" : null);
+          const note = t.kind === "video" ? (film?.state === "film" ? `Filming ${film.got ?? 0}/${film.of ?? BEATS}` : film?.state === "cut" ? "Cutting…" : t.draws.length && !film ? `Frames ${t.draws.filter((d) => d.state === "done").length}/${t.draws.length}` : null) : x?.state === "fix" ? `Otto: redraw ${x.tries ?? 1}/${REDRAWS}${x.check?.scores ? ` · ${totalOf(x.check.scores)}` : ""}` : null;
+          return (
+            <div key={t.key} className="col" style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)" }}>
+              <span style={{ aspectRatio: t.kind === "video" ? "9 / 16" : t.card != null ? "1 / 1" : "4 / 5", background: t.kind === "video" && film?.video ? "#121212" : "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", border: state ? undefined : "1px dashed var(--line-2)" }}>
+                {film?.video ? <video src={film.video} poster={shown ? `${shown}?w=480` : undefined} muted loop playsInline autoPlay style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  : shown ? <img src={`${shown}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: x?.state === "fix" || (t.kind === "video" && film?.state !== "done") ? 0.55 : 1 }} />
+                  : state === "fail" ? <Icon name="warning-circle" size={16} color="#C8423B" /> : state ? <Icon name="spinner" size={16} className="spin" color="#8B8883" /> : <Icon name={t.kind === "video" ? "video" : "image"} size={16} color="#C9C5BF" />}
+                {note && <span className="xs w5 tnum row g4" style={{ position: "absolute", padding: "3px 6px", borderRadius: 6, background: "#fff", fontSize: 10 }}>{t.kind === "video" && <Icon name="spinner" size={9} className="spin" />}{note}</span>}
+                {t.kind === "video" && film?.video && <span style={{ position: "absolute", left: 4, top: 4, width: 16, height: 16, borderRadius: 5, background: "rgba(18,18,18,.65)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={8} weight="fill" color="#fff" /></span>}
+              </span>
+              <span className="row between" style={{ padding: "4px 6px", fontSize: 10 }}><span className="i3 row g4">Ad {t.ad}{t.card != null && <><Icon name="copy" size={9} />{t.card + 1}/3</>}{t.kind === "video" && <><Icon name="video" size={9} />{BEATS * BEAT_SECONDS + 3}s</>}</span>
+                {t.kind === "video" ? (film?.state === "done" ? <span className="w5" style={{ color: "var(--green)" }}>cut</span> : state === "fail" ? <span style={{ color: "var(--red)" }} title={film?.error ?? t.draws.find((d) => d.error)?.error}>failed</span> : null)
+                  : x?.state === "done" && x.check?.scores ? <span className="tnum w5" style={{ color: passes(x.check) ? "var(--green)" : "var(--amber)" }}>{totalOf(x.check.scores)}</span> : x?.state === "fail" ? <span style={{ color: "var(--red)" }} title={x.error}>failed</span> : x?.state === "done" ? <span className="i3">drawn</span> : null}</span>
+            </div>); })}
       </div>
-      <span className="xs i3">{s.phase === "done" ? "Waiting for your yes on the campaign" : "4:5 feed · Otto redraws under 85, up to 3 times"}</span>
+      <span className="xs i3">{s.phase === "done" ? "Waiting for your yes on the campaign" : anyVideo ? `Videos: ${BEATS} beats of ${BEAT_SECONDS} s, captions and an end card · 9:16` : "4:5 feed · Otto redraws under 85, up to 3 times"}</span>
       {s.phase === "done" && <button type="button" className="nodrag btn dark sm" onClick={s.review}>Review them in the campaign<Icon name="arrow-r" size={11} color="#fff" /></button>}
     </>);
 }
@@ -534,7 +593,7 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
         {r.title && <span className="xs w5 ell">{r.title}</span>}
       </span>}
       <span className="row between xs i3" style={{ minWidth: 0 }}>
-        <span className="ell">{sourceOf(r) === "yours" ? "Your screenshot" : r.pic === "foreplay" ? "Meta Ad Library · picture from Foreplay" : SOURCE_NAME[sourceOf(r)]}</span>
+        <span className="ell">{sourceOf(r) === "yours" ? "Your screenshot" : r.kind === "video" ? "Video" : r.kind === "carousel" ? `Carousel${r.cards?.length ? ` · ${r.cards.length} cards` : ""}` : r.kind === "text" ? "Text" : "Image"}</span>
         <Icon name={r.kind === "video" ? "play" : r.kind === "carousel" ? "copy" : r.kind === "text" ? "file" : "image"} size={12} color="var(--ink-3)" />
       </span>
     </button>);
@@ -583,8 +642,8 @@ function DecodeSheet({ r, d, m, onAgain, onClose }: { r: RivalPick; d?: Decoded 
           {!d ? <div className="col g8" style={{ padding: "60px 0", alignItems: "center" }}><Icon name="spinner" size={18} className="spin" /><span className="sm i2">{r.kind === "video" ? "Watching the video — frames, cuts and what it says" : "Reading the ad"}</span></div>
             : !ok ? <div className="col g8" style={{ padding: "60px 0", alignItems: "center" }}><span className="sm i2">Iris couldn’t read this ad</span><button type="button" className="btn sm" onClick={onAgain}>Try again</button></div>
             : <>
-              {m && part("Meta Ad Library", <LibRecord m={m} />)}
-              {r.tags && part("Foreplay’s reading", <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+              {m && part("Who it reached", <LibRecord m={m} />)}
+              {r.tags && part("Tags", <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
                 {([["Content", r.tags.content.join(", ")], ["Emotions", r.tags.emotions.join(", ")], ["Persona", r.tags.persona], ["Niche", r.tags.niches.join(", ")], ["Category", r.tags.category], ["Market", r.tags.market]] as const).filter(([, v]) => v).map(([k, v]) => (
                   <div key={k} className="col g2" style={{ padding: "8px 10px", borderRadius: 8, background: "var(--tray)", minWidth: 0 }}><span className="xs i3">{k}</span><span className="sm w5 ell" title={v ?? undefined}>{v}</span></div>))}
                 {r.tags.targeting && <span className="xs i2" style={{ gridColumn: "1 / -1" }}>{r.tags.targeting}</span>}
@@ -605,23 +664,19 @@ function DecodeSheet({ r, d, m, onAgain, onClose }: { r: RivalPick; d?: Decoded 
 
 /** Where a competitor ad came from: Foreplay, Meta's own Ad Library, or a screenshot the brand added. */
 type Source = "foreplay" | "meta" | "yours";
-const SOURCES: Source[] = ["foreplay", "meta", "yours"];
-const SOURCE_NAME: Record<Source, string> = { foreplay: "Foreplay", meta: "Meta Ad Library", yours: "Your screenshots" };
 const sourceOf = (r: { id: string }): Source => (r.id.startsWith("asset:") ? "yours" : r.id.startsWith("fp:") ? "foreplay" : "meta");
 function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: string; rivals: RivalPick[]; picked: string[]; onPick: (v: string[]) => void; onAdd: (r: RivalPick) => void; onClose: () => void }) {
   const proven = rivals.filter((r) => r.proven).length;
   const [only, setOnly] = useState(proven > 0);
   const [who, setWho] = useState<string | null>(null);
   const [kind, setKind] = useState<RivalPick["kind"] | null>(null);
-  const [from, setFrom] = useState<Source | null>(null);
-  const [content, setContent] = useState<string | null>(null); // Foreplay's content type: Testimonial, UGC, Promotion…
+  const [content, setContent] = useState<string | null>(null); // the kind of content: Testimonial, UGC, Promotion…
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const pages = [...new Set(rivals.map((r) => r.page))];
   const base0 = rivals.filter((r) => (!only || r.proven || r.id.startsWith("asset:") || picked.includes(r.id)) && (!who || r.page === who));
-  const sources = SOURCES.map((k) => [k, base0.filter((r) => sourceOf(r) === k).length] as const).filter(([, c]) => c > 0);
-  const base = base0.filter((r) => !from || sourceOf(r) === from);
+  const base = base0;
   const kinds = (["image", "video", "carousel", "text"] as const).map((k) => [k, base.filter((r) => r.kind === k).length] as const).filter(([, c]) => c > 0);
   const typed = base.filter((r) => !kind || r.kind === kind);
   const contents = [...typed.reduce((m, r) => { for (const t of r.tags?.content ?? []) m.set(t, (m.get(t) ?? 0) + 1); return m; }, new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 7);
@@ -637,7 +692,7 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
     onAdd({ id: r.id, page: "Added by you", text: "", title: null, days: null, running: false, reach: null, asset: r.id.slice(6), kind: "image", proven: false });
   };
   return (
-    <Modal icon={<Icon name="megaphone" size={16} color={COLOR.rivals} />} title="Winning competitor ads" sub="Meta Ad Library and Foreplay — longest-running first. Pick up to four." onClose={onClose} width={1080}
+    <Modal icon={<Icon name="megaphone" size={16} color={COLOR.rivals} />} title="Winning competitor ads" sub="Ads competitors kept paying for — longest-running first. Pick up to four." onClose={onClose} width={1080}
       footer={<><button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()} style={{ marginRight: "auto" }}>{busy ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="upload" size={12} />}Add a screenshot</button>
         <span className="xs i3 tnum">{picked.length} of {MAX_RIVALS} picked</span><button type="button" className="btn dark" onClick={onClose}>Done</button>
         <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} /></>}>
@@ -646,19 +701,14 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
           {proven > 0 && <div className="seg">{([[true, `Ran 30+ days · ${proven}`], [false, `All · ${rivals.length}`]] as const).map(([v, t]) => <button key={t} type="button" className={`o${only === v ? " on" : ""}`} onClick={() => setOnly(v)}>{t}</button>)}</div>}
           <span style={{ width: 1, height: 20, background: "var(--line)" }} />
           {[null, ...pages].map((pg) => <button key={pg ?? "all"} type="button" className="chip" style={{ height: 28, ...(who === pg ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }} onClick={() => setWho(pg)}>{pg ?? "Every brand"}</button>)}
-        </div>
-        <div className="row g8" style={{ flexWrap: "wrap" }}>
-        {sources.length > 1 && <div className="seg">
-          {([[null, "Every source", base0.length], ...sources.map(([k, c]) => [k, SOURCE_NAME[k], c] as const)] as const).map(([k, t, c]) => (
-            <button key={t} type="button" className={`o${from === k ? " on" : ""}`} onClick={() => setFrom(k)}>{t}<span className="tnum i3" style={{ marginLeft: 4 }}>{c}</span></button>))}
-        </div>}
+          <span className="fill" />
         {kinds.length > 1 && <div className="seg">
           {([[null, "Every type", base.length], ...kinds.map(([k, c]) => [k, k === "image" ? "Image" : k === "video" ? "Video" : k === "carousel" ? "Carousel" : "Text", c] as const)] as const).map(([k, t, c]) => (
             <button key={t} type="button" className={`o${kind === k ? " on" : ""}`} onClick={() => setKind(k)}>
               {k && <Icon name={k === "video" ? "play" : k === "carousel" ? "copy" : k === "text" ? "file" : "image"} size={11} />}{t}<span className="tnum i3" style={{ marginLeft: 4 }}>{c}</span></button>))}
         </div>}
         </div>
-        {contents.length > 0 && <div className="row g6" style={{ flexWrap: "wrap" }} title="Foreplay’s reading of each ad">
+        {contents.length > 0 && <div className="row g6" style={{ flexWrap: "wrap" }}>
           {([[null, "Any content", typed.length], ...contents.map(([t, c]) => [t, t, c] as const)] as const).map(([k, t, c]) => (
             <button key={t} type="button" className="chip" style={{ height: 26, ...(content === k ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }} onClick={() => setContent(k)}>{t}<span className="tnum" style={{ marginLeft: 4, opacity: 0.6 }}>{c}</span></button>))}
         </div>}

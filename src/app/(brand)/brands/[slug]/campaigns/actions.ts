@@ -27,7 +27,7 @@ import { getIdentity } from "@/lib/brand/identity";
 import { designScript, splitAd } from "@/lib/creative/split";
 import { read, write } from "@/lib/seo/run";
 import type { AdPlan } from "@/lib/db/schema";
-import type { DataSignal, SavedPlans } from "@/lib/growth/plans-rules";
+import type { AdKind, DataSignal, SavedPlans } from "@/lib/growth/plans-rules";
 
 /** A picture's width and height, in the words an asset keeps them in. */
 const dims = (b: Buffer) => { const z = imageSize(b); return z ? { width: z.w, height: z.h } : {}; };
@@ -223,7 +223,13 @@ export async function placeStep(slug: string, key: string, pick?: { page?: strin
     if (pics.some((x) => !x)) return { placed: count(m), total, error: `A card of “${ad.hook.slice(0, 50)}” has no picture yet — draw it again in Create ads.` };
     cards = ad.cards.map((c, k) => ({ picture: pics[k]!, headline: c.headline || ad.headline, text: c.text }));
   }
-  const r = await makeAd(brand.id, { adsetId: m.adset, pageId: m.page, name: ad.hook.slice(0, 90), picture, urlTags: META_URL_PARAMS, copy: { text: ad.text, headline: ad.headline || ad.hook, link, cta: ad.cta }, ...(cards ? { cards } : {}) });
+  // A video goes by a link Meta can fetch; its first frame is its cover.
+  let video: string | null = null;
+  if (ad.format === "video") {
+    video = ad.video ? await publicPicture(brand.id, ad.video).catch(() => null) : null;
+    if (!video) return { placed: count(m), total, error: `“${ad.hook.slice(0, 50)}” has no finished video yet — make it again in Create ads.` };
+  }
+  const r = await makeAd(brand.id, { adsetId: m.adset, pageId: m.page, name: ad.hook.slice(0, 90), picture, urlTags: META_URL_PARAMS, copy: { text: ad.text, headline: ad.headline || ad.hook, link, cta: ad.cta }, ...(cards ? { cards } : {}), ...(video ? { video } : {}) });
   if (!r.ok) return { placed: count(m), total, error: said(r.message) };
   const placed = { ...(m.placed ?? {}), [ad.id]: r.id };
   await savePlanChoice(brand.id, key, { meta: { ...m, placed } });
@@ -350,15 +356,16 @@ export async function saveBrief(slug: string, key: string, note: string, shoot: 
  * What the New campaign chat brought in, picked for the campaign's ads in one save: competitor ads to build on, what customers say, and
  * the pictures sent in the chat — so the ads pipeline opens wired. Anything can still be changed there.
  */
-export async function prefillMix(slug: string, key: string, v: { rivals: string[]; reviews: Quote[]; pictures: string[] }): Promise<void> {
+export async function prefillMix(slug: string, key: string, v: { rivals: string[]; reviews: Quote[]; pictures: string[]; format?: AdKind | null }): Promise<void> {
   await requireMember();
   const brand = await getBrand(slug);
   const rivals = v.rivals.filter((x) => typeof x === "string" && /^[\w:.-]{1,120}$/.test(x)).slice(0, 4);
   const reviews: Quote[] = v.reviews.filter((q) => q && typeof q.text === "string").slice(0, 4).map((q) => ({ text: q.text.slice(0, 400), source: String(q.source ?? "").slice(0, 80), url: typeof q.url === "string" ? q.url.slice(0, 400) : null, stars: typeof q.stars === "number" ? q.stars : null, quotable: Boolean(q.quotable), ...(q.kind ? { kind: q.kind } : {}) }));
   const pictures = v.pictures.filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 3);
-  if (!rivals.length && !reviews.length && !pictures.length) return;
+  const format = v.format === "static" || v.format === "carousel" || v.format === "video" ? v.format : null;
+  if (!rivals.length && !reviews.length && !pictures.length && !format) return;
   const mix = (await read<SavedPlans>(brand.id, "plans"))?.plans?.[key]?.mix;
-  await savePlanChoice(brand.id, key, { mix: { rivals: rivals.length ? rivals : mix?.rivals ?? [], reviews: reviews.length ? reviews : mix?.reviews ?? [], pictures: pictures.length ? pictures : mix?.pictures ?? [] } });
+  await savePlanChoice(brand.id, key, { mix: { ...mix, rivals: rivals.length ? rivals : mix?.rivals ?? [], reviews: reviews.length ? reviews : mix?.reviews ?? [], pictures: pictures.length ? pictures : mix?.pictures ?? [], format: format ?? mix?.format ?? null } });
 }
 
 // ---------------------------------------------------------------- the studio: "make ads for this"
@@ -401,7 +408,7 @@ export async function studioAds(slug: string, key: string): Promise<StudioAds | 
  * ad's layout. Returns the creative plan and, for each ad, which concept it is and the brand picture its look comes from — the screen then
  * has every picture drawn at once through /api/campaign-ads (one request an ad, side by side), so no single request runs long.
  */
-export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; note: string; count: number; formats?: string[]; character?: string | null; signal?: DataSignal | null }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null; card: number | null }[] }> {
+export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; note: string; count: number; formats?: string[]; character?: string | null; signal?: DataSignal | null }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null; card: number | null; video?: boolean }[] }> {
   const me = await requireMember();
   if (!aiReady()) return { error: "Remy needs the Claude API key." };
   const { brand, p } = await planOf(slug, key);
@@ -416,7 +423,7 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   const note = String(input.note ?? "").trim().slice(0, 600), count = Math.min(6, Math.max(1, Math.round(Number(input.count) || 3)));
   const b = await planBrief(brand.id, key);
   if (note !== b.note) await savePlanChoice(brand.id, key, { brief: { ...b, note } });
-  const formats = (Array.isArray(input.formats) ? input.formats : []).slice(0, 6).map((f) => (f === "carousel" ? "carousel" as const : "static" as const));
+  const formats = (Array.isArray(input.formats) ? input.formats : []).slice(0, 6).map((f) => (f === "carousel" ? "carousel" as const : f === "video" ? "video" as const : "static" as const));
   // A person in every picture (a character sheet of this brand's) and the number the ads aim at — both optional.
   const ch = typeof input.character === "string" && /^[0-9a-f-]{36}$/i.test(input.character)
     ? (await db.select({ id: schema.brandAssets.id, name: schema.brandAssets.name, meta: schema.brandAssets.meta }).from(schema.brandAssets).where(and(eq(schema.brandAssets.id, input.character), eq(schema.brandAssets.brandId, brand.id), eq(schema.brandAssets.kind, "character"))))[0] : undefined;
@@ -428,15 +435,17 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   if ("error" in w) return { error: w.error };
   const plan = await planCreative(brand.id, { product: p.c.product, imageUrl: p.image, n: w.adIds.length, forBatch: w.batchId, adIds: w.adIds, templateFor: w.templateFor, directionFor: w.directionFor, person: Boolean(person) });
   // A carousel ad becomes one picture per card: each card a concept of its own, on the ad's art direction with the card's words and picture.
-  const items: { i: number; adId: string; ref: string | null; card: number | null }[] = [];
+  // A video ad becomes one frame per beat, drawn without words, each moving for four seconds once drawn.
+  const items: { i: number; adId: string; ref: string | null; card: number | null; video?: boolean }[] = [];
   w.adIds.forEach((adId, n) => {
     const at = plan.concepts.findIndex((c) => c.adId === adId), i = at >= 0 ? at : n, cards = w.cardsFor[n], base = plan.concepts[i];
     if (!cards?.length || !base) { items.push({ i, adId, ref: w.templateFor[n] ? null : w.refs[n], card: null }); return; }
     cards.forEach((cd, k) => {
       const concept = { ...base, adId, headline: cd.headline, sub: cd.text, message: cd.headline, callouts: k === 0 ? base.callouts : [],
-        scene: cd.scene ? `${cd.scene}. Same set, materials and palette as the carousel's other cards: ${base.scene}`.slice(0, 700) : base.scene, template: cd.template ?? base.template ?? null, card: k, cards: cards.length };
+        scene: cd.scene ? `${cd.scene}. Same set, materials and palette as the ${cd.frame ? "video's other beats" : "carousel's other cards"}: ${base.scene}`.slice(0, 700) : base.scene,
+        template: cd.frame ? null : cd.template ?? base.template ?? null, card: k, cards: cards.length, ...(cd.frame ? { frame: true, motion: cd.motion ?? cd.text } : {}) };
       if (k === 0) plan.concepts[i] = concept; else plan.concepts.push(concept);
-      items.push({ i: k === 0 ? i : plan.concepts.length - 1, adId, ref: concept.template ? null : w.refs[n], card: k });
+      items.push({ i: k === 0 ? i : plan.concepts.length - 1, adId, ref: concept.template ? null : w.refs[n], card: k, ...(cd.frame ? { video: true } : {}) });
     });
   });
   fresh(slug);

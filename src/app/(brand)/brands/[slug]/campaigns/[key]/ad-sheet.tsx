@@ -30,13 +30,14 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
   const [splitErr, setSplitErr] = useState<string | null>(null);
   const split = () => { setSplitting(true); setSplitErr(null); onSplit().then((r) => { if (r.ok) onEdit(); else setSplitErr(r.error ?? "Couldn’t take it apart"); }).catch((e: Error) => setSplitErr(e.message)).finally(() => setSplitting(false)); };
   const carousel = ad.format === "carousel" && Boolean(ad.cards?.length);
+  const video = ad.format === "video" ? ad.video ?? null : null; // a video ad's finished cut
   const flat = !carousel && !ad.layers && /^\/api\/assets\//.test(ad.image ?? "");
   const [tab, setTab] = useState<Tab>(st ? "results" : src?.rival || src?.review || ad.check ? "made" : "sizes");
   const [shape, setShape] = useState<"feed" | "story" | "square">("feed");
   const c = ad.check, score = c?.scores ? totalOf(c.scores) : null, ret = st && st.spend > 0 ? st.revenue / st.spend : null;
   const status = ad.status === "review" ? ["Waiting for your yes", "var(--amber)", "#E9B949"] : placed ? [metaState?.[0] ?? "On Meta", metaState?.[1] ?? "var(--ink-2)", "#34C77B"] : ["Approved", "var(--green)", "#34C77B"];
   const pic = shape === "story" && variants?.story ? `/api/assets/${variants.story.id}` : shape === "square" && variants?.square ? `/api/assets/${variants.square.id}` : ad.image;
-  const TABS: [Tab, string][] = [["results", "Results"], ["made", "How it was made"], ...(ct.ready && !carousel ? [["sizes", "Sizes and video"] as [Tab, string]] : [])];
+  const TABS: [Tab, string][] = [["results", "Results"], ["made", "How it was made"], ...(ct.ready && !carousel && ad.format !== "video" ? [["sizes", "Sizes and video"] as [Tab, string]] : [])];
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="scrim fx" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, width: "auto", height: "auto", zIndex: 60, padding: 24 }}>
@@ -52,6 +53,7 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
           {/* ---- the ad as people will see it */}
           <div className="col g12" style={{ width: 420, flexShrink: 0, padding: 20, background: "var(--tray)", borderRight: "1px solid var(--line)", overflowY: "auto" }}>
             {carousel ? <span className="row g6 xs i3" style={{ alignSelf: "center" }}><Icon name="copy" size={12} />Carousel · {ad.cards!.length} cards · swipe</span>
+            : ad.format === "video" ? <span className="row g6 xs i3" style={{ alignSelf: "center" }}><Icon name="video" size={12} />Video · 9:16 · {video ? "captions and end card" : "not cut yet"}</span>
             : <div className="seg" style={{ alignSelf: "center" }}>{([["feed", "Feed"], ["story", "Story"], ["square", "Square"]] as const).map(([k, t]) => {
               const has = k === "feed" || Boolean(variants?.[k]);
               return <button key={k} type="button" className={`o${shape === k ? " on" : ""}`} disabled={!has} title={has ? undefined : "Make it in Sizes and video"} onClick={() => setShape(k)} style={{ opacity: has ? 1 : 0.45 }}>{t}</button>; })}</div>}
@@ -75,7 +77,9 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
                         </div>
                       </div>))}
                   </div>) : <>
-                <span style={{ aspectRatio: "4 / 5", background: "var(--tray-2)", display: "block" }}>{pic && <img src={pic} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}</span>
+                <span style={{ aspectRatio: video ? "9 / 16" : "4 / 5", maxHeight: 560, background: video ? "#121212" : "var(--tray-2)", display: "block" }}>{video
+                  ? <video key={video} src={video} poster={ad.image ?? undefined} muted loop playsInline autoPlay controls style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                  : pic && <img src={pic} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}</span>
                 <div className="row g10" style={{ padding: "10px 12px", background: "#F3F2EF" }}>
                   <span className="col fill" style={{ minWidth: 0 }}>{site && <span style={{ fontSize: 10, color: "var(--ink-3)", textTransform: "uppercase", letterSpacing: "0.02em" }}>{site}</span>}<span className="xs w5 ell" style={{ color: "var(--ink)" }}>{ad.headline || ad.hook}</span></span>
                   <span className="xs w5" style={{ height: 28, padding: "0 12px", borderRadius: 6, background: "#E4E2DE", display: "flex", alignItems: "center", flexShrink: 0 }}>{ad.cta}</span>

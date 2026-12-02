@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
     // Ad cards: Remy's designed static ads are drawn on the server with these fonts; ffmpeg reads the photo's colours.
     "/brands/[slug]/creative/[batch]": ["./node_modules/ffmpeg-static/ffmpeg", "./src/lib/creative/fonts/**"],
     "/brands/[slug]/creative": ["./node_modules/ffmpeg-static/ffmpeg", "./src/lib/creative/fonts/**"],
+    // A campaign's video ads are cut here: clips, burned captions and the end card.
+    "/api/campaign-video": ["./node_modules/ffmpeg-static/ffmpeg", "./src/lib/creative/fonts/**"],
     "/brands/[slug]/signals/[key]": ["./node_modules/ffmpeg-static/ffmpeg", "./src/lib/creative/fonts/**"],
     "/brands/[slug]/creative/editor": ["./node_modules/ffmpeg-static/ffmpeg", "./src/lib/creative/fonts/**"],
     "/brands/[slug]/research": ["./node_modules/ffmpeg-static/ffmpeg", "./src/lib/creative/fonts/**"],

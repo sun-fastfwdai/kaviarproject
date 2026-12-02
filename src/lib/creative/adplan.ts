@@ -207,7 +207,8 @@ export function cleanPlan(p: unknown): AdPlan | null {
       scene: cut(c?.scene, 700), light: cut(c?.light, 300), palette: cut(c?.palette, 300), type: cut(c?.type, 260), layout: cut(c?.layout, 400),
       adId: typeof c?.adId === "string" && /^[0-9a-f-]{36}$/i.test(c.adId) ? c.adId : null,
       template: typeof c?.template === "string" && (/^[0-9a-f-]{36}$/i.test(c.template) || /^url:https:\/\/\S{1,1000}$/.test(c.template)) ? c.template : null,
-      ...(Number.isInteger(c?.card) && Number(c.card) >= 0 && Number(c.card) < 10 ? { card: Number(c.card), cards: Math.min(10, Math.max(2, Number(c?.cards) || 3)) } : {}),
+      ...(Number.isInteger(c?.card) && Number(c.card) >= 0 && Number(c.card) < 10 ? { card: Number(c.card), cards: Math.min(10, Math.max(1, Number(c?.cards) || 3)) } : {}),
+      ...(c?.frame === true ? { frame: true, motion: cut(c?.motion, 240) } : {}),
     })),
     at: cut(v.at, 40) || new Date().toISOString(),
   };
