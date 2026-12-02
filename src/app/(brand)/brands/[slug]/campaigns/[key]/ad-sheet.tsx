@@ -29,13 +29,14 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
   const [splitting, setSplitting] = useState(false);
   const [splitErr, setSplitErr] = useState<string | null>(null);
   const split = () => { setSplitting(true); setSplitErr(null); onSplit().then((r) => { if (r.ok) onEdit(); else setSplitErr(r.error ?? "Couldn’t take it apart"); }).catch((e: Error) => setSplitErr(e.message)).finally(() => setSplitting(false)); };
-  const flat = !ad.layers && /^\/api\/assets\//.test(ad.image ?? "");
+  const carousel = ad.format === "carousel" && Boolean(ad.cards?.length);
+  const flat = !carousel && !ad.layers && /^\/api\/assets\//.test(ad.image ?? "");
   const [tab, setTab] = useState<Tab>(st ? "results" : src?.rival || src?.review || ad.check ? "made" : "sizes");
   const [shape, setShape] = useState<"feed" | "story" | "square">("feed");
   const c = ad.check, score = c?.scores ? totalOf(c.scores) : null, ret = st && st.spend > 0 ? st.revenue / st.spend : null;
   const status = ad.status === "review" ? ["Waiting for your yes", "var(--amber)", "#E9B949"] : placed ? [metaState?.[0] ?? "On Meta", metaState?.[1] ?? "var(--ink-2)", "#34C77B"] : ["Approved", "var(--green)", "#34C77B"];
   const pic = shape === "story" && variants?.story ? `/api/assets/${variants.story.id}` : shape === "square" && variants?.square ? `/api/assets/${variants.square.id}` : ad.image;
-  const TABS: [Tab, string][] = [["results", "Results"], ["made", "How it was made"], ...(ct.ready ? [["sizes", "Sizes and video"] as [Tab, string]] : [])];
+  const TABS: [Tab, string][] = [["results", "Results"], ["made", "How it was made"], ...(ct.ready && !carousel ? [["sizes", "Sizes and video"] as [Tab, string]] : [])];
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="scrim fx" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, width: "auto", height: "auto", zIndex: 60, padding: 24 }}>
@@ -50,9 +51,10 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
         <div className="row top fill" style={{ minHeight: 0, alignItems: "stretch" }}>
           {/* ---- the ad as people will see it */}
           <div className="col g12" style={{ width: 420, flexShrink: 0, padding: 20, background: "var(--tray)", borderRight: "1px solid var(--line)", overflowY: "auto" }}>
-            <div className="seg" style={{ alignSelf: "center" }}>{([["feed", "Feed"], ["story", "Story"], ["square", "Square"]] as const).map(([k, t]) => {
+            {carousel ? <span className="row g6 xs i3" style={{ alignSelf: "center" }}><Icon name="copy" size={12} />Carousel · {ad.cards!.length} cards · swipe</span>
+            : <div className="seg" style={{ alignSelf: "center" }}>{([["feed", "Feed"], ["story", "Story"], ["square", "Square"]] as const).map(([k, t]) => {
               const has = k === "feed" || Boolean(variants?.[k]);
-              return <button key={k} type="button" className={`o${shape === k ? " on" : ""}`} disabled={!has} title={has ? undefined : "Make it in Sizes and video"} onClick={() => setShape(k)} style={{ opacity: has ? 1 : 0.45 }}>{t}</button>; })}</div>
+              return <button key={k} type="button" className={`o${shape === k ? " on" : ""}`} disabled={!has} title={has ? undefined : "Make it in Sizes and video"} onClick={() => setShape(k)} style={{ opacity: has ? 1 : 0.45 }}>{t}</button>; })}</div>}
             {shape === "feed" ? (
               <div className="col" style={{ background: "#fff", borderRadius: 12, boxShadow: "0 0 0 1px var(--line), 0 8px 24px rgba(18,18,18,.06)", overflow: "hidden" }}>
                 <div className="row g8" style={{ padding: "10px 12px" }}>
@@ -61,11 +63,23 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
                   <Icon name="more" size={14} color="#8B8883" style={{ marginLeft: "auto" }} />
                 </div>
                 <span className="xs" style={{ padding: "0 12px 10px", color: "var(--ink)", lineHeight: "17px", whiteSpace: "pre-wrap" }}>{ad.text}</span>
+                {carousel ? (
+                  // As Meta shows a carousel: square cards side by side, each with its own headline, line and button — swiped sideways.
+                  <div className="row g8" style={{ overflowX: "auto", padding: "0 12px 12px", scrollSnapType: "x mandatory" }}>
+                    {ad.cards!.map((cd, k) => (
+                      <div key={k} className="col" style={{ width: "78%", flexShrink: 0, borderRadius: 8, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)", scrollSnapAlign: "start" }}>
+                        <span style={{ aspectRatio: "1 / 1", background: "var(--tray-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>{cd.image ? <img src={cd.image} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : <Icon name="image" size={18} color="#C9C5BF" />}</span>
+                        <div className="row g8" style={{ padding: "8px 10px", background: "#F3F2EF" }}>
+                          <span className="col fill" style={{ minWidth: 0 }}><span className="xs w5 ell" style={{ color: "var(--ink)" }}>{cd.headline}</span><span className="ell" style={{ fontSize: 10.5, color: "var(--ink-3)" }}>{cd.text}</span></span>
+                          <span className="xs w5" style={{ height: 26, padding: "0 10px", borderRadius: 6, background: "#E4E2DE", display: "flex", alignItems: "center", flexShrink: 0 }}>{ad.cta}</span>
+                        </div>
+                      </div>))}
+                  </div>) : <>
                 <span style={{ aspectRatio: "4 / 5", background: "var(--tray-2)", display: "block" }}>{pic && <img src={pic} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}</span>
                 <div className="row g10" style={{ padding: "10px 12px", background: "#F3F2EF" }}>
                   <span className="col fill" style={{ minWidth: 0 }}>{site && <span style={{ fontSize: 10, color: "var(--ink-3)", textTransform: "uppercase", letterSpacing: "0.02em" }}>{site}</span>}<span className="xs w5 ell" style={{ color: "var(--ink)" }}>{ad.headline || ad.hook}</span></span>
                   <span className="xs w5" style={{ height: 28, padding: "0 12px", borderRadius: 6, background: "#E4E2DE", display: "flex", alignItems: "center", flexShrink: 0 }}>{ad.cta}</span>
-                </div>
+                </div></>}
               </div>
             ) : (
               <div style={{ alignSelf: "center", width: shape === "story" ? 230 : 330, aspectRatio: shape === "story" ? "9 / 16" : "1 / 1", borderRadius: 12, overflow: "hidden", background: "#121212", boxShadow: "0 8px 24px rgba(18,18,18,.12)" }}>
@@ -130,7 +144,7 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
         <div className="row g8" style={{ padding: "12px 16px", borderTop: "1px solid var(--line)", flexShrink: 0 }}>
           {ct.editor && !placed && flat ? <button type="button" className="btn" disabled={splitting} onClick={split} title="Otto reads each piece of type, the picture is painted without it, and the ad becomes layers you can edit one by one">
               {splitting ? <Icon name="spinner" size={12} className="spin" /> : <Icon name="layers" size={12} />}{splitting ? "Taking it apart — about a minute…" : "Make it editable"}</button>
-            : ct.editor && !placed ? <button type="button" className="btn" onClick={onEdit}><Icon name="pencil" size={12} />Final touch{ad.layers ? <span className="xs i3">· {ad.layers} layers</span> : null}</button> : null}
+            : ct.editor && !placed && !carousel ? <button type="button" className="btn" onClick={onEdit}><Icon name="pencil" size={12} />Final touch{ad.layers ? <span className="xs i3">· {ad.layers} layers</span> : null}</button> : null}
           {studio && <Link className="btn quiet" href={studio}><Icon name="pencil" size={12} />Kaviar editor</Link>}
           {splitErr && <span className="xs" style={{ color: "var(--red)", maxWidth: 260 }}>{splitErr}</span>}
           <span className="fill" />

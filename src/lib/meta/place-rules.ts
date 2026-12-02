@@ -24,6 +24,21 @@ export function creativeParams(v: { name: string; pageId: string; hash: string; 
   };
 }
 
+/**
+ * A carousel: the same words and link as a single ad, with 2–10 square cards — each its own picture, a headline under it and a line of
+ * description — and Meta free to show the best card first.
+ */
+export function carouselParams(v: { name: string; pageId: string; cards: { hash: string; headline: string; text: string }[]; copy: AdCopy; urlTags: string }): Record<string, string> {
+  const link = v.copy.link, cta = { type: ctaType(v.copy.cta), value: { link } };
+  return {
+    name: v.name.slice(0, 200), url_tags: v.urlTags,
+    object_story_spec: JSON.stringify({ page_id: v.pageId, link_data: {
+      link, message: v.copy.text, call_to_action: cta, multi_share_optimized: true, multi_share_end_card: false,
+      child_attachments: v.cards.slice(0, 10).map((c) => ({ link, image_hash: c.hash, name: c.headline.slice(0, 80), description: c.text.slice(0, 80), call_to_action: cta })),
+    } }),
+  };
+}
+
 /** Meta's refusal in the brand's words where Kaviar knows the cause; Meta's own words otherwise. */
 export function problem(e: unknown): string {
   const m = (e instanceof Error ? e.message : String(e)).replace(/^Meta API:\s*/, "");

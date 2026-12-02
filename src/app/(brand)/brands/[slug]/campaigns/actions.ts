@@ -215,7 +215,14 @@ export async function placeStep(slug: string, key: string, pick?: { page?: strin
   if (!m.page) return { placed: count(m), total, error: "No Facebook Page was chosen for this campaign." };
   const picture = await pictureOf(brand.id, ad.image).catch(() => null);
   if (!picture) return { placed: count(m), total, error: `“${ad.hook.slice(0, 50)}” has no picture Kaviar can send to Meta. Give it one in the studio.` };
-  const r = await makeAd(brand.id, { adsetId: m.adset, pageId: m.page, name: ad.hook.slice(0, 90), picture, urlTags: META_URL_PARAMS, copy: { text: ad.text, headline: ad.headline || ad.hook, link, cta: ad.cta } });
+  // A carousel goes as one: every card's picture, headline and line.
+  let cards: { picture: Buffer; headline: string; text: string }[] | undefined;
+  if (ad.format === "carousel" && ad.cards?.length) {
+    const pics = await Promise.all(ad.cards.map((c) => (c.image ? pictureOf(brand.id, c.image).catch(() => null) : Promise.resolve(null))));
+    if (pics.some((x) => !x)) return { placed: count(m), total, error: `A card of “${ad.hook.slice(0, 50)}” has no picture yet — draw it again in Create ads.` };
+    cards = ad.cards.map((c, k) => ({ picture: pics[k]!, headline: c.headline || ad.headline, text: c.text }));
+  }
+  const r = await makeAd(brand.id, { adsetId: m.adset, pageId: m.page, name: ad.hook.slice(0, 90), picture, urlTags: META_URL_PARAMS, copy: { text: ad.text, headline: ad.headline || ad.hook, link, cta: ad.cta }, ...(cards ? { cards } : {}) });
   if (!r.ok) return { placed: count(m), total, error: said(r.message) };
   const placed = { ...(m.placed ?? {}), [ad.id]: r.id };
   await savePlanChoice(brand.id, key, { meta: { ...m, placed } });
@@ -235,10 +242,16 @@ export async function sendPictures(slug: string, key: string): Promise<{ sent: n
   const ads = (await planAds(p.ads.batchId)).filter((a) => a.status === "approved" && !p.meta?.placed?.[a.id]);
   let sent = 0, error: string | undefined;
   for (const [i, ad] of ads.entries()) {
-    const picture = await pictureOf(brand.id, ad.image).catch(() => null);
-    if (!picture) { error = `“${ad.hook.slice(0, 50)}” has no picture Kaviar can send.`; continue; }
-    const r = await sendPicture(brand.id, { name: `Kaviar ${i + 1} · ${ad.headline || ad.hook}.png`, picture });
-    if (r.ok) sent++; else error = said(r.message);
+    // A carousel's every card goes to the library, named in order, so the carousel can be built by hand.
+    const shots = ad.format === "carousel" && ad.cards?.length ? ad.cards.map((c, k) => ({ src: c.image, name: `Kaviar ${i + 1} · card ${k + 1} · ${c.headline}` })) : [{ src: ad.image, name: `Kaviar ${i + 1} · ${ad.headline || ad.hook}` }];
+    let ok = true;
+    for (const x of shots) {
+      const picture = x.src ? await pictureOf(brand.id, x.src).catch(() => null) : null;
+      if (!picture) { error = `“${ad.hook.slice(0, 50)}” has no picture Kaviar can send.`; ok = false; continue; }
+      const r = await sendPicture(brand.id, { name: `${x.name}.png`, picture });
+      if (!r.ok) { error = said(r.message); ok = false; }
+    }
+    if (ok) sent++;
   }
   return { sent, total: ads.length, ...(error ? { error } : {}) };
 }
@@ -372,7 +385,7 @@ export async function studioAds(slug: string, key: string): Promise<StudioAds | 
  * ad's layout. Returns the creative plan and, for each ad, which concept it is and the brand picture its look comes from — the screen then
  * has every picture drawn at once through /api/campaign-ads (one request an ad, side by side), so no single request runs long.
  */
-export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; note: string; count: number }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null }[] }> {
+export async function mixAds(slug: string, key: string, input: { rivals: string[]; reviews: (string | Quote)[]; pictures: string[]; note: string; count: number; formats?: string[] }): Promise<{ error?: string; plan?: AdPlan; items?: { i: number; adId: string; ref: string | null; card: number | null }[] }> {
   const me = await requireMember();
   if (!aiReady()) return { error: "Remy needs the Claude API key." };
   const { brand, p } = await planOf(slug, key);
@@ -387,11 +400,24 @@ export async function mixAds(slug: string, key: string, input: { rivals: string[
   const note = String(input.note ?? "").trim().slice(0, 600), count = Math.min(6, Math.max(1, Math.round(Number(input.count) || 3)));
   const b = await planBrief(brand.id, key);
   if (note !== b.note) await savePlanChoice(brand.id, key, { brief: { ...b, note } });
-  const w = await writeMix(brand.id, me.id, p, { rivals, reviews, pictures, note, count });
+  const formats = (Array.isArray(input.formats) ? input.formats : []).slice(0, 6).map((f) => (f === "carousel" ? "carousel" as const : "static" as const));
+  const w = await writeMix(brand.id, me.id, p, { rivals, reviews, pictures, note, count, formats });
   if ("error" in w) return { error: w.error };
   const plan = await planCreative(brand.id, { product: p.c.product, imageUrl: p.image, n: w.adIds.length, forBatch: w.batchId, adIds: w.adIds, templateFor: w.templateFor, directionFor: w.directionFor });
+  // A carousel ad becomes one picture per card: each card a concept of its own, on the ad's art direction with the card's words and picture.
+  const items: { i: number; adId: string; ref: string | null; card: number | null }[] = [];
+  w.adIds.forEach((adId, n) => {
+    const at = plan.concepts.findIndex((c) => c.adId === adId), i = at >= 0 ? at : n, cards = w.cardsFor[n], base = plan.concepts[i];
+    if (!cards?.length || !base) { items.push({ i, adId, ref: w.templateFor[n] ? null : w.refs[n], card: null }); return; }
+    cards.forEach((cd, k) => {
+      const concept = { ...base, adId, headline: cd.headline, sub: cd.text, message: cd.headline, callouts: k === 0 ? base.callouts : [],
+        scene: cd.scene ? `${cd.scene}. Same set, materials and palette as the carousel's other cards: ${base.scene}`.slice(0, 700) : base.scene, template: cd.template ?? base.template ?? null, card: k, cards: cards.length };
+      if (k === 0) plan.concepts[i] = concept; else plan.concepts.push(concept);
+      items.push({ i: k === 0 ? i : plan.concepts.length - 1, adId, ref: concept.template ? null : w.refs[n], card: k });
+    });
+  });
   fresh(slug);
-  return { plan, items: w.adIds.map((adId, i) => ({ i: plan.concepts.findIndex((c) => c.adId === adId) >= 0 ? plan.concepts.findIndex((c) => c.adId === adId) : i, adId, ref: w.templateFor[i] ? null : w.refs[i] })) };
+  return { plan, items };
 }
 
 /** A competitor's ad the brand saw somewhere (a screenshot), added to pick from. Kept in Brand assets as a competitor picture. */

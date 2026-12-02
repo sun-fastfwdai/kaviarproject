@@ -110,6 +110,11 @@ const MixOut = z.object({
     headline: z.string().describe("Under 40 characters"),
     primaryText: z.string().describe("Meta primary text. The first 125 characters must stand alone."),
     cta: z.enum(["Shop now", "Learn more", "Get offer", "Order now", "See more"]),
+    cards: z.array(z.object({
+      headline: z.string().describe("Under 40 characters — shown under the card"),
+      text: z.string().describe("Under 12 words — the card's description line"),
+      scene: z.string().describe("What this card's picture shows, under 30 words"),
+    })).describe("Only for an ad whose format is \"carousel\": exactly 3 cards. Empty for a static ad."),
   })),
 });
 const letter = (i: number) => String.fromCharCode(65 + i);
@@ -118,7 +123,9 @@ const letter = (i: number) => String.fromCharCode(65 + i);
  * Remy writes one ad per pairing and files them in the campaign's batch (a new one when it has none), each with where it came from.
  * Returns the new ads in order, the competitor picture each ad's layout follows, and the brand picture it takes its look from.
  */
-export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[]; directionFor: (ReturnType<typeof direction>)[] } | { error: string }> {
+/** A carousel ad's card as written: its words, what its picture shows, and the competitor card it is laid out on. */
+export type CardPlan = { headline: string; text: string; scene: string; template: string | null };
+export async function writeMix(brandId: string, memberId: string, p: PlanCard, pick: { rivals: RivalPick[]; reviews: Quote[]; pictures: string[]; note: string; count: number; formats?: ("static" | "carousel")[] }): Promise<{ batchId: string; adIds: string[]; templateFor: (string | null)[]; refs: (string | null)[]; directionFor: (ReturnType<typeof direction>)[]; cardsFor: (CardPlan[] | null)[] } | { error: string }> {
   const combos = mixCombos(pick.rivals.length, pick.reviews.length, pick.count);
   // Iris's breakdown of each competitor ad (made when the brand picked it; made now if not yet).
   const decodes = await Promise.all(pick.rivals.map((r) => getDecoded(brandId, r.id)
@@ -141,11 +148,12 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
 - review: what a real customer said about this brand. When "mayQuote" is true (the brand's own store published it), use it as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. When it is false (a public site such as Trustpilot or Reddit), take its point as the proof but say it in the ad's own words — no quotation marks, never name the site or the person. Never change, merge or invent what a customer said; never add a name or a star rating.
 - review with "need" instead of words: something competitors' buyers praise, complain about or still want. This ad answers that need for this brand's product — in the ad's own words, never naming or hinting at the competitor or its buyers.
 - With neither, choose a distinct angle yourself.
+- format "carousel": the ad is a swipeable carousel of 3 square cards that tell one story — card 1 the hook that makes people swipe, card 2 the proof or how it works, card 3 the reason to buy now. Write each card's headline (under 40 characters), its description line and what its picture shows; the hook and primary text still introduce the whole carousel. When its competitor ad is a carousel, follow how its cards build. A "static" ad has no cards.
 Rules: this brand's product and facts only; no medical, cure or guaranteed-result claims; no invented discount, number, award or rating; the brand's guidelines come first; every ad a different hook; plain, specific words in the brand's voice. Write in English.`,
     content: [...blocks, { type: "text", text: JSON.stringify({
       brand: ctx.brand, product: p.c.product, campaign: { title: p.title, why: p.why, audience: p.c.why },
       guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
-      ads: combos.map((c, i) => ({ ad: i + 1,
+      ads: combos.map((c, i) => ({ ad: i + 1, format: pick.formats?.[i] === "carousel" ? "carousel" : "static",
         competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}), ...(decodes[c.rival] ? { decoded: direction(decodes[c.rival]) } : {}) } : null,
         review: c.review != null ? (pick.reviews[c.review].kind === "need" ? { need: pick.reviews[c.review].text } : { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source }) : null })),
     }) }],
@@ -163,8 +171,10 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
     batchId = b.id;
   }
   const list = combos.map((c, i) => ({ c, a: out.ads[i] ?? out.ads[i % out.ads.length] }));
+  const isCarousel = (i: number) => pick.formats?.[i] === "carousel" && (list[i].a.cards?.length ?? 0) >= 2;
   const made = await db.insert(schema.ads).values(list.map(({ c, a }, i) => ({
-    batchId: batchId!, brandId, position: start + i, format: "static" as const, hook: clean(a.hook, 120), primaryText: clean(a.primaryText, 1200), headline: clean(a.headline, 80),
+    batchId: batchId!, brandId, position: start + i, format: isCarousel(i) ? "carousel" as const : "static" as const,
+    ...(isCarousel(i) ? { design: { image: null, overlay: 0, layers: [], cards: a.cards.slice(0, 5).map((x) => ({ headline: clean(x.headline, 45), text: clean(x.text, 120), image: null })) } } : {}), hook: clean(a.hook, 120), primaryText: clean(a.primaryText, 1200), headline: clean(a.headline, 80),
     cta: a.cta, offer: "No offer", product: p.c.product, imageUrl: p.image,
     why: clean([c.rival != null ? `${a.borrowed || "Hook and layout"} from ${pick.rivals[c.rival].page}${pick.rivals[c.rival].days != null ? ` (ran ${pick.rivals[c.rival].days} days)` : ""}` : "", c.review != null ? (pick.reviews[c.review].kind === "need" ? `answers a need ${pick.reviews[c.review].source.split(" · ")[0]} voiced` : pick.reviews[c.review].quotable ? "proof from a customer review" : `proof from a ${pick.reviews[c.review].source} review`) : ""].filter(Boolean).join(" · ") || "Remy’s own angle", 240),
   }))).returning({ id: schema.ads.id });
@@ -182,6 +192,12 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
     refs: list.map((_, i) => (pick.pictures.length ? pick.pictures[i % pick.pictures.length] : null)),
     // Each ad's picture follows its competitor ad's camera and layout as Iris decoded them.
     directionFor: list.map(({ c }) => (c.rival != null ? direction(decodes[c.rival]) : null)),
+    // A carousel's cards; each laid out on the matching card of its competitor carousel, else on that ad's own layout.
+    cardsFor: list.map(({ c, a }, i) => {
+      if (!isCarousel(i)) return null;
+      const r = c.rival != null ? pick.rivals[c.rival] : null, base = r ? r.asset ?? (r.image ? `url:${r.image}` : null) : null;
+      return a.cards.slice(0, 5).map((x, k) => ({ headline: clean(x.headline, 45), text: clean(x.text, 120), scene: clean(x.scene, 300), template: r?.kind === "carousel" && r.cards?.[k] ? `url:${r.cards[k]}` : base }));
+    }),
   };
 }
 
@@ -199,19 +215,31 @@ export async function drawMixAd(brandId: string, memberId: string, p: PlanCard, 
   if (typeof input.keep === "string" && /^[0-9a-f-]{36}$/i.test(input.keep)) {
     const [a] = await db.select({ id: schema.brandAssets.id }).from(schema.brandAssets).where(and(eq(schema.brandAssets.id, input.keep), eq(schema.brandAssets.brandId, brandId), sql`${schema.brandAssets.meta}->>'plan' = ${p.key}`));
     if (!a) return { error: "That picture isn’t one of this campaign’s." };
-    await db.update(schema.ads).set({ imageUrl: `/api/assets/${a.id}`, design: null, updatedAt: new Date() }).where(eq(schema.ads.id, ad.id));
+    await place(ad.id, c.card ?? null, `/api/assets/${a.id}`);
     return { image: `/api/assets/${a.id}` };
   }
   const ref = input.ref && /^[0-9a-f-]{36}$/i.test(input.ref) ? input.ref : null;
   const revise = (Array.isArray(input.revise) ? input.revise : []).slice(0, 4).map((v) => String(v).slice(0, 220)).filter(Boolean);
-  const r = await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: "4:5", n: 1, model: "ads", referenceId: ref, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
+  // A carousel card is square (Meta shows every card 1:1); a single ad is the 4:5 feed portrait.
+  const r = await shoot(brandId, memberId, { product: p.c.product, imageUrl: p.image, prompt: "", aspect: c.card != null ? "1:1" : "4:5", n: 1, model: "ads", referenceId: ref, ads: { plan, items: [{ i, ...(revise.length ? { revise } : {}) }] } });
   const id = r.made?.[0]?.id ?? r.ids[0];
   if (!id) return { error: r.error ?? "The picture didn’t come back — try again." };
   // Made for this campaign at the brand's request: shown as the ad's picture everywhere (not swapped for the Shopify photo).
   await db.update(schema.brandAssets).set({ meta: sql`${schema.brandAssets.meta} || ${JSON.stringify({ plan: p.key })}::jsonb` }).where(and(eq(schema.brandAssets.id, id), eq(schema.brandAssets.brandId, brandId)));
-  await db.update(schema.ads).set({ imageUrl: `/api/assets/${id}`, design: null, updatedAt: new Date() }).where(eq(schema.ads.id, ad.id));
+  await place(ad.id, c.card ?? null, `/api/assets/${id}`);
   const check = await checkShot(brandId, id, p.image, p.c.product).catch(() => null);
   return { image: `/api/assets/${id}`, check };
+}
+
+/**
+ * A drawn picture onto its ad: the ad's picture (a fresh picture drops any earlier edit), or one card of a carousel — written in place,
+ * so cards drawn at the same time never overwrite each other. The first card is also the ad's picture.
+ */
+async function place(adId: string, card: number | null, url: string) {
+  if (card == null) { await db.update(schema.ads).set({ imageUrl: url, design: null, updatedAt: new Date() }).where(eq(schema.ads.id, adId)); return; }
+  const path = `{cards,${card},image}`;
+  await db.execute(sql`update ads set design = jsonb_set(design, ${path}::text[], to_jsonb(${url}::text)), updated_at = now()${card === 0 ? sql`, image_url = ${url}` : sql``}
+    where id = ${adId} and jsonb_typeof(design->'cards') = 'array' and jsonb_array_length(design->'cards') > ${card}`);
 }
 
 /**

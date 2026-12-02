@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adSetParams, countriesIn, countryFor, countryNames, creativeParams, ctaType, problem } from "../src/lib/meta/place-rules";
+import { adSetParams, carouselParams, countriesIn, countryFor, countryNames, creativeParams, ctaType, problem } from "../src/lib/meta/place-rules";
 
 describe("placing ads on Meta", () => {
   it("the ad set carries no budget or bid — the campaign does — and counts purchases", () => {
@@ -46,5 +46,17 @@ describe("placing ads on Meta", () => {
     expect(problem(new Error("Meta API: (#200) Requires pages_manage_ads permission (200)"))).toMatch(/Page permission/);
     expect(problem(new Error("Meta API: Invalid parameter (100)"))).toBe("Invalid parameter (100)");
     expect(problem(new Error("Meta API: Ads creative post was created by an app that is in development mode. It must be in public to create this ad. (100/1885183)"))).toMatch(/published app/);
+  });
+
+  it("a carousel is one link ad with a square card per picture, each with its own headline and line", () => {
+    const c = carouselParams({ name: "Toner carousel", pageId: "55", urlTags: "utm_source=facebook", copy: { text: "Calm, not stripped.", headline: "One toner", link: "https://shop.example/products/toner", cta: "Shop now" },
+      cards: [{ hash: "h1", headline: "Gentle enough for daily", text: "Sensitive-skin friendly" }, { hash: "h2", headline: "Exfoliates and hydrates", text: "One step" }, { hash: "h3", headline: "Your new first step", text: "Shop the toner" }] });
+    const ld = JSON.parse(c.object_story_spec).link_data;
+    expect(ld.child_attachments).toHaveLength(3);
+    expect(ld.child_attachments[1]).toMatchObject({ image_hash: "h2", name: "Exfoliates and hydrates", description: "One step", link: "https://shop.example/products/toner" });
+    expect(ld.child_attachments[0].call_to_action.type).toBe("SHOP_NOW");
+    expect(ld.message).toBe("Calm, not stripped.");
+    expect(ld.multi_share_end_card).toBe(false);
+    expect(ld.image_hash).toBeUndefined();
   });
 });

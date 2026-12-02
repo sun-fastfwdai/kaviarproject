@@ -201,12 +201,13 @@ export function cleanPlan(p: unknown): AdPlan | null {
     brand: cut(v.brand, 80), pack: cut(v.pack, 700), formula: cut(v.formula, 200), voice: cut(v.voice, 200), audience: cut(v.audience, 300),
     facts: (Array.isArray(v.facts) ? v.facts : []).slice(0, 8).map((f) => ({ fact: cut(f?.fact, 200), source: f?.source === "pack" || f?.source === "store" ? f.source : "research" as const })).filter((f) => f.fact),
     never: (Array.isArray(v.never) ? v.never : []).slice(0, 5).map((s) => cut(s, 160)).filter(Boolean),
-    concepts: v.concepts.slice(0, 8).map((c) => ({
+    concepts: v.concepts.slice(0, 24).map((c) => ({
       angle: cut(c?.angle, 160), insight: cut(c?.insight, 200), message: cut(c?.message, 160), headline: cut(c?.headline, 80), sub: cut(c?.sub, 140),
       callouts: (Array.isArray(c?.callouts) ? c.callouts : []).slice(0, 3).map((s) => cut(s, 40)).filter(Boolean), cta: cut(c?.cta, 20),
       scene: cut(c?.scene, 700), light: cut(c?.light, 300), palette: cut(c?.palette, 300), type: cut(c?.type, 260), layout: cut(c?.layout, 400),
       adId: typeof c?.adId === "string" && /^[0-9a-f-]{36}$/i.test(c.adId) ? c.adId : null,
       template: typeof c?.template === "string" && (/^[0-9a-f-]{36}$/i.test(c.template) || /^url:https:\/\/\S{1,1000}$/.test(c.template)) ? c.template : null,
+      ...(Number.isInteger(c?.card) && Number(c.card) >= 0 && Number(c.card) < 10 ? { card: Number(c.card), cards: Math.min(10, Math.max(2, Number(c?.cards) || 3)) } : {}),
     })),
     at: cut(v.at, 40) || new Date().toISOString(),
   };
@@ -245,6 +246,7 @@ export function adBrief(plan: AdPlan, c: AdConcept, opts: { product: string; asp
     `The brand wordmark “${plan.brand}” small at the top, plainly typeset — do not invent a logo symbol.`,
     opts.aspect === "9:16" ? "Format: vertical 9:16 for Stories and Reels — keep the top 14% and the bottom 20% free of words and of the pack (the app's own buttons sit there)."
       : opts.aspect === "1:1" ? "Format: square 1:1 for the feed." : "Format: portrait 4:5 for the feed.",
+    ...(c.card != null ? [`CAROUSEL: this is card ${c.card + 1} of ${c.cards ?? 3} of one swipeable carousel ad. Every card shares one art direction — the same palette, typeface, light and set — so they read as one story when swiped; this card carries only its own headline${c.card === 0 ? " and must make people swipe" : ""}. Meta shows a headline under each card, so keep the type on the picture short.`] : []),
     "",
     "RULES",
     "Preserve the pack exactly as in reference image 1 — shape, proportions, cap and nozzle, label layout, printed words, colours, material. Never redesign, rename or relabel it. One pack only unless the facts name a set.",

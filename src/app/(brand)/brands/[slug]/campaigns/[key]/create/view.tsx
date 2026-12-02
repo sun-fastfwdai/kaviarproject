@@ -31,7 +31,8 @@ type Props = {
   identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
   competitors: string[]; // the brand's competitors by name, to learn from their buyers' reviews
 };
-type Draw = { adId: string; i: number; ref: string | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string; tries?: number };
+type Draw = { adId: string; i: number; ref: string | null; card?: number | null; state: "draw" | "fix" | "done" | "fail"; image?: string; check?: AdCheck | null; error?: string; tries?: number };
+type Format = "static" | "carousel";
 type Phase = "pick" | "write" | "draw" | "done";
 type Src = "product" | "rivals" | "reviews" | "pictures" | "brand" | "results";
 const L = (i: number) => String.fromCharCode(65 + i);
@@ -44,6 +45,7 @@ type Api = {
   props: Props; phase: Phase; n: number; combos: Combo[]; chosen: RivalPick[]; reviews: Quote[]; pics: PicturePick[]; draws: Draw[]; plan: AdPlan | null;
   setCount: (n: number) => void; open: (k: "rivals" | "reviews" | "pictures") => void; review: () => void; empty: (k: Src) => boolean;
   decoded: Record<string, Decoded | "fail">; openSheet: (id: string) => void;
+  formatOf: (i: number) => Format; setFormat: (i: number, f: Format) => void;
 };
 const Ctx = createContext<Api | null>(null);
 const useApi = () => useContext(Ctx)!;
@@ -75,6 +77,8 @@ function Studio(props: Props) {
   const [pics, setPics] = useState<string[]>((saved?.pictures ?? []).filter((k) => pictures.some((x) => x.key === k)).slice(0, MAX_PICS));
   const [note] = useState(props.note);
   const [count, setCount] = useState<number | null>(null);
+  // Each ad is a single picture or a carousel of 3 cards; one built on a competitor's carousel starts as a carousel.
+  const [formats, setFormats] = useState<Record<number, Format>>({});
   const [phase, setPhase] = useState<Phase>("pick");
   const [draws, setDraws] = useState<Draw[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -85,6 +89,8 @@ function Studio(props: Props) {
   const chosen = picked.map((id) => rivals.find((r) => r.id === id)).filter((r): r is RivalPick => Boolean(r));
   useEffect(() => { for (const r of chosen) if (!asked.current.has(r.id)) void decode(r); }, [chosen, decode]);
   const n = count ?? mixCount(chosen.length, reviews.length), combos = mixCombos(chosen.length, reviews.length, n);
+  const formatOf = (i: number): Format => formats[i] ?? (combos[i]?.rival != null && chosen[combos[i].rival!]?.kind === "carousel" ? "carousel" : "static");
+  const pictures_n = combos.reduce((a, _, i) => a + (formatOf(i) === "carousel" ? 3 : 1), 0);
   const busy = phase === "write" || phase === "draw";
   const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : !image);
   const money = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
@@ -94,12 +100,12 @@ function Studio(props: Props) {
   const make = async () => {
     setErr(null); setPhase("write");
     setWork({ who: "builder", what: `Remy is writing ${n} ads from your sources`, usually: "About a minute or two", since: Date.now() });
-    const r = await mixAds(slug, planKey, { rivals: picked, reviews, pictures: pics, note, count: n }).catch((e: Error) => ({ error: e.message, plan: undefined, items: undefined }));
+    const r = await mixAds(slug, planKey, { rivals: picked, reviews, pictures: pics, note, count: n, formats: combos.map((_, i) => formatOf(i)) }).catch((e: Error) => ({ error: e.message, plan: undefined, items: undefined }));
     if (r.error || !r.plan || !r.items?.length) { setErr(r.error ?? "The ads didn’t come back — try again."); setWork({ done: r.error ?? "The ads didn’t come back", bad: true }); setPhase("pick"); return; }
     const plan = r.plan, start = r.items.map((x) => ({ ...x, state: "draw" as const }));
     setPlan(plan);
     setDraws(start); setPhase("draw");
-    setWork({ who: "builder", what: `Drawing ${start.length} ads at once`, usually: "Usually two to four minutes", since: Date.now() });
+    setWork({ who: "builder", what: start.length > n ? `Drawing ${n} ads — ${start.length} pictures — at once` : `Drawing ${start.length} ads at once`, usually: "Usually two to four minutes", since: Date.now() });
     const set = (k: number, v: Partial<Draw>) => setDraws((x) => x.map((d, j) => (j === k ? { ...d, ...v } : d)));
     // Otto scores each ad; under 85 he writes himself the fixes and it is drawn again — up to three times, aiming for 90. The best try is kept.
     await Promise.all(start.map(async (d, k) => {
@@ -124,7 +130,7 @@ function Studio(props: Props) {
     router.refresh();
   };
 
-  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
+  const api: Api = { props, phase, n, combos, chosen, reviews, plan, decoded, openSheet: setSheet, formatOf, setFormat: (i, f) => setFormats((m) => ({ ...m, [i]: f })), pics: pics.map((k) => allPics.find((x) => x.key === k)).filter((x): x is PicturePick => Boolean(x)), draws, setCount: (k) => setCount(k), open: (k) => setPicker(k), review: () => router.push(back), empty };
   // Fixed places, left to right: the sources, the director, the ads. Dragging is allowed; nothing depends on where a node sits.
   const nodes: PipeNodeT[] = useMemo(() => ([
     ["product", 0, 0], ["rivals", 0, 132], ["reviews", 0, 370], ["pictures", 0, 600], ["brand", 0, 760], ["results", 0, 920],
@@ -145,7 +151,7 @@ function Studio(props: Props) {
         <span className="row g10 xs i2" style={{ whiteSpace: "nowrap" }}>{([["Sources", COLOR.product], ["Creative director", COLOR.director], ["Ads", COLOR.ads]] as const).map(([t, c]) => <span key={t} className="row g4"><span style={{ width: 6, height: 6, borderRadius: 99, background: c }} />{t}</span>)}</span>
         <span style={{ width: 1, height: 22, background: "var(--line)" }} />
         {phase === "done" ? <button type="button" className="btn dark" onClick={() => router.push(back)}>Review them in the campaign<Icon name="arrow-r" size={12} color="#fff" /></button>
-          : <>{each != null && <span className="xs i3 tnum" style={{ whiteSpace: "nowrap" }} title="Each ad Otto sends back to be redrawn costs the same again, up to three times">About {money(each * n)}+</span>}
+          : <>{each != null && <span className="xs i3 tnum" style={{ whiteSpace: "nowrap" }} title="Each ad Otto sends back to be redrawn costs the same again, up to three times">About {money(each * pictures_n)}+</span>}
             <button type="button" className="btn dark" disabled={!ai || !image || busy} onClick={() => void make()} title={!ai ? "Remy needs the Claude API key" : !image ? "This product has no photo on Shopify" : undefined}>
               {busy ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : <Icon name="play" size={12} color="#fff" weight="fill" />}{busy ? (phase === "write" ? "Writing…" : "Drawing…") : `Create ${n} ads`}</button></>}
       </div>
@@ -246,21 +252,26 @@ function Body({ id }: { id: string }) {
           <span className="w5 i3 tnum" style={{ width: 34 }}>Ad {i + 1}</span>
           {r ? <span className="row g4" style={{ minWidth: 0, flex: 1 }}><span style={{ width: 16, height: 16, borderRadius: 99, background: COLOR.rivals, color: "#fff", fontSize: 9, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{L(c.rival!)}</span><span className="ell">{r.page}</span></span> : <span className="i3" style={{ flex: 1 }}>Remy’s own angle</span>}
           {c.review != null && <span className="row g4" style={{ color: COLOR.reviews, flexShrink: 0 }}><Icon name="msg" size={10} color={COLOR.reviews} />{c.review + 1}</span>}
+          {(() => { const f = s.formatOf(i); return (
+            <button type="button" className="nodrag row g4" disabled={s.phase !== "pick"} onClick={() => s.setFormat(i, f === "carousel" ? "static" : "carousel")} title={f === "carousel" ? "A carousel of 3 cards — press for a single picture" : "A single picture — press for a carousel of 3 cards"}
+              style={{ height: 18, padding: "0 6px", borderRadius: 5, background: f === "carousel" ? "var(--ink)" : "#fff", color: f === "carousel" ? "#fff" : "var(--ink-2)", boxShadow: f === "carousel" ? "none" : "0 0 0 1px var(--line)", fontSize: 10, flexShrink: 0, cursor: s.phase === "pick" ? "pointer" : "default" }}>
+              <Icon name={f === "carousel" ? "copy" : "image"} size={10} color={f === "carousel" ? "#fff" : "var(--ink-2)"} />{f === "carousel" ? "Carousel" : "Image"}</button>); })()}
         </span>); })}</div>
       {s.phase === "pick" && <span className="row between nodrag"><span className="xs i3">Ads to make</span><div className="seg">{[2, 3, 4, 6].map((k) => <button key={k} type="button" className={`o${s.n === k ? " on" : ""}`} style={{ height: 22, padding: "0 8px" }} onClick={() => s.setCount(k)}>{k}</button>)}</div></span>}
     </>);
   // the ads
-  const slots = s.draws.length ? s.draws : Array.from({ length: s.n }, (_, i) => ({ adId: `slot${i}`, i, ref: null, state: s.phase === "write" ? "draw" as const : null }));
+  const slots = s.draws.length ? s.draws : s.combos.flatMap((_, i) => (s.formatOf(i) === "carousel" ? [0, 1, 2] : [null]).map((card) => ({ adId: `slot${i}`, i, ref: null, card, state: s.phase === "write" ? "draw" as const : null })));
+  const adNo = (d: { adId: string }) => [...new Set(slots.map((x) => x.adId))].indexOf(d.adId) + 1;
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
         {slots.map((d, k) => { const x = d as Draw; return (
-          <div key={x.adId} className="col" style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)" }}>
-            <span style={{ aspectRatio: "4 / 5", background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", border: x.state ? undefined : "1px dashed var(--line-2)" }}>
+          <div key={`${x.adId}:${x.card ?? "-"}`} className="col" style={{ borderRadius: 8, overflow: "hidden", boxShadow: "0 0 0 1px var(--line)" }}>
+            <span style={{ aspectRatio: x.card != null ? "1 / 1" : "4 / 5", background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", border: x.state ? undefined : "1px dashed var(--line-2)" }}>
               {x.image ? <img src={`${x.image}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: x.state === "fix" ? 0.45 : 1 }} /> : x.state === "fail" ? <Icon name="warning-circle" size={16} color="#C8423B" /> : x.state ? <Icon name="spinner" size={16} className="spin" color="#8B8883" /> : <Icon name="image" size={16} color="#C9C5BF" />}
               {x.state === "fix" && <span className="xs w5 tnum" style={{ position: "absolute", padding: "3px 6px", borderRadius: 6, background: "#fff", fontSize: 10 }}>Otto: redraw {x.tries ?? 1}/{REDRAWS}{x.check?.scores ? ` · ${totalOf(x.check.scores)}` : ""}</span>}
             </span>
-            <span className="row between" style={{ padding: "4px 6px", fontSize: 10 }}><span className="i3">Ad {k + 1}</span>
+            <span className="row between" style={{ padding: "4px 6px", fontSize: 10 }}><span className="i3 row g4">Ad {adNo(x) || k + 1}{x.card != null && <><Icon name="copy" size={9} />{x.card + 1}/3</>}</span>
               {x.state === "done" && x.check?.scores ? <span className="tnum w5" style={{ color: passes(x.check) ? "var(--green)" : "var(--amber)" }}>{totalOf(x.check.scores)}</span> : x.state === "fail" ? <span style={{ color: "var(--red)" }} title={x.error}>failed</span> : x.state === "done" ? <span className="i3">drawn</span> : null}</span>
           </div>); })}
       </div>

@@ -18,6 +18,7 @@ import type { AdsRead } from "../research/types";
 import type { Audit } from "../seo/types";
 import { getPilot } from "./autopilot";
 import type { Mode } from "./pilot";
+import type { CarouselCard } from "../db/schema";
 import type { AdCheck } from "../creative/rubric";
 import type { Variant } from "../creative/variants";
 
@@ -173,7 +174,8 @@ export async function removeOwnPlan(brandId: string, key: string): Promise<void>
 /** Everything one plan's page shows beyond the plan itself: its ads, what its Meta campaign has done, and what Autopilot is doing about it. */
 export type PlanAd = { id: string; status: "review" | "approved" | "rejected"; hook: string; headline: string; text: string; cta: string; image: string | null; designed: boolean; // designed: its picture is a card Kaviar drew, available in three sizes
   why: string; check: AdCheck | null; // check: Otto's sheet on its picture, when the picture is a finished ad he scored
-  layers: number }; // pieces of type it has been taken apart into (0: still one picture)
+  layers: number; // pieces of type it has been taken apart into (0: still one picture)
+  format: string; cards: CarouselCard[] | null }; // a carousel ad's cards, in order (format "carousel")
 /** What a plan rests on, source by source. Each is something Kaviar read — from the store, its customers, last year, competitors' ads, the product page. */
 export type PlanFacts = {
   store: { units30: number; inventory: number; runway: number | null } | null; // Shopify: how the product sells and how long its stock lasts
@@ -194,6 +196,7 @@ export type PlanExtras = {
 export async function planAds(batchId: string): Promise<PlanAd[]> {
   const r = await db.execute(sql`select a.id, a.status, a.hook, a.headline, a.primary_text as text, a.cta, ${realPic} as image, a.why,
       (a.design->>'card' is not null and a.image_url = a.design->>'card') as designed, (case when a.design->>'split' = '2' then coalesce(jsonb_array_length(a.design->'layers'), 0) else 0 end)::int as layers,
+      a.format, (case when a.format = 'carousel' and jsonb_typeof(a.design->'cards') = 'array' then a.design->'cards' end) as cards,
       (select x.meta->'check' from brand_assets x where a.image_url = '/api/assets/' || x.id::text) as "check" from ads a
     left join brand_assets ai on a.image_url = '/api/assets/' || ai.id::text and coalesce((ai.meta->>'ai')::boolean, false) and ai.meta->>'plan' is null
     where a.batch_id = ${batchId} and a.status in ('review', 'approved') order by a.position limit 30`);

@@ -420,7 +420,10 @@ export type Layer = {
  * An ad's design: the photo (or clip) from Shoots with type layers on it. `overlay` / `overlayTop` darken the bottom / top behind type.
  * `card` is the finished PNG drawn from the layers; `pending` while it's being made; `copy` and `layout` let the Editor switch layouts.
  */
+/** One card of a carousel ad: its own square picture, its headline under it and a line of description (what Meta shows per card). */
+export type CarouselCard = { headline: string; text: string; image: string | null };
 export type AdDesign = {
+  cards?: CarouselCard[]; // a carousel ad's cards, in order (the first is also the ad's picture)
   image: string | null; overlay: number; layers: Layer[]; overlayTop?: number; card?: string | null; pending?: boolean; layout?: string;
   copy?: { headline: string; subline: string; tagline: string; note: string; brand: string; cta: string; word?: string; benefits?: string[] }; video?: string | null;
   look?: string; // the ad look its photo was shot in — the card becomes that style's example in the picker
@@ -584,6 +587,7 @@ export type AdConcept = {
   headline: string; sub: string; callouts: string[]; cta: string;
   scene: string; light: string; palette: string; type: string; layout: string;
   adId?: string | null; template?: string | null;
+  card?: number | null; cards?: number | null; // a carousel card: which one (from 0) of how many
 };
 /** What a set of finished ads is made from: what is true of the brand and the pack, who it is for, and one concept per ad. */
 export type AdPlan = {
