@@ -58,7 +58,24 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Campaigns</h1>
-            <span className="sm i3 tnum">{rows.length} campaigns · {rows.filter((r) => r.status === "active").length} running · {rows.reduce((k, r) => k + (r.status === "review" ? r.review : 0), 0)} ads waiting for you · {usd(rows.reduce((k, r) => k + (r.results?.spend ?? 0), 0))} spent in {days} days</span>
+            {(() => {
+              // The account at a glance: a number and its label each, divided by thin lines — not a sentence.
+              const running = rows.filter((r) => r.status === "active").length, waiting = rows.reduce((k, r) => k + (r.status === "review" ? r.review : 0), 0);
+              const stats: [string, string, string | null, Tab | null][] = [
+                [String(rows.length), "campaigns", null, "all"],
+                [String(running), "running", running ? "var(--green)" : null, "active"],
+                [String(waiting), "ads to review", waiting ? "var(--amber)" : null, null],
+                [usd(rows.reduce((k, r) => k + (r.results?.spend ?? 0), 0)), `spent · ${days} days`, null, null],
+              ];
+              return (
+                <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
+                  {stats.map(([v, l, color, t], i) => {
+                    const body = <><span className="tnum" style={{ fontSize: 15, fontWeight: 600, color: color ?? "var(--ink)" }}>{v}</span><span className="xs i3">{l}</span></>;
+                    const box = { display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined } as const;
+                    return t ? <button key={l} type="button" onClick={() => setTab(t)} style={{ ...box, background: "none", border: 0, borderLeft: box.borderLeft, cursor: "pointer" }}>{body}</button> : <span key={l} style={box}>{body}</span>;
+                  })}
+                </div>);
+            })()}
           </div>
           <Link className="btn dark" href={`${base}/campaigns/new`}><Icon name="plus" size={13} color="#fff" />Create campaign</Link>
         </div>
