@@ -162,6 +162,17 @@ export async function fpPageAds(brandId: string, pageId: string, name: string): 
 /** One ad's raw category fields from Foreplay (1 credit) — to see their shape. */
 export async function fpRawTags(fid: string): Promise<Record<string, unknown> | null> {
   if (!fpReady() || !/^[\w-]{1,80}$/.test(fid)) return null;
+  const key = fpKey()!, tries: Record<string, unknown>[] = [];
+  for (const [path, q] of [[`/api/ad/${encodeURIComponent(fid)}`, ""], ["/api/ad", `?ad_id=${encodeURIComponent(fid)}`], ["/api/ad", `?id=${encodeURIComponent(fid)}`]] as const) {
+    for (const auth of [key, `Bearer ${key}`]) {
+      const r = await fetch(`${API}${path}${q}`, { headers: { Authorization: auth, accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+      const body = r ? await r.text().catch(() => "") : "";
+      tries.push({ path: path + q, bearer: auth !== key, status: r?.status ?? null, body: body.slice(0, 1500) });
+      if (r?.ok) break;
+    }
+    if (tries.some((t) => t.status === 200)) break;
+  }
+  return { tries };
   const j = await get<unknown>(`/api/ad/${encodeURIComponent(fid)}`, {});
   const raw = (j && typeof j === "object" && "data" in (j as object) ? (j as { data: unknown }).data : j) as Record<string, unknown> | null;
   const a = Array.isArray(raw) ? raw[0] : raw;
