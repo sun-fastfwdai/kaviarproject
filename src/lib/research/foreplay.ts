@@ -46,7 +46,7 @@ async function get<T>(path: string, params: Record<string, string | number | boo
 const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j as { data?: unknown })?.data) ? (j as { data: T[] }).data : []) as T[];
 
 /** Ad words as people read them: Foreplay's text carries HTML line breaks and entities. */
-export const plainText = (v: string) => v.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]{1,200}>/g, " ")
+export const plainText = (v: string) => v.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, " ").replace(/<[a-z/][^>]*$/i, " ")
   .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
   .replace(/\uFFFD/g, "").replace(/\s+/g, " ").trim();
 const daysOf = (a: RawAd): number | null => {

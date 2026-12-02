@@ -31,7 +31,8 @@ export type DecodeIn = {
 
 const KEEP = 30 * 86_400_000; // Foreplay's terms: text and details kept up to 30 days
 const keyOf = (id: string) => `decode:${id.slice(0, 120)}`;
-const cut = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+/** Whole words only: a long answer ends at a word with "…", never in the middle of one. */
+const cut = (v: unknown, n: number) => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); if (t.length <= n) return t; const c = t.slice(0, n); return `${c.slice(0, Math.max(c.lastIndexOf(" "), n * 0.7)).replace(/[\s,;:.–-]+$/, "")}…`; };
 
 export async function getDecoded(brandId: string, id: string): Promise<Decoded | null> {
   const d = await read<Decoded>(brandId, keyOf(id)).catch(() => null);
@@ -117,7 +118,7 @@ export async function decodeAd(brandId: string, ad: DecodeIn, force = false): Pr
   if (!blocks.length && image && (await imageOk(image))) { blocks.push({ type: "text", text: "The ad:" }, { type: "image", source: { type: "url", url: image } }); seen = "the picture"; }
   if (!seen) seen = "the words only";
   const r = await ask("iris", {
-    system: `You are Iris, Kaviar's analyst, decoding a competitor's ad for a creative team the way an agency creative director studies one that kept running. Describe exactly what is on screen — specific, visual, concrete (shot sizes, light direction, where text sits, how long each beat lasts). Never guess what you can't see: write "not visible" instead. This is for learning its STRUCTURE, camera and edit — the brand will never copy its words, claims, product or people.`,
+    system: `You are Iris, Kaviar's analyst, decoding a competitor's ad for a creative team the way an agency creative director studies one that kept running. Describe exactly what is on screen — specific, visual, concrete (shot sizes, light direction, where text sits, how long each beat lasts). Every field is ONE short sentence of at most 25 words (a beat at most 18); for a carousel, describe what the cards share, naming a card only where it differs. Never guess what you can't see: write "not visible" instead. This is for learning its STRUCTURE, camera and edit — the brand will never copy its words, claims, product or people.`,
     content: [...blocks, { type: "text", text: JSON.stringify({
       advertiser: ad.page, format: ad.kind, ranDays: ad.days, stillRunning: ad.running, adText: cut(ad.text, 800), headline: ad.title,
       ...(transcript ? { transcriptWithTimes: cut(transcript, 2500) } : says ? { whatItSays: cut(says, 1500) } : {}),
@@ -127,10 +128,10 @@ export async function decodeAd(brandId: string, ad: DecodeIn, force = false): Pr
   if (!r) return null;
   const out: Decoded = {
     at: new Date().toISOString(), kind: ad.kind, seen,
-    angle: cut(r.angle, 240), hook: cut(r.hook, 240), audience: cut(r.audience, 200), proof: cut(r.proof, 200),
-    camera: { shot: cut(r.camera.shot, 200), angle: cut(r.camera.angle, 120), light: cut(r.camera.light, 160), setting: cut(r.camera.setting, 160), talent: cut(r.camera.talent, 160), movement: cut(r.camera.movement, 160) },
-    edit: { beats: r.edit.beats.slice(0, 7).map((b) => ({ at: cut(b.at, 20), what: cut(b.what, 200) })), pace: cut(r.edit.pace, 160), text: cut(r.edit.text, 200), sound: cut(r.edit.sound, 160) },
-    layout: cut(r.layout, 300), why: cut(r.why, 240), borrow: r.borrow.slice(0, 4).map((b) => cut(b, 160)),
+    angle: cut(r.angle, 320), hook: cut(r.hook, 320), audience: cut(r.audience, 280), proof: cut(r.proof, 280),
+    camera: { shot: cut(r.camera.shot, 280), angle: cut(r.camera.angle, 220), light: cut(r.camera.light, 240), setting: cut(r.camera.setting, 240), talent: cut(r.camera.talent, 240), movement: cut(r.camera.movement, 240) },
+    edit: { beats: r.edit.beats.slice(0, 7).map((b) => ({ at: cut(b.at, 20), what: cut(b.what, 240) })), pace: cut(r.edit.pace, 240), text: cut(r.edit.text, 280), sound: cut(r.edit.sound, 240) },
+    layout: cut(r.layout, 360), why: cut(r.why, 320), borrow: r.borrow.slice(0, 4).map((b) => cut(b, 220)),
   };
   await write(brandId, keyOf(ad.id), out as unknown as Record<string, unknown>);
   return out;
