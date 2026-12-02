@@ -162,10 +162,13 @@ async function shootHiggsfield(brandId: string, memberId: string | null, input: 
     const refs = urls.filter(Boolean).slice(0, 9);
     const styleRef = refs.length > (person ? 2 : 1);
     // A concept built on an imported template sends that template as its last reference (and no style reference: the template sets the look).
-    const want = [...new Set(items.map((it) => plan!.concepts[it.i].template).filter((v): v is string => Boolean(v)))];
+    const all = [...new Set(items.map((it) => plan!.concepts[it.i].template).filter((v): v is string => Boolean(v)))];
+    const want = all.filter((v) => !v.startsWith("url:"));
     const tplRows = want.length ? await readAssets(and(eq(schema.brandAssets.brandId, brandId), inArray(schema.brandAssets.id, want))).catch(() => []) : [];
     const tplUrl = new Map<string, string>();
     await Promise.all(tplRows.filter((a) => a.mime.startsWith("image/")).map(async (a) => { const u = await hfUpload(a.data, a.mime).catch(() => ""); if (u) tplUrl.set(a.id, u); }));
+    // A competitor ad from Foreplay goes in by its own link: its media are shown from Foreplay, never stored by Kaviar.
+    for (const v of all.filter((x) => x.startsWith("url:"))) tplUrl.set(v, v.slice(4));
     const rs = await Promise.all(items.map((it) => {
       const c = plan!.concepts[it.i], t = c.template ? tplUrl.get(c.template) : undefined;
       return hfRun(HF_ADS, { prompt: adBrief(plan!, c, { product: input.product, aspect: input.aspect, person, styleRef: styleRef && !t, template: Boolean(t), revise: it.revise }),

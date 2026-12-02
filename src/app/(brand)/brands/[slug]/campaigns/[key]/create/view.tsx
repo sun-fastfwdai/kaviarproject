@@ -254,7 +254,7 @@ function Hint({ icon, text, onClick, href, cta }: { icon: IconName; text: string
 function MiniAd({ r, letter }: { r: RivalPick; letter: string }) {
   return (
     <span title={`${r.page}${r.days != null ? ` · ran ${r.days} days` : ""}\n${r.text}`} style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 6, overflow: "hidden", background: "#fff", boxShadow: `0 0 0 1px var(--line)` }}>
-      {r.asset ? <img src={`/api/assets/${r.asset}?w=480`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      {r.asset || r.image ? <img src={r.asset ? `/api/assets/${r.asset}?w=480` : r.image!} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         : <span style={{ display: "-webkit-box", WebkitLineClamp: 5, WebkitBoxOrient: "vertical", overflow: "hidden", padding: "16px 5px 0", fontSize: 8.5, lineHeight: "11px", fontWeight: 600, color: "var(--ink-2)" }}>{r.text}</span>}
       <span style={{ position: "absolute", left: 3, top: 3, width: 14, height: 14, borderRadius: 99, background: COLOR.rivals, color: "#fff", fontSize: 8.5, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>
       {r.days != null && <span style={{ position: "absolute", right: 3, bottom: 3, padding: "0 3px", borderRadius: 3, background: "rgba(18,18,18,.75)", color: "#fff", fontSize: 8, lineHeight: "12px" }}>{r.days}d</span>}
@@ -283,13 +283,16 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
     <button type="button" disabled={disabled} onClick={onClick} className="col" style={{ textAlign: "left", borderRadius: 12, overflow: "hidden", background: "#fff", boxShadow: on ? "0 0 0 2px var(--ink), 0 8px 20px rgba(18,18,18,.08)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, position: "relative" }}>
       <span className="row g8" style={{ padding: "10px 10px 6px" }}>
         <span style={{ width: 26, height: 26, borderRadius: 99, background: tint(r.page), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "var(--ink-2)", flexShrink: 0 }}>{r.page.slice(0, 1).toUpperCase()}</span>
-        <span className="col" style={{ minWidth: 0 }}><span className="xs w5 ell" style={{ color: "var(--ink)" }}>{r.page}</span><span style={{ fontSize: 10, color: "var(--ink-3)" }}>{r.id.startsWith("asset:") ? "Your screenshot" : "Sponsored"}</span></span>
+        <span className="col" style={{ minWidth: 0 }}><span className="xs w5 ell" style={{ color: "var(--ink)" }}>{r.page}</span><span style={{ fontSize: 10, color: "var(--ink-3)" }}>{r.id.startsWith("asset:") ? "Your screenshot" : r.id.startsWith("fp:") ? "Sponsored · via Foreplay" : "Sponsored"}</span></span>
       </span>
-      <span style={{ padding: "0 10px 8px", fontSize: 12, lineHeight: "16px", color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: r.asset ? 2 : 6, WebkitBoxOrient: "vertical", overflow: "hidden", minHeight: r.asset ? 32 : 96 }}>{r.title ? <b>{r.title} </b> : null}{r.text || " "}</span>
-      {r.asset && <span style={{ aspectRatio: "1 / 1", background: "var(--tray)", display: "block" }}><img src={`/api/assets/${r.asset}?w=480`} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></span>}
+      <span style={{ padding: "0 10px 8px", fontSize: 12, lineHeight: "16px", color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: r.asset || r.image ? 2 : 6, WebkitBoxOrient: "vertical", overflow: "hidden", minHeight: r.asset || r.image ? 32 : 96 }}>{r.title ? <b>{r.title} </b> : null}{r.text || " "}</span>
+      {r.asset ? <span style={{ aspectRatio: "1 / 1", background: "var(--tray)", display: "block" }}><img src={`/api/assets/${r.asset}?w=480`} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></span>
+        : r.video ? <span style={{ aspectRatio: "1 / 1", background: "#121212", display: "block", position: "relative" }}><video src={r.video} poster={r.image ?? undefined} muted loop playsInline preload="none" onMouseEnter={(e) => void e.currentTarget.play().catch(() => undefined)} onMouseLeave={(e) => e.currentTarget.pause()} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <span style={{ position: "absolute", left: 8, bottom: 8, width: 22, height: 22, borderRadius: 99, background: "rgba(255,255,255,.92)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><Icon name="play" size={10} weight="fill" color="#121212" /></span></span>
+        : r.image ? <span style={{ aspectRatio: "1 / 1", background: "var(--tray)", display: "block" }}><img src={r.image} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></span> : null}
       <span className="row between" style={{ padding: "8px 10px", marginTop: "auto", borderTop: "1px solid var(--line)" }}>
         <span className="row g4 xs w5 tnum" style={{ color: r.proven ? "var(--green)" : "var(--ink-3)" }}>{r.proven && <Icon name="seal-check" size={12} color="#1F8A5B" />}{r.days != null ? `${r.running ? "Running" : "Ran"} ${r.days} days` : "–"}</span>
-        {r.asset && <span className="xs i3">{r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : "Image"}</span>}
+        {(r.asset || r.image || r.video) && <span className="xs i3">{r.kind === "video" ? "Video" : r.kind === "carousel" ? "Carousel" : "Image"}</span>}
       </span>
       {on && <span style={{ position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>}
     </button>);

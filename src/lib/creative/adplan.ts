@@ -5,6 +5,7 @@ import { db, schema } from "../db";
 import { ask, type Block } from "../ai/client";
 import { readAssets } from "@/lib/assets/storage";
 import { marketContext } from "../research/context";
+import { imageOk } from "../research/foreplay";
 import { getIdentity } from "../brand/identity";
 import type { AdConcept, AdPlan } from "../db/schema";
 
@@ -128,10 +129,18 @@ Plain words. No hype.`,
 
   // ---- Templates: finished ads the brand imported as layouts to follow. Remy looks at each one, so what he writes fits its structure.
   const per = input.templateFor?.length ? input.templateFor.slice(0, n) : null;
-  const ids = [...new Set(per ? per.filter((v): v is string => Boolean(v)) : input.templates ?? [])].filter((v) => /^[0-9a-f-]{36}$/i.test(v)).slice(0, 4);
-  const tpl = ids.length ? (await readAssets(and(eq(schema.brandAssets.brandId, brandId), inArray(schema.brandAssets.id, ids))).catch(() => []))
-    .filter((a) => /^image\/(png|jpeg|webp)$/.test(a.mime)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : [];
-  const shown: Block[] = tpl.flatMap((a, k) => [{ type: "text" as const, text: `Template ${k + 1}:` }, { type: "image" as const, source: { type: "base64" as const, media_type: a.mime as "image/png" | "image/jpeg" | "image/webp", data: Buffer.from(a.data).toString("base64") } }]);
+  // A template is a Brand asset, or "url:<link>" — a competitor ad shown from its own link (Foreplay's media are never copied in).
+  const all = [...new Set(per ? per.filter((v): v is string => Boolean(v)) : input.templates ?? [])].filter((v) => /^[0-9a-f-]{36}$/i.test(v) || /^url:https:\/\//.test(v)).slice(0, 4);
+  const assetIds = all.filter((v) => !v.startsWith("url:"));
+  const rows = assetIds.length ? (await readAssets(and(eq(schema.brandAssets.brandId, brandId), inArray(schema.brandAssets.id, assetIds))).catch(() => [])).filter((a) => /^image\/(png|jpeg|webp)$/.test(a.mime)) : [];
+  const links = await Promise.all(all.filter((v) => v.startsWith("url:")).map(async (v) => ((await imageOk(v.slice(4))) ? v : null)));
+  type Tpl = { id: string; block: Block };
+  const tpl: Tpl[] = all.map((id): Tpl | null => {
+    if (id.startsWith("url:")) return links.includes(id) ? { id, block: { type: "image", source: { type: "url", url: id.slice(4) } } } : null;
+    const a = rows.find((r) => r.id === id);
+    return a ? { id, block: { type: "image", source: { type: "base64", media_type: a.mime as "image/png" | "image/jpeg" | "image/webp", data: Buffer.from(a.data).toString("base64") } } } : null;
+  }).filter((x): x is Tpl => Boolean(x));
+  const shown: Block[] = tpl.flatMap((t, k) => [{ type: "text" as const, text: `Template ${k + 1}:` }, t.block]);
   // Each ad on its own template when the brand matched them (a competitor ad per ad), else the templates in turn.
   const templateFor = (i: number) => (per ? tpl.find((a) => a.id === per[i]) ?? null : tpl.length ? tpl[i % tpl.length] : null);
 
@@ -195,7 +204,7 @@ export function cleanPlan(p: unknown): AdPlan | null {
       callouts: (Array.isArray(c?.callouts) ? c.callouts : []).slice(0, 3).map((s) => cut(s, 40)).filter(Boolean), cta: cut(c?.cta, 20),
       scene: cut(c?.scene, 700), light: cut(c?.light, 300), palette: cut(c?.palette, 300), type: cut(c?.type, 260), layout: cut(c?.layout, 400),
       adId: typeof c?.adId === "string" && /^[0-9a-f-]{36}$/i.test(c.adId) ? c.adId : null,
-      template: typeof c?.template === "string" && /^[0-9a-f-]{36}$/i.test(c.template) ? c.template : null,
+      template: typeof c?.template === "string" && (/^[0-9a-f-]{36}$/i.test(c.template) || /^url:https:\/\/\S{1,1000}$/.test(c.template)) ? c.template : null,
     })),
     at: cut(v.at, 40) || new Date().toISOString(),
   };

@@ -74,6 +74,8 @@ export default function Privacy() {
               "Supabase — holds the database and the files you add.",
               "Anthropic — its Claude models read a brand’s products, numbers and pictures to write, plan and check ads.",
               "Higgsfield — makes pictures and clips from a brand’s product photos and briefs.",
+              "Creatomate — renders an ad in other sizes and as a short video, and hosts the ad editor.",
+              "Foreplay and Trustpilot — public ads and public reviews of the brand and its competitors; nothing of the brand’s own is sent to them beyond a brand or website name.",
               "Shopify and Meta — the brand’s own accounts, which Kaviar reads from and, on Meta, writes to.",
               "Search-data services — for public pages and search results only; no store or shopper data is sent to them.",
             ]} />

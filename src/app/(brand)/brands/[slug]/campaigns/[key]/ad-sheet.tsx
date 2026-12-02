@@ -103,7 +103,7 @@ export function AdSheet({ ad, brand, site, usd, stats: st, src, placed, metaStat
                   </div></div>
                 {(src?.rival || src?.review) && <div className="col g6"><span className="xs i3">Made from</span>
                   {src.rival && <div className="row top g12" style={{ padding: 12, borderRadius: 12, border: "1px solid var(--line)" }}>
-                    {src.rival.asset ? <img src={`/api/assets/${src.rival.asset}?w=480`} alt="" style={{ width: 56, height: 70, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} /> : <span style={{ width: 56, height: 70, borderRadius: 8, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="megaphone" size={16} color="#8B8883" /></span>}
+                    {src.rival.asset || src.rival.image ? <img src={src.rival.asset ? `/api/assets/${src.rival.asset}?w=480` : src.rival.image!} alt="" style={{ width: 56, height: 70, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} /> : <span style={{ width: 56, height: 70, borderRadius: 8, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name="megaphone" size={16} color="#8B8883" /></span>}
                     <span className="col g2" style={{ minWidth: 0 }}><span className="row g6 xs w5"><span style={{ padding: "0 6px", borderRadius: 4, background: "#EFEAFB", color: "#7C5CD6" }}>Hook and layout</span>{src.rival.page}{src.rival.days != null ? ` · ran ${src.rival.days} days` : ""}</span>
                       <span className="xs i3" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{src.rival.text}</span></span>
                   </div>}

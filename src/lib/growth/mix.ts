@@ -3,7 +3,7 @@ import { z } from "zod";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ask, type Block } from "../ai/client";
-import { readAssets } from "../assets/storage";
+import { readAssets, saveAsset } from "../assets/storage";
 import { brandContext } from "../creative/remy";
 import { cleanPlan } from "../creative/adplan";
 import { checkShot, shoot } from "../creative/shoots";
@@ -17,7 +17,8 @@ import type { Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
 import type { Quote } from "./reviews-rules";
 import { storeImages } from "../shopify/media";
 import { keepInstagramPost, type IgFeed } from "../meta/instagram";
-import { saveAsset } from "../assets/storage";
+import { fpCompetitorAds, fpReady, imageOk } from "../research/foreplay";
+import { getCompete } from "../seo/bench";
 
 /**
  * Making a campaign's ads from what the brand picks, the way an agency would brief them: competitor ads that kept running (their hook,
@@ -25,9 +26,11 @@ import { saveAsset } from "../assets/storage";
  * from its own pairing; the pictures are then art-directed on the competitor ad's layout and rendered (adplan.ts, shoots.ts).
  */
 export type RivalPick = {
-  id: string; // the Ad Library id, or "asset:<id>" for a screenshot the brand added
+  id: string; // the Ad Library id, "asset:<id>" for a screenshot the brand added, or "fp:<id>" for one from Foreplay
   page: string; text: string; title: string | null; days: number | null; running: boolean; reach: number | null;
   asset: string | null; kind: "image" | "video" | "carousel" | "text"; proven: boolean;
+  image?: string | null; video?: string | null; // Foreplay's own links to the ad's picture (or a video's thumbnail) and video — shown from there, never copied
+  says?: string | null; // what a video ad says, from Foreplay's transcript
 };
 /**
  * A picture the brand can give Remy for the look, from wherever it lives: its Brand assets (made by Kaviar or uploaded), every photo on
@@ -66,7 +69,20 @@ export async function mixInputs(brandId: string, product: string, key: string): 
       for (const k of (x.stats?.past?.kept ?? []) as KeptAd[]) add({ id: k.id, page: clean(x.name, 60), text: clean(k.text, 600), title: clean(k.title, 120) || null, days: k.days, running: k.open, reach: k.reach, asset: null, kind: "text" });
     }
   }
-  const rivals = [...out.values()].sort((a, b) => (b.days ?? -1) - (a.days ?? -1) || Number(Boolean(b.asset)) - Number(Boolean(a.asset))).slice(0, 60);
+  // Foreplay, when its key is in: each competitor's longest-running ads with their real pictures, videos and transcripts — US ads included.
+  if (fpReady()) {
+    const sites = (await getCompete(brandId).catch(() => null))?.rivals ?? [];
+    const names = [...new Set([...sites.map((r) => r.name), ...rows.flatMap((r) => ((r.rivals as RivalAds[]) ?? []).map((x) => x.name))])].slice(0, 5);
+    const found = await Promise.all(names.map((n) => fpCompetitorAds(brandId, n, sites.find((r) => r.name === n)?.url ?? null).catch(() => null)));
+    for (const b of found) for (const a of b?.ads ?? []) {
+      const p: Omit<RivalPick, "proven"> = { id: `fp:${a.id}`, page: clean(a.brand, 60), text: clean(a.text || a.transcript, 600), title: clean(a.headline, 120) || null, days: a.days, running: a.live, reach: null,
+        asset: null, kind: a.format === "other" ? (a.video ? "video" : a.image ? "image" : "text") : a.format, image: a.image, video: a.video, says: a.transcript ? clean(a.transcript, 600) : null };
+      if (!out.has(p.id) && (p.image || p.text.length >= 12)) out.set(p.id, { ...p, proven: (p.days ?? 0) >= PROVEN_DAYS });
+    }
+  }
+  // Longest-running first; among equals, the ones with a picture to see.
+  const shows = (r: RivalPick) => Number(Boolean(r.asset || r.image));
+  const rivals = [...out.values()].sort((a, b) => (b.days ?? -1) - (a.days ?? -1) || shows(b) - shows(a)).slice(0, 80);
   // The brand's own pictures: of this product first, then what the brand shot or uploaded itself before what was generated.
   const [store, ig] = await Promise.all([storeImages(brandId).catch(() => []), read<IgFeed>(brandId, "instagram").catch(() => null)]);
   const owned: PicturePick[] = pics.map((p) => ({ key: p.id, src: `/api/assets/${p.id}?w=480`, name: p.name, mine: p.meta.product === product,
@@ -104,9 +120,11 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
   ]);
   const blocks: Block[] = [];
   if (p.image?.startsWith("https://")) blocks.push({ type: "text", text: `The product, ${p.c.product}:` }, { type: "image", source: { type: "url", url: p.image } });
+  const linkOk = await Promise.all(pick.rivals.map((r) => (!r.asset && r.image ? imageOk(r.image) : Promise.resolve(false))));
   pick.rivals.forEach((r, i) => {
-    const a = shown.find((x) => x.id === r.asset && /^image\/(png|jpeg|webp)$/.test(x.mime));
-    if (a) blocks.push({ type: "text", text: `Competitor ad ${letter(i)} — ${r.page}${r.days != null ? `, ran ${r.days} days` : ""}:` }, { type: "image", source: { type: "base64", media_type: a.mime as "image/png" | "image/jpeg" | "image/webp", data: Buffer.from(a.data).toString("base64") } });
+    const a = shown.find((x) => x.id === r.asset && /^image\/(png|jpeg|webp)$/.test(x.mime)), label = `Competitor ad ${letter(i)} — ${r.page}${r.days != null ? `, ran ${r.days} days` : ""}${r.kind === "video" ? " (a video — its thumbnail)" : ""}:`;
+    if (a) blocks.push({ type: "text", text: label }, { type: "image", source: { type: "base64", media_type: a.mime as "image/png" | "image/jpeg" | "image/webp", data: Buffer.from(a.data).toString("base64") } });
+    else if (linkOk[i] && r.image) blocks.push({ type: "text", text: label }, { type: "image", source: { type: "url", url: r.image } });
   });
   const out = await ask("remy", {
     system: `You are Remy, Kaviar's creative director. You write ${combos.length} static Facebook and Instagram ads for one campaign of a brand. The brand chose what to build them from, and each ad has its own recipe in "ads":
@@ -119,7 +137,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
       brand: ctx.brand, product: p.c.product, campaign: { title: p.title, why: p.why, audience: p.c.why },
       guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
       ads: combos.map((c, i) => ({ ad: i + 1,
-        competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title } : null,
+        competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}) } : null,
         review: c.review != null ? (pick.reviews[c.review].kind === "need" ? { need: pick.reviews[c.review].text } : { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source }) : null })),
     }) }],
     schema: MixOut,
@@ -143,14 +161,15 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
   }))).returning({ id: schema.ads.id });
   const adIds = made.map((m) => m.id);
   const sources: Record<string, MixSource> = Object.fromEntries(list.map(({ c }, i) => [adIds[i], {
-    ...(c.rival != null ? { rival: { page: pick.rivals[c.rival].page, days: pick.rivals[c.rival].days, text: pick.rivals[c.rival].text.slice(0, 160), asset: pick.rivals[c.rival].asset } } : {}),
+    ...(c.rival != null ? { rival: { page: pick.rivals[c.rival].page, days: pick.rivals[c.rival].days, text: pick.rivals[c.rival].text.slice(0, 160), asset: pick.rivals[c.rival].asset, image: pick.rivals[c.rival].image ?? null } } : {}),
     ...(c.review != null ? { review: pick.reviews[c.review].text } : {}),
   }]));
   const was = (await read<SavedPlans>(brandId, "plans"))?.plans?.[p.key]?.mix;
   await savePlanChoice(brandId, p.key, { mix: { rivals: pick.rivals.map((r) => r.id), reviews: pick.reviews, pictures: pick.pictures, at: new Date().toISOString(), made: { ...(was?.made ?? {}), ...sources } } });
   return {
     batchId: batchId!, adIds,
-    templateFor: list.map(({ c }) => (c.rival != null ? pick.rivals[c.rival].asset : null)),
+    // Each ad is built on its competitor ad's layout: a screenshot the brand added, or the ad's own picture on Foreplay's link.
+    templateFor: list.map(({ c }) => { const r = c.rival != null ? pick.rivals[c.rival] : null; return r ? r.asset ?? (r.image ? `url:${r.image}` : null) : null; }),
     refs: list.map((_, i) => (pick.pictures.length ? pick.pictures[i % pick.pictures.length] : null)),
   };
 }
