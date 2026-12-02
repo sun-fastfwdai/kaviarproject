@@ -4,7 +4,7 @@ import "@xyflow/react/dist/style.css";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Background, BackgroundVariant, BaseEdge, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, useNodesState, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
+import { Background, BackgroundVariant, BaseEdge, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, useNodesState, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
 import { Icon, type IconName } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
 import { Modal } from "@/components/modal";
@@ -99,6 +99,18 @@ function Studio(props: Props) {
   const [signal, setSignal] = useState<Sig | null>(saved?.signal ? props.signals.find((x) => x.key === saved.signal!.key) ?? { ...saved.signal, group: "" } : null);
   const character = props.characters.find((c) => c.id === characterId) ?? null;
   const flow = useReactFlow<PipeNodeT, PipeEdgeT>();
+  const [tool, setTool] = useState<"select" | "hand">("select"); // move boxes, or only pan the canvas
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, [contenteditable=true], [role=dialog]")) return;
+      if (e.key === "v" || e.key === "V") setTool("select"); else if (e.key === "h" || e.key === "H") setTool("hand");
+      else if (e.key === "=" || e.key === "+") void flow.zoomIn({ duration: 150 }); else if (e.key === "-") void flow.zoomOut({ duration: 150 });
+      else if (e.key === "1" && e.shiftKey) void flow.fitView({ padding: 0.08, maxZoom: 1, duration: 200 });
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [flow]);
   const clear = useCallback(() => setWork(null), []);
 
   const chosen = picked.map((id) => rivals.find((r) => r.id === id)).filter((r): r is RivalPick => Boolean(r));
@@ -193,8 +205,9 @@ function Studio(props: Props) {
         <Inputs api={api} pickable={phase === "pick"} focus={focus} open={picker} rivalsTotal={rivals.filter((r) => !r.id.startsWith("asset:")).length} picsTotal={allPics.length} />
       <div style={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0 }}>
         <Ctx.Provider value={api}>
-          <ReactFlow<PipeNodeT, PipeEdgeT> nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodesConnectable={false} elementsSelectable={false}
-            panOnDrag panOnScroll zoomOnPinch zoomOnDoubleClick={false} fitView fitViewOptions={{ padding: 0.08, maxZoom: 1 }} minZoom={0.35} maxZoom={1.4} proOptions={{ hideAttribution: true }} style={{ background: "#F3F2EF" }}>
+          <ReactFlow<PipeNodeT, PipeEdgeT> nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodesConnectable={false} elementsSelectable={false} nodesDraggable={tool === "select"}
+            panOnDrag panOnScroll zoomOnPinch zoomOnDoubleClick={false} fitView fitViewOptions={{ padding: 0.08, maxZoom: 1 }} minZoom={0.35} maxZoom={1.4} proOptions={{ hideAttribution: true }} style={{ background: "#F3F2EF", cursor: tool === "hand" ? "grab" : undefined }}>
+            <Panel position="bottom-center"><CanvasTools tool={tool} setTool={setTool} /></Panel>
             <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#DEDBD6" />
             <Panel position="bottom-left">
               <div className="row g8" style={{ padding: "8px 12px", background: "#fff", borderRadius: 10, boxShadow: "0 0 0 1px var(--line)" }}>
@@ -217,6 +230,24 @@ function Studio(props: Props) {
       </Modal>}
       {picker === "signal" && <SignalPicker slug={slug} signals={props.signals} value={signal} onChange={setAim} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
+    </div>
+  );
+}
+
+/** The canvas toolbar: move boxes or only pan, zoom out and in (the figure goes back to 100%), and fit everything on screen. */
+function CanvasTools({ tool, setTool }: { tool: "select" | "hand"; setTool: (t: "select" | "hand") => void }) {
+  const rf = useReactFlow(), { zoom } = useViewport();
+  const btn: React.CSSProperties = { width: 30, height: 30, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" };
+  return (
+    <div className="row g2" role="toolbar" aria-label="Canvas" style={{ padding: 4, borderRadius: 12, background: "#fff", boxShadow: "0 0 0 1px var(--line), 0 6px 18px rgba(18,18,18,.08)" }}>
+      {([["pointer", "select", "Select and move (V)"], ["hand", "hand", "Pan (H)"]] as const).map(([icon, k, label]) => { const on = tool === k; return (
+        <button key={k} type="button" aria-label={label} aria-pressed={on} onClick={() => setTool(k)} className={on ? undefined : "hv"} style={{ ...btn, background: on ? "var(--ink)" : "transparent" }}><Icon name={icon} size={15} color={on ? "#fff" : "#55534F"} /></button>); })}
+      <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 4px" }} />
+      <button type="button" className="hv" aria-label="Zoom out (−)" onClick={() => void rf.zoomOut({ duration: 150 })} style={btn}><Icon name="minus" size={14} color="#55534F" /></button>
+      <button type="button" className="hv xs w5 tnum" aria-label="Back to 100%" onClick={() => void rf.zoomTo(1, { duration: 200 })} style={{ ...btn, width: 48 }}>{Math.round(zoom * 100)}%</button>
+      <button type="button" className="hv" aria-label="Zoom in (+)" onClick={() => void rf.zoomIn({ duration: 150 })} style={btn}><Icon name="plus" size={14} color="#55534F" /></button>
+      <span style={{ width: 1, height: 18, background: "var(--line)", margin: "0 4px" }} />
+      <button type="button" className="hv" aria-label="Fit everything (⇧1)" onClick={() => void rf.fitView({ padding: 0.08, maxZoom: 1, duration: 200 })} style={btn}><Icon name="squares" size={14} color="#55534F" /></button>
     </div>
   );
 }
