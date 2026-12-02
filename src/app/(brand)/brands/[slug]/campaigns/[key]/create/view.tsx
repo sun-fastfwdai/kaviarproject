@@ -371,12 +371,16 @@ function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: st
       </span>
       {r.text && <span style={{ fontSize: 12.5, lineHeight: "17px", color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" }}>{r.text}</span>}
       <AdMedia r={r} />
+      {r.tags && (r.tags.content.length > 0 || r.tags.emotions.length > 0) && <span className="row g4" style={{ flexWrap: "wrap" }}>
+        {r.tags.content.map((t) => <span key={t} className="xs" style={{ padding: "1px 7px", borderRadius: 99, background: "var(--tray)", color: "var(--ink-2)" }}>{t}</span>)}
+        {r.tags.emotions.slice(0, 2).map((t) => <span key={t} className="xs" style={{ padding: "1px 7px", borderRadius: 99, boxShadow: "inset 0 0 0 1px var(--line)", color: "var(--ink-3)" }}>{t}</span>)}
+      </span>}
       {(host || r.title) && <span className="col" style={{ padding: "6px 8px", borderRadius: 8, background: "var(--tray)", minWidth: 0 }}>
         {host && <span className="ell" style={{ fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--ink-3)" }}>{host}</span>}
         {r.title && <span className="xs w5 ell">{r.title}</span>}
       </span>}
       <span className="row between xs i3" style={{ minWidth: 0 }}>
-        <span className="ell">{sourceOf(r) === "yours" ? "Your screenshot" : SOURCE_NAME[sourceOf(r)]}</span>
+        <span className="ell">{sourceOf(r) === "yours" ? "Your screenshot" : r.pic === "foreplay" ? "Meta Ad Library · picture from Foreplay" : SOURCE_NAME[sourceOf(r)]}</span>
         <Icon name={r.kind === "video" ? "play" : r.kind === "carousel" ? "copy" : r.kind === "text" ? "file" : "image"} size={12} color="var(--ink-3)" />
       </span>
     </button>);
@@ -426,6 +430,11 @@ function DecodeSheet({ r, d, m, onAgain, onClose }: { r: RivalPick; d?: Decoded 
             : !ok ? <div className="col g8" style={{ padding: "60px 0", alignItems: "center" }}><span className="sm i2">Iris couldn’t read this ad</span><button type="button" className="btn sm" onClick={onAgain}>Try again</button></div>
             : <>
               {m && part("Meta Ad Library", <LibRecord m={m} />)}
+              {r.tags && part("Foreplay’s reading", <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                {([["Content", r.tags.content.join(", ")], ["Emotions", r.tags.emotions.join(", ")], ["Persona", r.tags.persona], ["Niche", r.tags.niches.join(", ")], ["Category", r.tags.category], ["Market", r.tags.market]] as const).filter(([, v]) => v).map(([k, v]) => (
+                  <div key={k} className="col g2" style={{ padding: "8px 10px", borderRadius: 8, background: "var(--tray)", minWidth: 0 }}><span className="xs i3">{k}</span><span className="sm w5 ell" title={v ?? undefined}>{v}</span></div>))}
+                {r.tags.targeting && <span className="xs i2" style={{ gridColumn: "1 / -1" }}>{r.tags.targeting}</span>}
+              </div>)}
               {part("Idea", <>{row("Angle", ok.angle)}{row("Hook", ok.hook)}{row("Audience", ok.audience)}{row("Proof", ok.proof)}{row("Why it ran", ok.why)}</>)}
               {part("Camera", <>{row("Shot", ok.camera.shot)}{row("Angle", ok.camera.angle)}{row("Light", ok.camera.light)}{row("Set", ok.camera.setting)}{row("Talent", ok.camera.talent)}{row("Movement", ok.camera.movement)}</>)}
               {part("Edit", <>
@@ -451,6 +460,7 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
   const [who, setWho] = useState<string | null>(null);
   const [kind, setKind] = useState<RivalPick["kind"] | null>(null);
   const [from, setFrom] = useState<Source | null>(null);
+  const [content, setContent] = useState<string | null>(null); // Foreplay's content type: Testimonial, UGC, Promotion…
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -459,7 +469,9 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
   const sources = SOURCES.map((k) => [k, base0.filter((r) => sourceOf(r) === k).length] as const).filter(([, c]) => c > 0);
   const base = base0.filter((r) => !from || sourceOf(r) === from);
   const kinds = (["image", "video", "carousel", "text"] as const).map((k) => [k, base.filter((r) => r.kind === k).length] as const).filter(([, c]) => c > 0);
-  const list = base.filter((r) => !kind || r.kind === kind).slice(0, 150);
+  const typed = base.filter((r) => !kind || r.kind === kind);
+  const contents = [...typed.reduce((m, r) => { for (const t of r.tags?.content ?? []) m.set(t, (m.get(t) ?? 0) + 1); return m; }, new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 7);
+  const list = typed.filter((r) => !content || r.tags?.content.includes(content)).slice(0, 150);
   const toggle = (id: string) => onPick(picked.includes(id) ? picked.filter((v) => v !== id) : picked.length >= MAX_RIVALS ? picked : [...picked, id]);
   const upload = async (f?: File) => {
     if (!f) return;
@@ -492,6 +504,10 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
               {k && <Icon name={k === "video" ? "play" : k === "carousel" ? "copy" : k === "text" ? "file" : "image"} size={11} />}{t}<span className="tnum i3" style={{ marginLeft: 4 }}>{c}</span></button>))}
         </div>}
         </div>
+        {contents.length > 0 && <div className="row g6" style={{ flexWrap: "wrap" }} title="Foreplay’s reading of each ad">
+          {([[null, "Any content", typed.length], ...contents.map(([t, c]) => [t, t, c] as const)] as const).map(([k, t, c]) => (
+            <button key={t} type="button" className="chip" style={{ height: 26, ...(content === k ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : {}) }} onClick={() => setContent(k)}>{t}<span className="tnum" style={{ marginLeft: 4, opacity: 0.6 }}>{c}</span></button>))}
+        </div>}
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
         {list.length === 0 ? <div className="col g6" style={{ padding: "30px 0", alignItems: "center" }}><span className="sm i2">No competitor ads yet</span><Link className="btn sm" href={`/brands/${slug}/competitors`}>Read your competitors’ ads<Icon name="arrow-r" size={11} /></Link></div>
           : <div style={{ maxHeight: "62vh", overflowY: "auto", padding: 2 }}><Masonry>

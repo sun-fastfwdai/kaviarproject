@@ -18,6 +18,8 @@ type RawAd = {
   display_format?: string | null; image?: string | null; video?: string | null; thumbnail?: string | null; full_transcription?: string | null;
   live?: boolean; started_running?: number | string | null; running_duration?: { days?: number } | number | null; publisher_platform?: string[]; link_url?: string | null; cards?: Card[] | null;
   timestamped_transcription?: unknown;
+  niches?: string[] | null; categories?: string[] | null; product_category?: string | null; market_target?: string | null; creative_targeting?: string | null;
+  emotional_drivers?: Record<string, number> | null; content_filter?: Record<string, number> | string | boolean | null; persona?: { age?: string; gender?: string } | null;
 };
 type RawBrand = { id: string; name?: string; url?: string; websites?: string[]; ads_count?: number; active_ads_count?: number };
 /** One competitor ad as Kaviar uses it. Media are Foreplay's links. */
@@ -25,7 +27,14 @@ export type FpAd = {
   id: string; brand: string; text: string; headline: string | null; cta: string | null; format: "image" | "video" | "carousel" | "other";
   image: string | null; video: string | null; transcript: string | null; days: number | null; live: boolean; platforms: string[]; link: string | null;
   cards?: string[]; // a carousel's card pictures, in order
+  fid?: string | null; // Foreplay's own id for the ad (its single-ad endpoint wants this one; "id" is Meta's Ad Library id)
+  tags?: FpTags | null; // how Foreplay categorises the ad
 };
+/**
+ * How Foreplay categorises an ad: its niche and product category, the kind of content (testimonial, UGC, promotion, before and after…),
+ * the emotions it plays on, the persona it shows and who it targets. Foreplay's own analysis — a reading, not a measurement.
+ */
+export type FpTags = { niches: string[]; category: string | null; market: string | null; targeting: string | null; content: string[]; emotions: string[]; persona: string | null };
 export type FpBrand = { at: string; id: string; name: string; ads: FpAd[] };
 
 let bearer: boolean | null = null; // Foreplay's examples send the key bare; its spec says Bearer — whichever it accepts is kept
@@ -49,6 +58,23 @@ const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j a
 export const plainText = (v: string) => v.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, " ").replace(/<[a-z/][^>]*$/i, " ")
   .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
   .replace(/\uFFFD/g, "").replace(/\s+/g, " ").trim();
+const CONTENT: Record<string, string> = { Facts_and_Stats: "Facts & stats", Features_and_Benefits: "Features & benefits", Promotion_and_Discount: "Promotion", Testimonial_Review: "Testimonial",
+  UGC: "UGC", Us_vs_Them: "Us vs them", Before_and_After: "Before & after", Podcast: "Podcast", Reasons_why: "Reasons why", Media_and_Press: "Press", Unboxing: "Unboxing",
+  Green_Screen: "Green screen", Holiday_Seasonal: "Seasonal" };
+const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+function tagsOf(a: RawAd): FpTags | null {
+  const cf = a.content_filter && typeof a.content_filter === "object" ? Object.entries(a.content_filter).filter(([k, v]) => CONTENT[k] && typeof v === "number" && v > 0) : [];
+  cf.sort((x, y) => y[1] - x[1]);
+  const content = cf.filter(([, v], i) => v >= 0.5 || (i === 0 && v >= 0.2)).slice(0, 3).map(([k]) => CONTENT[k]);
+  const ed = a.emotional_drivers && typeof a.emotional_drivers === "object" ? Object.entries(a.emotional_drivers).filter(([, v]) => typeof v === "number") : [];
+  const top = Math.max(1, ...ed.map(([, v]) => v));
+  const emotions = top > 1 ? ed.filter(([, v]) => v > 1).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k]) => cap(k)) : [];
+  const p = a.persona, persona = p && [p.gender, p.age].some((v) => v && v !== "unknown") ? [p.gender && p.gender !== "unknown" ? cap(p.gender) : null, p.age && p.age !== "unknown" ? p.age : null].filter(Boolean).join(" ") : null;
+  const niches = (a.niches ?? []).filter((v) => typeof v === "string" && v).map((v) => cap(v.replace(/[_-]+/g, " "))).slice(0, 3);
+  const category = (a.product_category ?? a.categories?.[0] ?? null)?.toString().replace(/[_-]+/g, " ") || null;
+  const t: FpTags = { niches, category: category ? cap(category) : null, market: a.market_target ? a.market_target.toUpperCase() : null, targeting: a.creative_targeting ? plainText(a.creative_targeting).slice(0, 200) : null, content, emotions, persona };
+  return niches.length || t.category || content.length || emotions.length || persona || t.targeting ? t : null;
+}
 const daysOf = (a: RawAd): number | null => {
   const rd = typeof a.running_duration === "number" ? a.running_duration : a.running_duration?.days;
   if (typeof rd === "number" && rd >= 0) return Math.round(rd);
@@ -67,6 +93,7 @@ function toAd(a: RawAd, brand: string): FpAd | null {
     image, video, transcript: a.full_transcription ? plainText(a.full_transcription).slice(0, 1500) : null,
     days: daysOf(a), live: a.live !== false, platforms: a.publisher_platform ?? [], link: a.link_url ?? null,
     cards: (a.cards ?? []).map((c) => c.image).filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 8),
+    fid: a.id && a.id !== id ? String(a.id) : null, tags: tagsOf(a),
   };
 }
 
@@ -85,7 +112,7 @@ async function findBrand(name: string, website?: string | null): Promise<RawBran
  */
 export async function fpCompetitorAds(brandId: string, name: string, website?: string | null): Promise<FpBrand | null> {
   if (!fpReady()) return null;
-  const k = `foreplay2:${name.toLowerCase().slice(0, 60)}`, was = await read<FpBrand>(brandId, k).catch(() => null);
+  const k = `foreplay3:${name.toLowerCase().slice(0, 60)}`, was = await read<FpBrand>(brandId, k).catch(() => null);
   if (was?.at && Date.now() - Date.parse(was.at) < KEEP) return was;
   const b = await findBrand(name, website);
   if (!b?.id) return null;
@@ -118,7 +145,21 @@ function timed(v: unknown): string | null {
   return lines.length ? lines.join("\n").slice(0, 3000) : null;
 }
 
-/** One ad, read fresh by its id (1 credit): today's media links, every card of a carousel, and the transcript with times. */
+/**
+ * A competitor's Facebook Page as Foreplay has it: its newest live ads with their pictures and videos (about 40 credits), kept three days.
+ * Used to put a picture to the Ad Library's ads — Meta's API gives their words and numbers, not the creative; the two share Meta's ad id.
+ */
+export async function fpPageAds(brandId: string, pageId: string, name: string): Promise<FpAd[]> {
+  if (!fpReady() || !/^\d{5,25}$/.test(pageId)) return [];
+  const k = `fppage:${pageId}`, was = await read<{ at: string; ads: FpAd[] }>(brandId, k).catch(() => null);
+  if (was?.at && Date.now() - Date.parse(was.at) < KEEP) return was.ads ?? [];
+  const raw = list<RawAd>(await get("/api/brand/getAdsByPageId", { page_id: pageId, order: "newest", live: true, limit: 40 }));
+  const ads = raw.map((a) => toAd(a, name)).filter((a): a is FpAd => Boolean(a && (a.image || a.video)));
+  await write(brandId, k, { at: new Date().toISOString(), ads } as unknown as Record<string, unknown>);
+  return ads;
+}
+
+/** One ad, read fresh by Foreplay's own id (1 credit): today's media links, every card of a carousel, and the transcript with times. */
 export async function fpAd(id: string): Promise<(FpAd & { timed: string | null }) | null> {
   if (!fpReady() || !/^[\w-]{1,80}$/.test(id)) return null;
   const j = await get<unknown>(`/api/ad/${encodeURIComponent(id)}`, {});

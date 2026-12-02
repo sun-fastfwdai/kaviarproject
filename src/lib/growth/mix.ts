@@ -17,7 +17,7 @@ import type { Mix, MixSource, PlanCard, SavedPlans } from "./plans-rules";
 import type { Quote } from "./reviews-rules";
 import { storeImages } from "../shopify/media";
 import { keepInstagramPost, type IgFeed } from "../meta/instagram";
-import { fpCompetitorAds, fpReady, imageOk, plainText } from "../research/foreplay";
+import { fpCompetitorAds, fpReady, imageOk, plainText, fpPageAds, type FpAd, type FpTags } from "../research/foreplay";
 import { decodeAd, direction, getDecoded } from "../research/decode";
 import { libBrief, libInfoSoon } from "../research/libinfo";
 import { getCompete } from "../seo/bench";
@@ -34,6 +34,9 @@ export type RivalPick = {
   image?: string | null; video?: string | null; // Foreplay's own links to the ad's picture (or a video's thumbnail) and video — shown from there, never copied
   says?: string | null; // what a video ad says, from Foreplay's transcript
   link?: string | null; // where the ad sends people
+  fid?: string | null; // Foreplay's own id for it, when Foreplay has it
+  tags?: FpTags | null; // how Foreplay categorises it (content type, emotions, persona, niche)
+  pic?: "foreplay" | null; // an Ad Library ad whose picture comes from Foreplay (same Meta ad id)
   cards?: string[]; // a carousel's card pictures (Foreplay's links)
 };
 /**
@@ -75,12 +78,29 @@ export async function mixInputs(brandId: string, product: string, key: string): 
   }
   // Foreplay, when its key is in: each competitor's longest-running ads with their real pictures, videos and transcripts — US ads included.
   if (fpReady()) {
+    // The Ad Library's ads come without their picture (Meta's API gives the words and numbers): Foreplay has the same ads by Meta's ad id,
+    // read per Facebook Page. Matched by id, else by the same opening words; shown from Foreplay's links.
+    const libs = [...out.values()].filter((r) => !r.id.startsWith("asset:") && !r.asset);
+    const pageIds = [...new Set(rows.flatMap((r) => ((r.rivals as RivalAds[]) ?? []).flatMap((x) => (x.ads ?? []).filter((a) => libs.some((l) => l.id === a.id)).map((a) => a.pageId))).filter((v): v is string => Boolean(v)))].slice(0, 6);
+    const byPage = await Promise.all(pageIds.map((id) => fpPageAds(brandId, id, "").catch(() => [] as FpAd[])));
+    const fpById = new Map<string, FpAd>(), fpByWords = new Map<string, FpAd>();
+    for (const a of byPage.flat()) { fpById.set(a.id, a); const w = clean(a.text, 600).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 40); if (w.length >= 20) fpByWords.set(w, a); }
+    const groupIds = new Map(rows.flatMap((r) => ((r.rivals as RivalAds[]) ?? []).flatMap((x) => (x.ads ?? []).map((a) => [a.id, a.ids ?? [a.id]] as const))));
+    for (const l of libs) {
+      const f = (groupIds.get(l.id) ?? [l.id]).map((i) => fpById.get(i)).find(Boolean) ?? fpByWords.get(l.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 40));
+      if (!f) continue;
+      out.set(l.id, { ...l, kind: f.format === "other" ? (f.video ? "video" : "image") : f.format, image: f.image, video: f.video, cards: f.cards ?? [], says: f.transcript ? clean(f.transcript, 600) : null, link: f.link, fid: f.fid ?? null, tags: f.tags ?? null, pic: "foreplay" });
+    }
     const sites = (await getCompete(brandId).catch(() => null))?.rivals ?? [];
     const names = [...new Set([...sites.map((r) => r.name), ...rows.flatMap((r) => ((r.rivals as RivalAds[]) ?? []).map((x) => x.name))])].slice(0, 5);
     const found = await Promise.all(names.map((n) => fpCompetitorAds(brandId, n, sites.find((r) => r.name === n)?.url ?? null).catch(() => null)));
     for (const b of found) for (const a of b?.ads ?? []) {
       const p: Omit<RivalPick, "proven"> = { id: `fp:${a.id}`, page: clean(a.brand, 60), text: clean(a.text || a.transcript, 600), title: clean(a.headline, 120) || null, days: a.days, running: a.live, reach: null,
-        asset: null, kind: a.format === "other" ? (a.video ? "video" : a.image ? "image" : "text") : a.format, image: a.image, video: a.video, says: a.transcript ? clean(a.transcript, 600) : null, link: a.link, cards: a.cards ?? [] };
+        asset: null, kind: a.format === "other" ? (a.video ? "video" : a.image ? "image" : "text") : a.format, image: a.image, video: a.video, says: a.transcript ? clean(a.transcript, 600) : null, link: a.link, cards: a.cards ?? [],
+        fid: a.fid ?? null, tags: a.tags ?? null };
+      // The same ad already listed from the Ad Library (same Meta id): one card, with Meta's numbers and Foreplay's picture and tags.
+      const twin = out.get(a.id);
+      if (twin) { if (!twin.image && !twin.asset) out.set(a.id, { ...twin, kind: p.kind, image: p.image, video: p.video, cards: p.cards, says: p.says, link: p.link, fid: p.fid, tags: p.tags, pic: "foreplay" }); else if (!twin.tags) out.set(a.id, { ...twin, tags: p.tags, fid: p.fid }); continue; }
       if (!out.has(p.id) && (p.image || p.text.length >= 12)) out.set(p.id, { ...p, proven: (p.days ?? 0) >= PROVEN_DAYS });
     }
   }
@@ -149,7 +169,7 @@ export async function writeMix(brandId: string, memberId: string, p: PlanCard, p
   });
   const out = await ask("remy", {
     system: `You are Remy, Kaviar's creative director. You write ${combos.length} static Facebook and Instagram ads for one campaign of a brand. The brand chose what to build them from, and each ad has its own recipe in "ads":
-- competitorAd: an ad a competitor kept paying for (it ran for the days shown — the nearest public sign it sells). Take its STRUCTURE only: the kind of hook (a question, a blunt claim, a problem called out, a number, a routine), its angle and the order of its ideas. Never copy its sentences, brand, product, claims or offer. When its picture is shown, this ad's picture will be built on that layout — write words that fit it. "decoded" is Iris's breakdown of it — its angle, hook, proof, camera, edit beats and layout: build this ad's hook on the same kind of opening and its angle on the same kind of idea, for this brand's product. "metaAdLibrary" is Meta's own record of who that ad reached in the EU and UK (by age and gender, where, what was targeted): when it is there, write for the people it actually reached, and let the "audience" line match them where this brand's product suits them.
+- competitorAd: an ad a competitor kept paying for (it ran for the days shown — the nearest public sign it sells). Take its STRUCTURE only: the kind of hook (a question, a blunt claim, a problem called out, a number, a routine), its angle and the order of its ideas. Never copy its sentences, brand, product, claims or offer. When its picture is shown, this ad's picture will be built on that layout — write words that fit it. "decoded" is Iris's breakdown of it — its angle, hook, proof, camera, edit beats and layout: build this ad's hook on the same kind of opening and its angle on the same kind of idea, for this brand's product. "foreplayTags" is Foreplay's reading of it (the kind of content — testimonial, UGC, promotion…, the emotions it plays on, the persona it shows): use the same kind of content and emotional driver where they suit this product. "metaAdLibrary" is Meta's own record of who that ad reached in the EU and UK (by age and gender, where, what was targeted): when it is there, write for the people it actually reached, and let the "audience" line match them where this brand's product suits them.
 - review: what a real customer said about this brand. When "mayQuote" is true (the brand's own store published it), use it as the proof: quote at most 14 of their words exactly, in quotation marks, in the primary text. When it is false (a public site such as Trustpilot or Reddit), take its point as the proof but say it in the ad's own words — no quotation marks, never name the site or the person. Never change, merge or invent what a customer said; never add a name or a star rating.
 - review with "need" instead of words: something competitors' buyers praise, complain about or still want. This ad answers that need for this brand's product — in the ad's own words, never naming or hinting at the competitor or its buyers.
 - With neither, choose a distinct angle yourself.
@@ -159,7 +179,7 @@ Rules: this brand's product and facts only; no medical, cure or guaranteed-resul
       brand: ctx.brand, product: p.c.product, campaign: { title: p.title, why: p.why, audience: p.c.why },
       guidelines: pick.note || null, lessonsFromRejectedAds: ctx.rejected, whatWinsForThisBrand: ctx.lessons, market,
       ads: combos.map((c, i) => ({ ad: i + 1, format: pick.formats?.[i] === "carousel" ? "carousel" : "static",
-        competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}), ...(decodes[c.rival] ? { decoded: direction(decodes[c.rival]) } : {}), ...(libBrief(metas[c.rival]) ? { metaAdLibrary: libBrief(metas[c.rival]) } : {}) } : null,
+        competitorAd: c.rival != null ? { label: letter(c.rival), page: pick.rivals[c.rival].page, ranDays: pick.rivals[c.rival].days, stillRunning: pick.rivals[c.rival].running, text: pick.rivals[c.rival].text, title: pick.rivals[c.rival].title, ...(pick.rivals[c.rival].says ? { videoSays: pick.rivals[c.rival].says } : {}), ...(decodes[c.rival] ? { decoded: direction(decodes[c.rival]) } : {}), ...(libBrief(metas[c.rival]) ? { metaAdLibrary: libBrief(metas[c.rival]) } : {}), ...(pick.rivals[c.rival].tags ? { foreplayTags: pick.rivals[c.rival].tags } : {}) } : null,
         review: c.review != null ? (pick.reviews[c.review].kind === "need" ? { need: pick.reviews[c.review].text } : { words: pick.reviews[c.review].text, mayQuote: pick.reviews[c.review].quotable, from: pick.reviews[c.review].source }) : null })),
     }) }],
     schema: MixOut,
