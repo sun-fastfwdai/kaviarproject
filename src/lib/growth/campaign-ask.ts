@@ -103,6 +103,12 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
     if (p.one) out.product = p.one; else if (p.some.length) out.products = p.some;
   }
   // The rest is the brief, unless it only answered the question (a bare "yes", "ok", an audience or product picked by its name).
+  // Greetings and "I want to create a campaign" say nothing the ads can use; a stray "@" from the product menu neither.
+  t = t.replace(/(^|\s)@(?=\s|$)/g, " ")
+    .replace(/\b(?:hi|hello|hey|hiya|please|pls|thanks|thank you)\b[\s,!.]*/gi, " ")
+    .replace(/\b(?:i|we)\s*(?:'d| would)? ?(?:want|wanna|need|like|would like) to\b|\b(?:can|could) you\b|\blet'?s\b/gi, " ")
+    .replace(/\b(?:create|start|make|set up|setup|run|launch|build)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|new\s+|one\s+)*(?:ad\s+)?campaigns?\b/gi, " ")
+    .replace(/\b(?:a\s+)?new campaign\b/gi, " ");
   let rest = t.replace(/\s+/g, " ").trim();
   for (let k = 0; k < 4; k++) rest = rest.replace(/^[\s,.;:–—-]+|[\s,.;:–—-]+$/g, "").replace(/(?:^|[\s,])(?:for|to|with|and|at|on|over|in|of)$/i, "").replace(/^(?:and|to|for|with)\s/i, "").trim();
   const filler = /^(?:(?:ok|okay|yes|yep|sure|fine|great|perfect|thanks|thank you|please|go|go ahead|do it|for|to|and|with|run it|let'?s go|sounds good)\b[\s,.!]*)+$/i;

@@ -175,7 +175,7 @@ export function PlanTab({ slug, id, row, running, onMarket }: { slug: string; id
         <AgentFace kind="analyst" size={18} />
         <span className="col g4" style={{ maxWidth: 860 }}>
           <p className="i1" style={{ margin: 0, fontSize: 16, lineHeight: "25px", letterSpacing: "-0.01em" }}><Figures text={plan.summary} /></p>
-          <span className="xs i3">Static product ads first: cheap to make, so the budget tests the message. When one wins, make UGC clips for it in <Link className="lnk i2" href={`/brands/${slug}/creative/shoots`}>Shoots</Link>.</span>
+          <span className="xs i3">Static product ads first: cheap to make, so the budget tests the message. When one wins, make UGC clips for it in <Link className="lnk i2" href={`/brands/${slug}/campaigns/new`}>a new campaign</Link>.</span>
         </span>
       </div>
       {plan.hypotheses && plan.hypotheses.length > 0 && (

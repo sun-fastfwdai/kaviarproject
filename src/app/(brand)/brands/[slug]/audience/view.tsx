@@ -206,7 +206,7 @@ function NewTest({ slug, kind, batches, videos, preselect, hasBench, onStarted }
             ); })}
           </div>
         </div>
-      ) : <span className="xs i3">No videos yet — <Link className="lnk" href={`/brands/${slug}/creative/shoots`}>make one in Shoots</Link> first</span>}
+      ) : <span className="xs i3">No videos yet — <Link className="lnk" href={`/brands/${slug}/campaigns/new`}>make one in a campaign</Link> first</span>}
       <div className="row g10" style={{ flexWrap: "wrap" }}>
         {hasBench && !focused && <label className="row g6 xs i2" style={{ cursor: "pointer" }}><input type="checkbox" checked={bench} onChange={(e) => setBench(e.target.checked)} />Add your best live Meta ad as the bar to beat</label>}
         <span className="fill" />

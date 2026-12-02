@@ -70,3 +70,11 @@ describe("the brief keeps only what the ads should say", () => {
     expect(r.note).toBe("Christmas gift ads for the sun screen");
   });
 });
+
+describe("small talk is not a brief", () => {
+  it("drops greetings, 'I want to create a campaign' and a stray @", () => {
+    expect(readAsk("hi i want to create a campaign", o).note).toBe("");
+    expect(readAsk("hey, can you make a new campaign @", o).note).toBe("");
+    expect(readAsk("hi! I'd like to start a campaign — lead with free shipping", o).note).toMatch(/^lead with free shipping$/i);
+  });
+});

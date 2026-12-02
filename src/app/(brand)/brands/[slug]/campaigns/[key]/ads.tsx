@@ -31,6 +31,7 @@ export function useAds({ slug, planKey, title, brief, ads, count, onWork, onErro
   const run = (what: string, f: () => Promise<{ error?: string } | void>, done?: string) => { setDoing(what); fail(null); start(async () => { const r = await f(); if (r && r.error) { fail(r.error); onWork({ done: r.error, bad: true }); } else { router.refresh(); onChanged?.(); if (done) onWork({ done }); } setDoing(null); }); };
   const toReview = ads.filter((x) => x.status === "review");
   return {
+    planKey,
     busy, doing, note, setNote, shootNew, setShootNew, toReview, count,
     keepNote: () => { if (note !== brief.note) void saveBrief(slug, planKey, note, shootNew); },
     addRefs: (files: File[]) => { if (!files.length) return; run("ref", async () => { for (const f of files.slice(0, 8)) { const fd = new FormData(); fd.set("file", f); const r = await addReference(slug, planKey, fd); if (r.error) return r; } }); },
@@ -77,8 +78,8 @@ export function useAds({ slug, planKey, title, brief, ads, count, onWork, onErro
 export type AdsMaker = ReturnType<typeof useAds>;
 
 const label = { fontSize: 12, fontWeight: 500 } as const;
-export function AdsBlock({ m, base, stage, locked, ads, brief, productPhoto, product, batchId, heading = "Its ads", extra, placed, plain = false }: {
-  product?: string | null; // what the campaign sells — Shoots opens on it
+export function AdsBlock({ m, base, stage, locked, ads, brief, productPhoto, batchId, heading = "Its ads", extra, placed, plain = false }: {
+  product?: string | null; // what the campaign sells
   plain?: boolean; // only the ads and their yes/no — the studio's thread has its own place to say what Remy works from
   m: AdsMaker; base: string; stage: Stage; locked: boolean; ads: PlanAd[]; brief: PlanExtras["brief"]; productPhoto: string | null; batchId: string | null; heading?: string; extra?: React.ReactNode;
   placed?: Record<string, string>; // the plan's ads already on Meta, by ad
@@ -152,7 +153,7 @@ export function AdsBlock({ m, base, stage, locked, ads, brief, productPhoto, pro
               </div>
             </div>))}
         </div>}
-      {pick && batchId && <StudioPictures m={m} n={ads.length} shoot={`${base}/creative/shoots?batch=${batchId}&layout=static&n=${Math.min(9, ads.length)}&plan=1${product ? `&product=${encodeURIComponent(product)}` : ""}`} onClose={() => setPick(false)} />}
+      {pick && batchId && <StudioPictures m={m} n={ads.length} shoot={`${base}/campaigns/${encodeURIComponent(m.planKey)}/create`} onClose={() => setPick(false)} />}
     </div>
   );
 }
@@ -165,9 +166,9 @@ function StudioPictures({ m, n, shoot, onClose }: { m: AdsMaker; n: number; shoo
   useEffect(() => { let live = true; void load().then((l) => { if (live) setList(l); }).catch(() => { if (live) setList([]); }); return () => { live = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps -- asked once, when the dialog opens
   const toggle = (id: string) => setOn((v) => (v.includes(id) ? v.filter((x) => x !== id) : v.length < 12 ? [...v, id] : v));
   return (
-    <Modal icon={<Icon name="image" size={16} />} title="Pictures for these ads" sub={`${n} ad${n === 1 ? "" : "s"} · from your Creative studio`} onClose={onClose} width={640}
+    <Modal icon={<Icon name="image" size={16} />} title="Pictures for these ads" sub={`${n} ad${n === 1 ? "" : "s"} · from your pictures`} onClose={onClose} width={640}
       footer={<>
-        <Link className="btn sm" href={shoot} title="The studio shoots your real product in a look you pick, one picture for each ad. Each picture is charged by the image service — you see the price before it runs."><Icon name="plus" size={12} />Shoot new ones</Link>
+        <Link className="btn sm" href={shoot} title="The campaign’s ads pipeline makes new ads from your product, competitor ads that kept running and what customers say. You see the price before it runs."><Icon name="plus" size={12} />Make new ones</Link>
         <span className="fill" />
         <button type="button" className="btn quiet sm" onClick={onClose}>Cancel</button>
         <button type="button" className="btn dark sm" disabled={!on.length || m.busy} onClick={() => m.wear(on, onClose)}>{m.doing === "wear" ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : <Icon name="check" size={12} color="#fff" />}{on.length ? `Use ${on.length} on these ads` : "Use on these ads"}</button>

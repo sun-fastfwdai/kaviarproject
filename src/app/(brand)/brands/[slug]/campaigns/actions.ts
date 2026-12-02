@@ -346,13 +346,19 @@ export async function saveBrief(slug: string, key: string, note: string, shoot: 
   fresh(slug);
 }
 
-/** Pictures sent in the New campaign chat: picked for the campaign's ads, so the pipeline opens with them in "Your pictures". */
-export async function pickPictures(slug: string, key: string, ids: string[]): Promise<void> {
+/**
+ * What the New campaign chat brought in, picked for the campaign's ads in one save: competitor ads to build on, what customers say, and
+ * the pictures sent in the chat — so the ads pipeline opens wired. Anything can still be changed there.
+ */
+export async function prefillMix(slug: string, key: string, v: { rivals: string[]; reviews: Quote[]; pictures: string[] }): Promise<void> {
   await requireMember();
-  const brand = await getBrand(slug), ok = ids.filter((v) => /^[0-9a-f-]{36}$/i.test(v)).slice(0, 3);
-  if (!ok.length) return;
+  const brand = await getBrand(slug);
+  const rivals = v.rivals.filter((x) => typeof x === "string" && /^[\w:.-]{1,120}$/.test(x)).slice(0, 4);
+  const reviews: Quote[] = v.reviews.filter((q) => q && typeof q.text === "string").slice(0, 4).map((q) => ({ text: q.text.slice(0, 400), source: String(q.source ?? "").slice(0, 80), url: typeof q.url === "string" ? q.url.slice(0, 400) : null, stars: typeof q.stars === "number" ? q.stars : null, quotable: Boolean(q.quotable), ...(q.kind ? { kind: q.kind } : {}) }));
+  const pictures = v.pictures.filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 3);
+  if (!rivals.length && !reviews.length && !pictures.length) return;
   const mix = (await read<SavedPlans>(brand.id, "plans"))?.plans?.[key]?.mix;
-  await savePlanChoice(brand.id, key, { mix: { rivals: mix?.rivals ?? [], reviews: mix?.reviews ?? [], pictures: ok } });
+  await savePlanChoice(brand.id, key, { mix: { rivals: rivals.length ? rivals : mix?.rivals ?? [], reviews: reviews.length ? reviews : mix?.reviews ?? [], pictures: pictures.length ? pictures : mix?.pictures ?? [] } });
 }
 
 // ---------------------------------------------------------------- the studio: "make ads for this"
