@@ -8,7 +8,7 @@ export type AskAudience = { key: string; label: string; kind: "cold" | "lookalik
 export type AdKind = "static" | "carousel" | "video";
 export type Field = "product" | "audience" | "daily" | "days" | "format";
 export type Draft = { product: string | null; audience: string | null; daily: number | null; days: number | null; format: AdKind | null; name: string; note: string };
-export type Read = Partial<Omit<Draft, "note">> & { note: string; total?: number; products?: string[] }; // products: a word fits more than one
+export type Read = Partial<Omit<Draft, "note">> & { note: string; total?: number; products?: string[]; intent?: "ad" }; // products: a word fits more than one; intent: asked for an ad, not a campaign
 
 export const EMPTY: Draft = { product: null, audience: null, daily: null, days: null, format: null, name: "", note: "" };
 export const RUNS = [7, 14, 28] as const;
@@ -58,6 +58,10 @@ function productIn(t: string, products: AskProduct[]): { one: string | null; som
 export function readAsk(text: string, o: { products: AskProduct[]; audiences: AskAudience[]; asking?: Field | null }): Read {
   let t = ` ${text.replace(/\s+/g, " ").trim()} `;
   const out: Read = { note: "" };
+  // "I want to create an ad for it", "make a video ad", "an ad showing the texture" — an ad, not a campaign. An ad lives in a campaign,
+  // so the chat asks which one; a message that also sets who sees it or a budget is plainly a new campaign.
+  const AD = String.raw`(?:ads?|adverts?|creatives?)`;
+  const wantsAd = !/\bcampaigns?\b/i.test(text) && (new RegExp(String.raw`\b(?:create|make|do|build|design|want|need|get)\b[^.?!]{0,40}?\b${AD}\b`, "i").test(text) || new RegExp(String.raw`\b(?:an?|one|some|new|more)\s+(?:\w+\s+){0,2}${AD}\b`, "i").test(text));
 
   // @Title — the longest title first, so "@Serum 40ml" isn't read as "@Serum".
   for (const p of [...o.products].sort((a, b) => b.title.length - a.title.length)) {
@@ -105,6 +109,8 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
   for (const [re, k] of kind) { const m = re.exec(t); if (m) { out.format = k; t = t.replace(m[0], " "); break; } }
   if (!out.format && o.asking === "format" && /^\s*(?:an?\s+)?(?:images?|static|stills?|photos?|pictures?|single)\s*$/i.test(t)) { out.format = "static"; t = " "; }
 
+  if (wantsAd) t = t.replace(/\b(?:create|make|build|design|get)\b/gi, " ").replace(/\bfor\s+(?:it|this|that|them)\b/gi, " ").replace(new RegExp(String.raw`\b(?:(?:an?|one|some|new|more)\s+)?${AD}\b`, "gi"), " ");
+
   // The audience is a setting, so its words leave the brief ("…, to new people").
   const aud = audienceIn(t, o.audiences);
   if (aud) { out.audience = aud.key; t = t.replace(aud.at, " "); }
@@ -124,6 +130,7 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
   const filler = /^(?:(?:ok|okay|yes|yep|sure|fine|great|perfect|thanks|thank you|please|go|go ahead|do it|for|to|and|with|run it|let'?s go|sounds good)\b[\s,.!]*)+$/i;
   const onlyPick = (out.audience || out.product) && rest.split(/\s+/).length <= 4 && !/\b(ad|ads|say\w*|show\w*|lead\w*|angle|hook|gift|offer|sale|launch|feature\w*|highlight\w*|focus\w*)\b/i.test(rest);
   out.note = !rest || filler.test(rest) || onlyPick ? "" : rest.slice(0, 600);
+  if (wantsAd && !out.audience && out.daily == null && out.days == null && out.total == null) out.intent = "ad";
   return out;
 }
 

@@ -95,3 +95,19 @@ describe("the kind of ads", () => {
     expect(readAsk("image", o).format).toBeUndefined();
   });
 });
+
+describe("asked for an ad, not a campaign", () => {
+  it("knows an ad from a campaign and keeps the ask out of the brief", () => {
+    const a = readAsk("@Avocool-2.6 Sun Screen Serum 40ml I want to create a ad for it", o);
+    expect(a).toMatchObject({ intent: "ad", product: "Avocool-2.6 Sun Screen Serum 40ml", note: "" });
+    const v = readAsk("make a video ad for @Biotech Ampoule", o);
+    expect(v).toMatchObject({ intent: "ad", format: "video", product: "Biotech Ampoule", note: "" });
+    expect(readAsk("an ad showing the texture", o)).toMatchObject({ intent: "ad", note: "showing the texture" });
+  });
+  it("a campaign, or a message with a budget or an audience, is a new campaign", () => {
+    expect(readAsk("create a campaign with a video ad", o).intent).toBeUndefined();
+    expect(readAsk("make video ads, $20 a day for 14 days", o).intent).toBeUndefined();
+    expect(readAsk("video ads for @Biotech Ampoule showing the texture", o).intent).toBeUndefined();
+    expect(readAsk("Christmas gift ads for the sun screen, $40 a day to new people", o).intent).toBeUndefined();
+  });
+});

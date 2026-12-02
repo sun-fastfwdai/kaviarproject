@@ -20,7 +20,7 @@ import { autoName, dailyChoices, EMPTY, merge, MIN_TOTAL, nextField, readAsk, RU
  */
 type Product = { title: string; price: string; stock: number; image: string | null };
 type Audience = AskAudience & { size: number | null };
-type Opt = { label: string; sub?: string; image?: string | null; icon?: IconName; set: Partial<Draft> };
+type Opt = { label: string; sub?: string; image?: string | null; icon?: IconName; set: Partial<Draft>; go?: string; fresh?: boolean }; // go: open that campaign; fresh: make a new one
 type Turn = { who: "you"; text: string; pics?: string[] } | { who: "remy"; text: string; bad?: boolean; options?: Opt[]; ask?: Field } | { who: "card" } | { who: "sources"; key: string; pics: string[] };
 type Pending = { file: File; url: string };
 const MAX_PICS = 3; // the ads pipeline works from three of the brand's pictures
@@ -57,6 +57,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
   const [sent, setSent] = useState<Pending[]>([]); // sent in the chat: kept for the campaign's ads
   const [working, setWorking] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null); // the campaign's key, once made
+  const [where, setWhere] = useState<"new" | "old" | null>(null); // asked for an ad: in a new campaign, or one they have
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ q: string; from: number; up: boolean; room: number } | null>(null);
   const [hi, setHi] = useState(0);
@@ -99,19 +100,19 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
   const QUESTION: Record<Field, string> = { product: "Which product is it for?", audience: "Who should see it?", daily: "How much a day?", days: "For how long?", format: "What kind of ads?" };
   const ask = (f: Field, d: Draft, lead = "") => { setAsking(f); say({ who: "remy", text: `${lead}${QUESTION[f]}`, options: options(f, d), ask: f }); };
   const heard = (r: Read) => [r.product, r.audience && aud(r.audience)?.label.split(" · ")[0], r.daily && `${usd(r.daily)} a day`, r.total && `${usd(r.total)} in all`, r.days && `${r.days} days`, r.format && `${kindOf(r.format)?.label} ads`, r.name && `“${r.name}”`, r.note && !r.product && !r.audience && !r.daily && !r.days && !r.total && !r.format && !r.name && "Noted for the ads"].filter(Boolean).join(" · ");
-  const respond = (d: Draft, r?: Read) => {
+  const respond = (d: Draft, r?: Read, pre = "") => {
     if (r?.products?.length && !d.product) {
       setAsking("product");
       say({ who: "remy", text: "Which one?", ask: "product", options: r.products.map((t) => prod(t)).filter((p): p is Product => Boolean(p)).map((p) => ({ label: p.title, sub: p.price, image: p.image, set: { product: p.title } })) });
       return;
     }
-    const got = r ? heard(r) : "", lead = got ? `${got}. ` : "";
+    const got = r ? heard(r) : "", lead = `${pre}${got ? `${got}. ` : ""}`;
     const f = nextField(d);
     if (f) { ask(f, d, lead); return; }
     if ((d.daily ?? 0) * (d.days ?? 0) < MIN_TOTAL) { ask("daily", d, `${lead}That’s ${usd((d.daily ?? 0) * (d.days ?? 0))} in all — a campaign needs ${usd(MIN_TOTAL)} at least. `); return; }
     // One card, always the newest turn: it moves down as the conversation goes on.
     setAsking(null);
-    setTurns((cur) => [...cur.filter((t) => t.who !== "card"), { who: "remy" as const, text: got ? `${got}. Here’s the campaign — change anything, or create it.` : "Here’s the campaign — change anything, or create it." }, { who: "card" }]);
+    setTurns((cur) => [...cur.filter((t) => t.who !== "card"), { who: "remy" as const, text: `${lead}Here’s the campaign — change anything, or create it.` }, { who: "card" }]);
   };
 
   const send = (words?: string) => {
@@ -122,11 +123,30 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     setErr(null);
     const r = readAsk(q, { products, audiences, asking });
     const d = merge(draft, r);
-    setDraft(d); respond(d, r);
+    setDraft(d);
+    if (r.intent === "ad" && !where && !d.audience && !d.daily && !d.days) { placeAd(d, r); return; }
+    respond(d, r);
   };
-  const answer = (o: Opt) => { if (locked) return; say({ who: "you", text: o.label }); const d = { ...draft, ...o.set }; setDraft(d); respond(d); };
+  // An ad lives inside a campaign: offer a new one, or the campaigns it already has (for that product, when one was named).
+  const placeAd = (d: Draft, r: Read) => {
+    const mine = d.product ? campaigns.filter((c) => c.product === d.product) : campaigns;
+    if (!mine.length) { setWhere("new"); respond(d, r, d.product ? "It has no campaign yet — ads live inside one, so here’s a new one. " : "Ads live inside a campaign — here’s a new one. "); return; }
+    const kind = d.format ? `?kind=${d.format}` : "";
+    setAsking(null);
+    say({ who: "remy", text: `${heard(r) ? `${heard(r)}. ` : ""}Ads live inside a campaign — make a new one, or add it to one you have?`, options: [
+      { label: "New campaign", sub: "Who sees it and the budget, then the ads", icon: "plus", set: {}, fresh: true },
+      ...mine.slice(0, 4).map((c) => ({ label: c.title, sub: [c.onMeta ? "On Meta" : "Draft", c.ads ? `${c.ads} ads` : "No ads yet", !d.product && c.product].filter(Boolean).join(" · "), image: prod(c.product)?.image ?? null, set: {}, go: `/brands/${slug}/campaigns/${encodeURIComponent(c.key)}/create${kind}` })),
+    ] });
+  };
+  const answer = (o: Opt) => {
+    if (locked) return;
+    say({ who: "you", text: o.label });
+    if (o.go) { setWhere("old"); say({ who: "remy", text: "Opening its ads pipeline — the new ad is made there." }); router.push(o.go); return; }
+    if (o.fresh) { setWhere("new"); respond(draft, undefined, "A new campaign first — its ads are made right after. "); return; }
+    const d = { ...draft, ...o.set }; setDraft(d); respond(d);
+  };
   const change = (f: Field) => { if (!locked) ask(f, draft); };
-  const reset = () => { setTurns([]); setDraft(EMPTY); setAsking(null); setSent([]); setFiles([]); setText(""); setErr(null); setCreated(null); };
+  const reset = () => { setTurns([]); setDraft(EMPTY); setAsking(null); setWhere(null); setSent([]); setFiles([]); setText(""); setErr(null); setCreated(null); };
 
   const create = async () => {
     const d = draft, p = prod(d.product);
@@ -268,6 +288,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
                           {o.image !== undefined && <Pic src={o.image} size={34} />}
                           {o.icon && <span style={{ width: 34, height: 34, borderRadius: 9, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={o.icon} size={15} color="#5F5D59" /></span>}
                           <span className="col" style={{ lineHeight: 1.25, minWidth: 0 }}><span className="sm w5" style={{ maxWidth: 280 }}>{o.label}</span>{o.sub && <span className="xs i3" style={{ maxWidth: 280 }}>{o.sub}</span>}</span>
+                          {o.go && <Icon name="arrow-r" size={12} color="var(--ink-3)" />}
                         </button>))}
                       {t.ask === "product" && products.length > 4 && <button type="button" onClick={openMenu} className="row g6 sm" style={{ minHeight: 44, padding: "5px 14px", borderRadius: 14, color: "var(--ink-2)", boxShadow: "0 0 0 1px var(--line-2)", background: "transparent" }}><span className="w5">@</span>Another product</button>}
                     </div>}

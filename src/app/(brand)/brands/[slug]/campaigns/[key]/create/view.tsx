@@ -30,7 +30,7 @@ import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPictu
 type Props = {
   slug: string; planKey: string; title: string; product: string; price: number; image: string | null; back: string; ai: boolean; audience: string; currency: string;
   frame: number | null; clipSecond: number | null; // what one video frame and one second of film cost
-  rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; note: string; each: number | null;
+  rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; kind: Format | null; note: string; each: number | null;
   identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
   competitors: string[]; // the brand's competitors by name, to learn from their buyers' reviews
   characters: Character[]; signals: Sig[]; sheetPrice: number | null; // people for the ads, and the numbers the ads can aim at
@@ -123,7 +123,7 @@ function Studio(props: Props) {
   useEffect(() => { for (const r of chosen) if (!asked.current.has(r.id)) void decode(r); }, [chosen, decode]);
   const n = count ?? mixCount(chosen.length, reviews.length), combos = mixCombos(chosen.length, reviews.length, n);
   // The kind of ads chosen in the chat; else one built on a competitor's carousel starts as a carousel.
-  const formatOf = (i: number): Format => formats[i] ?? (saved?.format ? saved.format : combos[i]?.rival != null && chosen[combos[i].rival!]?.kind === "carousel" ? "carousel" : "static");
+  const formatOf = (i: number): Format => formats[i] ?? props.kind ?? (saved?.format ? saved.format : combos[i]?.rival != null && chosen[combos[i].rival!]?.kind === "carousel" ? "carousel" : "static");
   const pictures_n = combos.reduce((a, _, i) => a + (formatOf(i) === "carousel" ? 3 : formatOf(i) === "video" ? 0 : 1), 0);
   const videos_n = combos.filter((_, i) => formatOf(i) === "video").length;
   const cost = each != null ? each * pictures_n + videos_n * BEATS * ((props.frame ?? each) + BEAT_SECONDS * (props.clipSecond ?? 0)) : null;
