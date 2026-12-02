@@ -378,12 +378,12 @@ export async function createCharacter(slug: string, input: { name: string; descr
   return makeCharacter(brand.id, me.id, { name: input.name.trim(), description: input.description.trim() });
 }
 
-export async function suggestCasting(slug: string, input: { signal?: string | null; product?: string | null; talent?: string[] }): Promise<{ name?: string; description?: string; error?: string }> {
+export async function suggestCasting(slug: string, input: { signal?: string | null; product?: string | null; talent?: string[] }): Promise<{ name?: string; description?: string; why?: string; error?: string }> {
   await requireMember();
   if (!aiReady()) return { error: "Remy needs the Claude API key." };
   const brand = await getBrand(slug);
   // Who Iris saw on camera in the winning ads, as the casting brief (short plain lines only).
-  const talent = (Array.isArray(input.talent) ? input.talent : []).filter((t) => typeof t === "string").map((t) => t.slice(0, 300)).slice(0, 4);
+  const talent = (Array.isArray(input.talent) ? input.talent : []).filter((t) => typeof t === "string").map((t) => t.slice(0, 700)).slice(0, 4);
   const r = await suggestCharacter(brand.id, { signal: input.signal, product: input.product, talent });
   return r ?? { error: "Remy couldn’t suggest anyone right now." };
 }

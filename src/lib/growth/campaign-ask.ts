@@ -165,3 +165,39 @@ export function autoName(d: Draft, audiences: AskAudience[]): string {
   const who = audiences.find((a) => a.key === d.audience)?.label.split(" · ")[0];
   return [d.product, who].filter(Boolean).join(" · ").slice(0, 80);
 }
+
+// ---------------------------------------------------------------- what Claude read, checked
+/** What the chat may take from Claude: only values from the brand's own lists, numbers in range, short plain text. */
+export type AskCtx = { products: string[]; audiences: string[]; characters: string[]; campaigns: string[] };
+export type Asked = Field | "none";
+const FIELDS: Asked[] = ["product", "audience", "daily", "days", "format", "person", "none"];
+const plain = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/[*_`#>\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, n) : "");
+const amount = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max ? Math.round(v) : undefined);
+
+export function cleanAI(raw: unknown, ctx: AskCtx): { read: Read; asks: Asked | null } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const one = (v: unknown, list: string[]) => (typeof v === "string" ? list.find((x) => x.toLowerCase() === v.trim().toLowerCase()) : undefined);
+  const intent = o.intent === "ad" || o.intent === "question" || o.intent === "other" ? o.intent : "campaign";
+  const read: Read = { note: plain(o.note, 600), intent };
+  const product = one(o.product, ctx.products);
+  if (product) read.product = product;
+  else if (Array.isArray(o.products)) { const some = [...new Set(o.products.map((x) => one(x, ctx.products)).filter((x): x is string => Boolean(x)))].slice(0, 6); if (some.length > 1) read.products = some; else if (some.length === 1) read.product = some[0]; }
+  const audience = one(o.audience, ctx.audiences);
+  if (audience) read.audience = audience;
+  const daily = amount(o.daily, 100_000), total = amount(o.total, 10_000_000), days = amount(o.days, 90);
+  if (daily) read.daily = daily; else if (total) read.total = total;
+  if (days && days >= 3) read.days = days;
+  if (o.format === "static" || o.format === "carousel" || o.format === "video") read.format = o.format;
+  const person = o.person === "new" || o.person === "none" ? o.person : one(o.person, ctx.characters);
+  if (person) read.person = person;
+  const name = plain(o.name, 80);
+  if (name) read.name = name;
+  const campaign = one(o.campaign, ctx.campaigns);
+  if (campaign) read.campaign = campaign;
+  // An ad asked for alongside who sees it or a budget is plainly a new campaign.
+  if (intent === "ad" && (read.audience || read.daily || read.total || read.days)) read.intent = "campaign";
+  const reply = plain(o.reply, 320);
+  if (reply) read.reply = reply;
+  return { read, asks: FIELDS.includes(o.asks as Asked) ? (o.asks as Asked) : null };
+}

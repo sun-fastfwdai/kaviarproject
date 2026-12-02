@@ -489,7 +489,9 @@ export async function finishVideoJob(brandId: string, memberId: string, job: Vid
   return { id: row.id };
 }
 
-const CHARACTER_SHEET = (d: string) => `Character reference sheet of ONE real-looking person for social ads. ${d}. Show the same person four times side by side on a plain light-grey background: face close-up from the front, three-quarter close-up, profile, and full body standing in their usual outfit. Consistent face, hair, skin texture and outfit in every view. Natural, photorealistic, everyday look. No text, labels or watermarks.`;
+const CHARACTER_SHEET = (d: string) => `Character turnaround sheet of ONE real-looking adult for UGC social ads — an everyday creator, not a model. ${d}
+Four panels of the same person side by side on a plain light-grey studio background, soft even light: 1) head and shoulders from the front, relaxed natural expression; 2) three-quarter head and shoulders, a small genuine smile; 3) side profile; 4) full body standing in the outfit above.
+Identical face, features, hair, skin and outfit in every panel. Photorealistic phone-camera realism: real skin texture with pores, no retouching, no beauty filter. No text, labels, logos or watermarks.`;
 
 /** Make a character sheet (Higgsfield Marketing Studio, or AI Gateway without the key) and save it as a brand character. */
 export async function makeCharacter(brandId: string, memberId: string, input: { name: string; description: string }): Promise<{ id?: string; error?: string }> {
@@ -514,18 +516,52 @@ export async function makeCharacter(brandId: string, memberId: string, input: { 
   return { id: row.id };
 }
 
-/** Remy suggests who should be in the ad, from who will see it and what the brand sells. */
-export async function suggestCharacter(brandId: string, input: { signal?: string | null; product?: string | null; talent?: string[] }): Promise<{ name: string; description: string } | null> {
-  const [[b], market] = await Promise.all([
+/**
+ * Remy, as a casting director, suggests who should be in the ads. With the winning ads read by Iris (who is on camera, who they speak to,
+ * where), he casts a NEW person of that type for this brand; without them, from the brand's buyers. Never a real or identifiable person,
+ * never a child, and never one of the brand's characters again — a different name and a different face. The answer is a definition the
+ * character sheet is drawn from: who, age, look, skin, hair, face and makeup, what they wear, how they are on camera.
+ */
+const CAST = z.object({
+  name: z.string().describe("A first name that suits them, different from every existing character's name"),
+  gender: z.string().describe("woman, man or non-binary"),
+  age: z.string().describe("An adult age range, e.g. '21–24'"),
+  look: z.string().describe("Heritage and face as it reads on camera: face shape, brows, eyes, features — under 18 words"),
+  skin: z.string().describe("Skin tone and texture as the camera sees it — real texture, under 14 words"),
+  hair: z.string().describe("Length, colour, texture and how it's worn — under 14 words"),
+  makeup: z.string().describe("Makeup and grooming — under 12 words"),
+  wardrobe: z.string().describe("What they wear in the ads, with one accessory — under 16 words"),
+  energy: z.string().describe("How they are on camera: expression, voice, how they hold the product — under 16 words"),
+  why: z.string().describe("One line, under 16 words: which winning ads they are cast like and how they fit this brand"),
+});
+const NAMES = ["Mina", "Sora", "Yuna", "Lena", "Aria", "Nadia", "Maya", "Ines", "Zoe", "Hana", "Leila", "Noor", "Rina", "Talia", "Elif"];
+export async function suggestCharacter(brandId: string, input: { signal?: string | null; product?: string | null; talent?: string[] }): Promise<{ name: string; description: string; why?: string } | null> {
+  const A = schema.brandAssets;
+  const [[b], market, have] = await Promise.all([
     db.select({ name: schema.brands.name, category: schema.brands.category, onboarding: schema.brands.onboarding }).from(schema.brands).where(eq(schema.brands.id, brandId)),
     marketContext(brandId, input.product ?? null),
+    db.select({ name: A.name, meta: A.meta }).from(A).where(and(eq(A.brandId, brandId), eq(A.kind, "character"))).limit(20),
   ]);
-  return ask("remy", {
-    system: "You are Remy, Kaviar's creative agent. Suggest ONE believable everyday person to appear in a UGC-style ad, matching the people who will see it — the primary buyer from market research when there is one. Describe age range, look, hair, skin, style of clothes and vibe in under 45 words, as a casting note for an image model. No celebrities, no real names, no children. When winningAds lists who is on camera in competitor ads that kept running, cast a NEW person of the same type — age range, look, style and energy — who also fits this brand and its buyers. Never describe or name a real, identifiable person, and never copy one creator: a new face of that type.",
-    content: JSON.stringify({ brand: b?.name, category: b?.category, tone: b?.onboarding?.profile?.tone?.value, audience: b?.onboarding?.profile?.audience?.value ?? null, whoWillSeeIt: input.signal ?? null, product: input.product ?? null, winningAds: (input.talent ?? []).slice(0, 4),
-      primaryBuyer: market ? market.buyers.find((x) => x.name === market.positioning?.primaryBuyer) ?? market.buyers[0] ?? null : null }),
-    schema: z.object({ name: z.string().describe("A short first-name label, e.g. 'Mina'"), description: z.string() }),
+  const existing = have.map((c) => ({ name: c.name, description: ((c.meta ?? {}) as { character?: { description?: string } }).character?.description?.slice(0, 300) ?? "" }));
+  const winning = (input.talent ?? []).filter(Boolean).slice(0, 4);
+  const buyer = market ? market.buyers.find((x) => x.name === market.positioning?.primaryBuyer) ?? market.buyers[0] ?? null : null;
+  const r = await ask("remy", {
+    system: `You are Remy, Kaviar's creative agent, working as a casting director for UGC-style Meta ads. Cast ONE believable, everyday adult — a creator type, not a model — for ${b?.name ?? "the brand"}'s ads.
+${winning.length ? `Cast from winningAds first: Iris's notes on who is on camera in competitor ads that kept running, who they speak to and where they film. Find the type they share — age, look, styling, energy — and cast a NEW person of that type. Where the ads differ, follow the majority, then the brand's buyer.` : "Cast from the brand's buyer and who will see the ads."}
+The person must fit the product and the brand's tone, and be someone the buyer sees as one of them.
+Never describe a real, famous or identifiable person, and never copy one creator from the ads. No children; adults only.
+existingCharacters are the brand's people already: the new one must be clearly different from each — another name, and a different face, hair and styling.
+Write each part short and concrete, as a note an image model can draw from. No brand names, no text on clothes.`,
+    content: JSON.stringify({ brand: b?.name, category: b?.category, tone: b?.onboarding?.profile?.tone?.value ?? null, product: input.product ?? null, whoWillSeeIt: input.signal ?? null,
+      winningAds: winning, brandBuyer: buyer ? Object.fromEntries(Object.entries(buyer).filter(([k]) => k !== "name")) : b?.onboarding?.profile?.audience?.value ?? null, existingCharacters: existing }),
+    schema: CAST,
   });
+  if (!r) return null;
+  const taken = new Set(existing.map((c) => c.name.trim().toLowerCase()));
+  const name = r.name.trim() && !taken.has(r.name.trim().toLowerCase()) ? r.name.trim().slice(0, 30) : NAMES.find((n) => !taken.has(n.toLowerCase())) ?? "Ava";
+  const cap = (v: string) => v.trim().replace(/\.$/, "");
+  const description = [`${cap(r.gender).replace(/^./, (x) => x.toUpperCase())}, ${cap(r.age)}. ${cap(r.look)}.`, `Skin: ${cap(r.skin)}.`, `Hair: ${cap(r.hair)}.`, `Makeup: ${cap(r.makeup)}.`, `Wears: ${cap(r.wardrobe)}.`, `On camera: ${cap(r.energy)}.`].join(" ").slice(0, 600);
+  return { name, description, why: cap(r.why).slice(0, 140) };
 }
 
 /** Remy as the director: a shot list for one clip — size, angle and camera move per shot, what happens, who says what, timed to the second. */

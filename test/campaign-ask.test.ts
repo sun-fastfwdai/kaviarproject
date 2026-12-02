@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoName, dailyChoices, EMPTY, merge, nextField, readAsk, type AskAudience } from "../src/lib/growth/campaign-ask";
+import { autoName, cleanAI, dailyChoices, EMPTY, merge, nextField, readAsk, type AskAudience } from "../src/lib/growth/campaign-ask";
 
 const products = [{ title: "Marine Purian Toner 300ml" }, { title: "Marine Purian Toner 150ml" }, { title: "Avocool-2.6 Sun Screen Serum 40ml" }, { title: "Biotech Ampoule" }];
 const audiences: AskAudience[] = [
@@ -111,5 +111,30 @@ describe("asked for an ad, not a campaign", () => {
     expect(readAsk("make video ads, $20 a day for 14 days", o).intent).toBeUndefined();
     expect(readAsk("video ads for @Biotech Ampoule showing the texture", o).intent).toBeUndefined();
     expect(readAsk("Christmas gift ads for the sun screen, $40 a day to new people", o).intent).toBeUndefined();
+  });
+});
+
+describe("what Claude read is checked before the chat uses it", () => {
+  const ctx = { products: products.map((p) => p.title), audiences: ["buyers", "new"], characters: ["11111111-2222-3333-4444-555555555555"], campaigns: ["own:abc"] };
+  it("keeps only the brand's own products, audiences, characters and campaigns", () => {
+    const r = cleanAI({ intent: "campaign", product: "biotech ampoule", audience: "everyone", person: "Tom Cruise", campaign: "own:zzz", note: "", reply: "", asks: "audience" }, ctx)!;
+    expect(r.read).toMatchObject({ product: "Biotech Ampoule" });
+    expect(r.read.audience).toBeUndefined();
+    expect(r.read.person).toBeUndefined();
+    expect(r.read.campaign).toBeUndefined();
+    expect(r.asks).toBe("audience");
+  });
+  it("drops numbers out of range and markdown in words", () => {
+    const r = cleanAI({ intent: "campaign", daily: -5, days: 400, total: 1e12, name: "**Big** sale", reply: "# Hi! *Which* product?", note: "", asks: "product" }, ctx)!;
+    expect(r.read.daily).toBeUndefined();
+    expect(r.read.days).toBeUndefined();
+    expect(r.read.total).toBeUndefined();
+    expect(r.read.name).toBe("Big sale");
+    expect(r.read.reply).toBe("Hi! Which product?");
+  });
+  it("an ad asked for with a budget is a new campaign; nonsense is ignored", () => {
+    expect(cleanAI({ intent: "ad", daily: 20, note: "", reply: "", asks: "audience" }, ctx)!.read.intent).toBe("campaign");
+    expect(cleanAI({ intent: "ad", note: "", reply: "", asks: "nope" }, ctx)!.asks).toBeNull();
+    expect(cleanAI(null, ctx)).toBeNull();
   });
 });

@@ -58,6 +58,8 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
   const [working, setWorking] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null); // the campaign's key, once made
   const [where, setWhere] = useState<"new" | "old" | null>(null); // asked for an ad: in a new campaign, or one they have
+  const [whereOpen, setWhereOpen] = useState(false); // that question is the open one
+  const [thinking, setThinking] = useState(false); // Remy is reading a message
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ q: string; from: number; up: boolean; room: number } | null>(null);
   const [hi, setHi] = useState(0);
@@ -104,42 +106,66 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     ]
     : RUNS.map((n) => ({ label: `${n} days`, sub: d.daily ? `${usd(d.daily * n)} in all` : undefined, set: { days: n } }));
   const QUESTION: Record<Field, string> = { product: "Which product is it for?", audience: "Who should see it?", daily: "How much a day?", days: "For how long?", format: "What kind of ads?", person: "A person in the videos?" };
-  const ask = (f: Field, d: Draft, lead = "") => { setAsking(f); say({ who: "remy", text: `${lead}${QUESTION[f]}`, options: options(f, d), ask: f }); };
+  // said: Remy's own words from Claude, used when they ask for this same thing; else the plain question.
+  const ask = (f: Field, d: Draft, lead = "", said?: string | null) => { setAsking(f); say({ who: "remy", text: said || `${lead}${QUESTION[f]}`, options: options(f, d), ask: f }); };
   const heard = (r: Read) => [r.product, r.audience && aud(r.audience)?.label.split(" · ")[0], r.daily && `${usd(r.daily)} a day`, r.total && `${usd(r.total)} in all`, r.days && `${r.days} days`, r.format && `${kindOf(r.format)?.label} ads`, r.name && `“${r.name}”`, r.note && !r.product && !r.audience && !r.daily && !r.days && !r.total && !r.format && !r.name && "Noted for the ads"].filter(Boolean).join(" · ");
-  const respond = (d: Draft, r?: Read, pre = "") => {
+  const respond = (d: Draft, r?: Read, pre = "", said?: string | null) => {
     if (r?.products?.length && !d.product) {
       setAsking("product");
-      say({ who: "remy", text: "Which one?", ask: "product", options: r.products.map((t) => prod(t)).filter((p): p is Product => Boolean(p)).map((p) => ({ label: p.title, sub: p.price, image: p.image, set: { product: p.title } })) });
+      say({ who: "remy", text: said || "Which one?", ask: "product", options: r.products.map((t) => prod(t)).filter((p): p is Product => Boolean(p)).map((p) => ({ label: p.title, sub: p.price, image: p.image, set: { product: p.title } })) });
       return;
     }
     const got = r ? heard(r) : "", lead = `${pre}${got ? `${got}. ` : ""}`;
     const f = nextField(d);
-    if (f) { ask(f, d, lead); return; }
-    if ((d.daily ?? 0) * (d.days ?? 0) < MIN_TOTAL) { ask("daily", d, `${lead}That’s ${usd((d.daily ?? 0) * (d.days ?? 0))} in all — a campaign needs ${usd(MIN_TOTAL)} at least. `); return; }
+    if (f) { ask(f, d, lead, said); return; }
+    if ((d.daily ?? 0) * (d.days ?? 0) < MIN_TOTAL) { ask("daily", d, `${lead}That’s ${usd((d.daily ?? 0) * (d.days ?? 0))} in all — a campaign needs ${usd(MIN_TOTAL)} at least. `, said); return; }
     // One card, always the newest turn: it moves down as the conversation goes on.
     setAsking(null);
-    setTurns((cur) => [...cur.filter((t) => t.who !== "card"), { who: "remy" as const, text: `${lead}Here’s the campaign — change anything, or create it.` }, { who: "card" }]);
+    setTurns((cur) => [...cur.filter((t) => t.who !== "card"), { who: "remy" as const, text: said || `${lead}Here’s the campaign — change anything, or create it.` }, { who: "card" }]);
   };
 
-  const send = (words?: string) => {
+  // What the brand types is read by Remy with Claude (checked against the brand's lists on the server); a suggestion chip — or Claude out of
+  // reach — is read here, the same way.
+  const readAI = async (q: string): Promise<{ read: Read; text: string | null } | null> => {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15_000);
+    try {
+      const res = await fetch("/api/campaign-chat", { method: "POST", headers: { "content-type": "application/json" }, signal: stop.signal,
+        body: JSON.stringify({ slug, text: q, draft, asking: whereOpen ? "where" : asking }) });
+      const j = (await res.json()) as { read?: Read; text?: string | null };
+      return j.read ? { read: j.read, text: j.text ?? null } : null;
+    } catch { return null; } finally { clearTimeout(timer); }
+  };
+  const openCampaign = (key: string, d: Draft) => {
+    setWhere("old"); setWhereOpen(false); setAsking(null);
+    say({ who: "remy", text: "Opening its ads pipeline — the new ad is made there." });
+    router.push(`/brands/${slug}/campaigns/${encodeURIComponent(key)}/create${d.format ? `?kind=${d.format}` : ""}`);
+  };
+  const send = async (words?: string) => {
     const q = (words ?? text).trim();
-    if (locked || (!q && !files.length)) return;
+    if (locked || thinking || (!q && !files.length)) return;
     say({ who: "you", text: q || "Use these pictures", pics: words ? [] : files.map((x) => x.url) });
     if (!words) { setSent((s) => [...s, ...files]); setText(""); setFiles([]); setMenu(null); }
     setErr(null);
-    const r = readAsk(q, { products, audiences, asking });
+    let ai: { read: Read; text: string | null } | null = null;
+    if (q && !words) { setThinking(true); ai = await readAI(q); setThinking(false); }
+    const r = ai?.read ?? readAsk(q, { products, audiences, asking }), said = ai?.text ?? null;
     const d = merge(draft, r);
     setDraft(d);
+    // "Add it to the Christmas one" — straight to that campaign's ads; "a new one" — a new campaign.
+    if (r.campaign && (whereOpen || r.intent === "ad")) { openCampaign(r.campaign, d); return; }
+    if (whereOpen && (r.intent === "campaign" || /\bnew\b/i.test(q))) { setWhereOpen(false); setWhere("new"); respond(d, r, "A new campaign first — its ads are made right after. "); return; }
+    if (whereOpen && (r.intent === "question" || r.intent === "other")) { placeAd(d, r, said); return; }
     if (r.intent === "ad" && !where && !d.audience && !d.daily && !d.days) { placeAd(d, r); return; }
-    respond(d, r);
+    respond(d, r, "", said);
   };
   // An ad lives inside a campaign: offer a new one, or the campaigns it already has (for that product, when one was named).
-  const placeAd = (d: Draft, r: Read) => {
+  const placeAd = (d: Draft, r: Read, said?: string | null) => {
     const mine = d.product ? campaigns.filter((c) => c.product === d.product) : campaigns;
     if (!mine.length) { setWhere("new"); respond(d, r, d.product ? "It has no campaign yet — ads live inside one, so here’s a new one. " : "Ads live inside a campaign — here’s a new one. "); return; }
     const kind = d.format ? `?kind=${d.format}` : "";
     setAsking(null);
-    say({ who: "remy", text: `${heard(r) ? `${heard(r)}. ` : ""}Ads live inside a campaign — make a new one, or add it to one you have?`, options: [
+    setWhereOpen(true);
+    say({ who: "remy", text: said || `${heard(r) ? `${heard(r)}. ` : ""}Ads live inside a campaign — make a new one, or add it to one you have?`, options: [
       { label: "New campaign", sub: "Who sees it and the budget, then the ads", icon: "plus", set: {}, fresh: true },
       ...mine.slice(0, 4).map((c) => ({ label: c.title, sub: [c.onMeta ? "On Meta" : "Draft", c.ads ? `${c.ads} ads` : "No ads yet", !d.product && c.product].filter(Boolean).join(" · "), image: prod(c.product)?.image ?? null, set: {}, go: `/brands/${slug}/campaigns/${encodeURIComponent(c.key)}/create${kind}` })),
     ] });
@@ -147,12 +173,13 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
   const answer = (o: Opt) => {
     if (locked) return;
     say({ who: "you", text: o.label });
-    if (o.go) { setWhere("old"); say({ who: "remy", text: "Opening its ads pipeline — the new ad is made there." }); router.push(o.go); return; }
-    if (o.fresh) { setWhere("new"); respond(draft, undefined, "A new campaign first — its ads are made right after. "); return; }
+    if (o.go) { setWhere("old"); setWhereOpen(false); say({ who: "remy", text: "Opening its ads pipeline — the new ad is made there." }); router.push(o.go); return; }
+    if (o.fresh) { setWhere("new"); setWhereOpen(false); respond(draft, undefined, "A new campaign first — its ads are made right after. "); return; }
+    setWhereOpen(false);
     const d = { ...draft, ...o.set }; setDraft(d); respond(d);
   };
   const change = (f: Field) => { if (!locked) ask(f, draft); };
-  const reset = () => { setTurns([]); setDraft(EMPTY); setAsking(null); setWhere(null); setSent([]); setFiles([]); setText(""); setErr(null); setCreated(null); };
+  const reset = () => { setTurns([]); setDraft(EMPTY); setAsking(null); setWhere(null); setWhereOpen(false); setThinking(false); setSent([]); setFiles([]); setText(""); setErr(null); setCreated(null); };
 
   const create = async () => {
     const d = draft, p = prod(d.product);
@@ -190,7 +217,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
   ] : !draft.product && started && asking !== "product" ? products.slice(0, 3).map((p) => ({ label: p.title, run: () => answer({ label: p.title, set: { product: p.title } }) })) : [];
 
   const composer = (
-    <form ref={form} onSubmit={(e) => { e.preventDefault(); send(); }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); addFiles([...e.dataTransfer.files]); }}
+    <form ref={form} onSubmit={(e) => { e.preventDefault(); void send(); }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); addFiles([...e.dataTransfer.files]); }}
       className="col g10" style={{ position: "relative", padding: "12px 12px 10px 16px", background: "#fff", borderRadius: 20, boxShadow: "0 0 0 1px var(--line), 0 14px 36px rgba(18,18,18,.09)" }}>
       {files.length > 0 && <div className="row g8" style={{ flexWrap: "wrap" }}>
         {files.map((f) => (
@@ -208,7 +235,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
             if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(found[hi]); return; }
           }
           if (menu && e.key === "Escape") { e.preventDefault(); setMenu(null); return; }
-          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
         }}
         style={{ border: 0, outline: 0, resize: "none", font: "inherit", fontSize: 15, lineHeight: "22px", width: "100%", background: "transparent" }} />
       {menu && <div role="listbox" aria-label="Products" className="col" style={{ position: "absolute", left: 10, right: 10, ...(menu.up ? { bottom: "calc(100% + 8px)" } : { top: "calc(100% + 8px)" }), zIndex: 30, padding: 4, borderRadius: 14, background: "#fff", boxShadow: "0 0 0 1px var(--line), 0 18px 44px rgba(18,18,18,.16)", maxHeight: menu.room, overflowY: "auto", overscrollBehavior: "contain" }}>
@@ -300,6 +327,8 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
                     </div>}
                   </div>)}
 
+          {thinking && <div className="row top g8"><AgentFace kind="builder" size={26} mood="focus" />
+            <span className="row g4" style={{ ...bubble, borderRadius: "16px 16px 16px 4px", background: "#fff", boxShadow: "0 0 0 1px var(--line)", height: 40 }}>{[0, 1, 2].map((i) => <span key={i} className="pulse-dot" style={{ width: 6, height: 6, borderRadius: 99, background: "#1AA7C8", animationDelay: `${i * 0.15}s` }} />)}</span></div>}
           {working && <div className="row top g8"><AgentFace kind="builder" size={26} />
             <span className="sm i2 row g8" style={{ ...bubble, borderRadius: "16px 16px 16px 4px", background: "#fff", boxShadow: "0 0 0 1px var(--line)" }}>
               <span className="row g4">{[0, 1, 2].map((i) => <span key={i} className="pulse-dot" style={{ width: 6, height: 6, borderRadius: 99, background: "#1AA7C8", animationDelay: `${i * 0.15}s` }} />)}</span>{working}</span></div>}

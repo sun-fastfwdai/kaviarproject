@@ -106,7 +106,7 @@ function Studio(props: Props) {
   const [signal, setSignal] = useState<Sig | null>(saved?.signal ? props.signals.find((x) => x.key === saved.signal!.key) ?? { ...saved.signal, group: "" } : null);
   const character = props.characters.find((c) => c.id === characterId) ?? null;
   const [noPerson, setNoPerson] = useState(saved?.character === "none"); // the brand said: no person in these ads
-  const [cast, setCast] = useState<{ busy: boolean; preset: { name: string; description: string } | null } | null>(null); // a person Remy cast like the winning ads
+  const [cast, setCast] = useState<{ busy: boolean; preset: { name: string; description: string } | null; why?: string } | null>(null); // a person Remy cast like the winning ads
   const flow = useReactFlow<PipeNodeT, PipeEdgeT>();
   const [tool, setTool] = useState<"select" | "hand">("select"); // move boxes, or only pan the canvas
   useEffect(() => {
@@ -132,15 +132,17 @@ function Studio(props: Props) {
   const cost = each != null ? each * pictures_n + videos_n * BEATS * ((props.frame ?? each) + BEAT_SECONDS * (props.clipSecond ?? 0)) : null;
   const busy = phase === "write" || phase === "draw" || phase === "film";
   // Who Iris saw on camera in the picked winning ads. A video ad copying one with a person needs the same person in every frame — a character.
-  const faces = chosen.map((r) => decoded[r.id]).filter((d): d is Decoded => Boolean(d) && d !== "fail").map((d) => d.camera.talent)
-    .filter((t) => t && !/\b(no (person|one|people|human|talent)|nobody|none|hands? only|product only)\b/i.test(t));
+  // Each one as a casting note: who is on camera, who the ad speaks to, its persona, where it's filmed.
+  const faces = chosen.flatMap((r) => { const d = decoded[r.id]; return d && d !== "fail" ? [{ r, d }] : []; })
+    .filter(({ d }) => d.camera.talent && !/\b(no (person|one|people|human|talent)|nobody|none|hands? only|product only)\b/i.test(d.camera.talent))
+    .map(({ r, d }) => [`On camera: ${d.camera.talent}`, d.audience && `Speaks to: ${d.audience}`, r.tags?.persona && `Persona: ${r.tags.persona}`, d.camera.setting && `Films in: ${d.camera.setting}`].filter(Boolean).join(" · "));
   const needPerson = phase === "pick" && !character && !noPerson && (Boolean(props.addPerson) || (combos.some((_, i) => formatOf(i) === "video") && faces.length > 0));
   const castLike = async () => {
     setPicker("character");
     if (!faces.length) { setCast(null); return; }
     setCast({ busy: true, preset: null });
-    const r = await suggestCasting(slug, { product: props.product, talent: faces }).catch(() => ({ name: undefined, description: undefined }));
-    setCast({ busy: false, preset: r.name && r.description ? { name: r.name, description: r.description } : null });
+    const r = await suggestCasting(slug, { product: props.product, talent: faces }).catch(() => ({ name: undefined, description: undefined, why: undefined }));
+    setCast({ busy: false, preset: r.name && r.description ? { name: r.name, description: r.description } : null, why: r.why });
   };
   const skipPerson = () => { setNoPerson(true); void prefillMix(slug, planKey, { rivals: [], reviews: [], pictures: [], character: "none" }).catch(() => undefined); };
   const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : k === "character" ? !character : k === "signal" ? !signal : !image);
@@ -291,7 +293,7 @@ function Studio(props: Props) {
       {picker === "character" && <Modal icon={<Icon name="user" size={16} />} title="A person in the ads" sub="The same face in every picture — a character sheet, or a real creator’s photo with their yes" onClose={() => { setPicker(null); setCast(null); }} width={480}
         footer={<>{character && <button type="button" className="btn quiet sm" onClick={() => { setCharacter(null); setPicker(null); }}>No person</button>}<span className="fill" /><button type="button" className="btn dark sm" onClick={() => setPicker(null)}>Done</button></>}>
         {cast?.busy && <div className="row g8 sm i2" style={{ padding: "4px 0 10px" }}><Icon name="spinner" size={13} className="spin" />Remy is casting someone like the people in your winning ads…</div>}
-        {!cast?.busy && <CharacterPicker key={cast?.preset ? "cast" : "plain"} talent={faces} preset={cast?.preset ?? null} note={cast?.preset ? "Like the people in your winning ads · made for your brand" : undefined} slug={slug} characters={props.characters} value={characterId} onChange={setCharacter} price={props.sheetPrice ?? each ?? 0} signal={signal?.key ?? null} product={props.product} onView={(id) => window.open(`/api/assets/${id}`, "_blank", "noopener")} />}
+        {!cast?.busy && <CharacterPicker key={cast?.preset ? "cast" : "plain"} talent={faces} preset={cast?.preset ?? null} note={cast?.preset ? cast.why || "Like the people in your winning ads · made for your brand" : undefined} slug={slug} characters={props.characters} value={characterId} onChange={setCharacter} price={props.sheetPrice ?? each ?? 0} signal={signal?.key ?? null} product={props.product} onView={(id) => window.open(`/api/assets/${id}`, "_blank", "noopener")} />}
       </Modal>}
       {picker === "signal" && <SignalPicker slug={slug} signals={props.signals} value={signal} onChange={setAim} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
