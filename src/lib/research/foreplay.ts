@@ -17,12 +17,14 @@ type RawAd = {
   id?: string; ad_id?: string; brand_id?: string; name?: string; description?: string | null; headline?: string | null; cta_title?: string | null;
   display_format?: string | null; image?: string | null; video?: string | null; thumbnail?: string | null; full_transcription?: string | null;
   live?: boolean; started_running?: number | string | null; running_duration?: { days?: number } | number | null; publisher_platform?: string[]; link_url?: string | null; cards?: Card[] | null;
+  timestamped_transcription?: unknown;
 };
 type RawBrand = { id: string; name?: string; url?: string; websites?: string[]; ads_count?: number; active_ads_count?: number };
 /** One competitor ad as Kaviar uses it. Media are Foreplay's links. */
 export type FpAd = {
   id: string; brand: string; text: string; headline: string | null; cta: string | null; format: "image" | "video" | "carousel" | "other";
   image: string | null; video: string | null; transcript: string | null; days: number | null; live: boolean; platforms: string[]; link: string | null;
+  cards?: string[]; // a carousel's card pictures, in order
 };
 export type FpBrand = { at: string; id: string; name: string; ads: FpAd[] };
 
@@ -64,6 +66,7 @@ function toAd(a: RawAd, brand: string): FpAd | null {
     format: f.includes("video") ? "video" : f.includes("carousel") || f.includes("multi") ? "carousel" : f === "image" ? "image" : video ? "video" : image ? "image" : "other",
     image, video, transcript: a.full_transcription ? plainText(a.full_transcription).slice(0, 1500) : null,
     days: daysOf(a), live: a.live !== false, platforms: a.publisher_platform ?? [], link: a.link_url ?? null,
+    cards: (a.cards ?? []).map((c) => c.image).filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 8),
   };
 }
 
@@ -82,7 +85,7 @@ async function findBrand(name: string, website?: string | null): Promise<RawBran
  */
 export async function fpCompetitorAds(brandId: string, name: string, website?: string | null): Promise<FpBrand | null> {
   if (!fpReady()) return null;
-  const k = `foreplay:${name.toLowerCase().slice(0, 60)}`, was = await read<FpBrand>(brandId, k).catch(() => null);
+  const k = `foreplay2:${name.toLowerCase().slice(0, 60)}`, was = await read<FpBrand>(brandId, k).catch(() => null);
   if (was?.at && Date.now() - Date.parse(was.at) < KEEP) return was;
   const b = await findBrand(name, website);
   if (!b?.id) return null;
@@ -101,4 +104,27 @@ export async function imageOk(url: string | null | undefined): Promise<boolean> 
   if (ok(head)) return true;
   const part = await fetch(url, { headers: { Range: "bytes=0-1023" }, cache: "no-store", signal: AbortSignal.timeout(6000) }).catch(() => null);
   return ok(part);
+}
+
+/** What a video says with its times ("0.0s: …"), from Foreplay's timestamped transcript, whatever shape it comes in. */
+function timed(v: unknown): string | null {
+  if (typeof v === "string") return plainText(v).slice(0, 3000) || null;
+  if (!Array.isArray(v)) return null;
+  const lines = v.map((x) => {
+    if (!x || typeof x !== "object") return null;
+    const o = x as Record<string, unknown>, t = Number(o.start ?? o.start_time ?? o.time ?? o.from), w = String(o.text ?? o.sentence ?? o.word ?? "").trim();
+    return w ? `${Number.isFinite(t) ? `${(t > 1000 ? t / 1000 : t).toFixed(1)}s: ` : ""}${plainText(w)}` : null;
+  }).filter(Boolean);
+  return lines.length ? lines.join("\n").slice(0, 3000) : null;
+}
+
+/** One ad, read fresh by its id (1 credit): today's media links, every card of a carousel, and the transcript with times. */
+export async function fpAd(id: string): Promise<(FpAd & { timed: string | null }) | null> {
+  if (!fpReady() || !/^[\w-]{1,80}$/.test(id)) return null;
+  const j = await get<unknown>(`/api/ad/${encodeURIComponent(id)}`, {});
+  const raw = (j && typeof j === "object" && "data" in (j as object) ? (j as { data: unknown }).data : j) as RawAd | RawAd[] | null;
+  const a = Array.isArray(raw) ? raw[0] : raw;
+  if (!a) return null;
+  const ad = toAd(a, "");
+  return ad ? { ...ad, timed: timed(a.timestamped_transcription) } : null;
 }

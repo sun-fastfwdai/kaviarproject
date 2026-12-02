@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- competitor ads, the brand's pictures and its new ads, served by the app itself */
 import "@xyflow/react/dist/style.css";
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Background, BackgroundVariant, BaseEdge, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
@@ -290,18 +290,39 @@ const tint = (s: string) => { let h = 0; for (const ch of s) h = (h * 31 + ch.ch
 /** A competitor ad as it ran: who ran it, its words, its picture when Kaviar has one, and how long they kept paying for it. */
 /** The ad's picture or video at its own shape, the way it ran (a Pinterest-style column keeps each one whole). A link that won't load shows a plain tile. */
 function AdMedia({ r }: { r: RivalPick }) {
-  const [bad, setBad] = useState(false);
-  const src = r.asset ? `/api/assets/${r.asset}?w=480` : r.image ?? null;
+  // A carousel whose cover won't load shows its next card instead.
+  const pics = r.asset ? [`/api/assets/${r.asset}?w=480`] : [...new Set([r.image, ...(r.cards ?? [])].filter((u): u is string => Boolean(u)))];
+  const [at, setAt] = useState(0);
+  const bad = at >= pics.length && !r.video, setBad = () => setAt((n) => n + 1);
+  const src = pics[at] ?? null;
   const box = { display: "block", width: "100%", height: "auto", borderRadius: 8 } as const;
   if (bad || (!src && !r.video)) return r.kind === "text" ? null : (
     <span style={{ ...box, aspectRatio: "1 / 1", background: tint(r.page), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={r.kind === "video" ? "play" : "image"} size={22} color="rgba(18,18,18,.35)" /></span>);
   return (
     <span style={{ position: "relative", display: "block" }}>
-      {r.video && !r.asset ? <video src={r.video} poster={r.image ?? undefined} muted loop playsInline preload="none" onError={() => setBad(true)} onMouseEnter={(e) => void e.currentTarget.play().catch(() => undefined)} onMouseLeave={(e) => e.currentTarget.pause()} style={{ ...box, background: "#121212", minHeight: 120 }} />
-        : <img src={src!} alt="" loading="lazy" onError={() => setBad(true)} style={box} />}
+      {r.video && !r.asset ? <video src={r.video} poster={r.image ?? undefined} muted loop playsInline preload="none" onError={() => setBad()} onMouseEnter={(e) => void e.currentTarget.play().catch(() => undefined)} onMouseLeave={(e) => e.currentTarget.pause()} style={{ ...box, background: "#121212", minHeight: 120 }} />
+        : <img key={src} src={src!} alt="" loading="lazy" onError={setBad} style={box} />}
       {r.kind === "video" && <span style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: 38, height: 38, borderRadius: 99, background: "rgba(18,18,18,.45)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><Icon name="play" size={15} weight="fill" color="#fff" /></span>}
-      {r.kind === "carousel" && <span style={{ position: "absolute", right: 8, top: 8, padding: "2px 6px", borderRadius: 6, background: "rgba(18,18,18,.6)", color: "#fff", display: "flex", alignItems: "center", gap: 4, fontSize: 10, pointerEvents: "none" }}><Icon name="copy" size={10} color="#fff" />Carousel</span>}
+      {r.kind === "carousel" && <span style={{ position: "absolute", right: 8, top: 8, padding: "2px 6px", borderRadius: 6, background: "rgba(18,18,18,.6)", color: "#fff", display: "flex", alignItems: "center", gap: 4, fontSize: 10, pointerEvents: "none" }}><Icon name="copy" size={10} color="#fff" />{r.cards?.length ? `${r.cards.length} cards` : "Carousel"}</span>}
     </span>);
+}
+/**
+ * A Pinterest-style grid: as many columns as fit, each ad placed left to right in order (so the longest-running read across the top),
+ * every column stacking its own ads with no holes.
+ */
+function Masonry({ min = 210, gap = 12, children }: { min?: number; gap?: number; children: React.ReactNode[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState(4);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setCols(Math.max(1, Math.floor((e.contentRect.width + gap) / (min + gap)))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [min, gap]);
+  const lanes = Array.from({ length: cols }, () => [] as React.ReactNode[]);
+  children.forEach((c, i) => lanes[i % cols].push(c));
+  return <div ref={ref} className="row" style={{ gap, alignItems: "flex-start" }}>{lanes.map((l, i) => <div key={i} className="col" style={{ flex: 1, minWidth: 0, gap }}>{l}</div>)}</div>;
 }
 const hostOf = (u: string | null | undefined) => { try { return u ? new URL(u).hostname.replace(/^www\./, "") : null; } catch { return null; } };
 
@@ -309,12 +330,11 @@ const hostOf = (u: string | null | undefined) => { try { return u ? new URL(u).h
 function AdCard({ r, letter, on, disabled, onClick }: { r: RivalPick; letter: string | null; on: boolean; disabled: boolean; onClick: () => void }) {
   const host = hostOf(r.link);
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className="col g8" style={{ width: "100%", textAlign: "left", padding: "10px 10px 8px", marginBottom: 12, breakInside: "avoid", borderRadius: 12, background: "#fff", boxShadow: on ? "0 0 0 2px var(--ink), 0 8px 20px rgba(18,18,18,.08)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, position: "relative" }}>
+    <button type="button" disabled={disabled} onClick={onClick} className="col g8" style={{ width: "100%", textAlign: "left", padding: "10px 10px 8px", borderRadius: 12, background: "#fff", boxShadow: on ? "0 0 0 2px var(--ink), 0 8px 20px rgba(18,18,18,.08)" : "0 0 0 1px var(--line)", opacity: disabled ? 0.45 : 1, position: "relative" }}>
       <span className="row g8" style={{ minWidth: 0 }}>
-        <span style={{ width: 24, height: 24, borderRadius: 99, background: tint(r.page), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10.5, fontWeight: 700, color: "var(--ink-2)", flexShrink: 0 }}>{r.page.slice(0, 1).toUpperCase()}</span>
+        <span style={{ width: 24, height: 24, borderRadius: 99, background: on ? "var(--ink)" : tint(r.page), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10.5, fontWeight: 700, color: on ? "#fff" : "var(--ink-2)", flexShrink: 0 }}>{on ? letter : r.page.slice(0, 1).toUpperCase()}</span>
         <span className="sm w5 ell fill" style={{ minWidth: 0 }}>{r.page}</span>
         {r.days != null && <span className="row g4 xs w5 tnum" title={`${r.running ? "Still running" : "Ran"} ${r.days} days`} style={{ flexShrink: 0, color: r.proven ? "var(--green)" : "var(--ink-3)" }}><span style={{ width: 6, height: 6, borderRadius: 99, background: r.running ? "var(--green)" : "var(--line-2)" }} />{r.days.toLocaleString("en-US")}D</span>}
-        {on && <span style={{ width: 22, height: 22, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{letter}</span>}
       </span>
       {r.text && <span style={{ fontSize: 12.5, lineHeight: "17px", color: "var(--ink)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" }}>{r.text}</span>}
       <AdMedia r={r} />
@@ -369,9 +389,9 @@ function RivalPicker({ slug, rivals, picked, onPick, onAdd, onClose }: { slug: s
         </div>}
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
         {list.length === 0 ? <div className="col g6" style={{ padding: "30px 0", alignItems: "center" }}><span className="sm i2">No competitor ads yet</span><Link className="btn sm" href={`/brands/${slug}/competitors`}>Read your competitors’ ads<Icon name="arrow-r" size={11} /></Link></div>
-          : <div style={{ columnWidth: 196, columnGap: 12, maxHeight: "62vh", overflowY: "auto", padding: 2 }}>
+          : <div style={{ maxHeight: "62vh", overflowY: "auto", padding: 2 }}><Masonry>
             {list.map((r) => { const at = picked.indexOf(r.id); return <AdCard key={r.id} r={r} letter={at >= 0 ? L(at) : null} on={at >= 0} disabled={at < 0 && picked.length >= MAX_RIVALS} onClick={() => toggle(r.id)} />; })}
-          </div>}
+          </Masonry></div>}
       </div>
     </Modal>);
 }
