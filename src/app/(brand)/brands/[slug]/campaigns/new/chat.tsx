@@ -60,6 +60,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
   const [where, setWhere] = useState<"new" | "old" | null>(null); // asked for an ad: in a new campaign, or one they have
   const [whereOpen, setWhereOpen] = useState(false); // that question is the open one
   const [thinking, setThinking] = useState(false); // Remy is reading a message
+  const [refocus, setRefocus] = useState(0); // put the cursor back in the text box (it moves to the bottom after the first message)
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ q: string; from: number; up: boolean; room: number } | null>(null);
   const [hi, setHi] = useState(0);
@@ -84,6 +85,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     setText(`${text.slice(0, at)}@${p.title} ${text.slice(Math.max(caret, at + 1 + (menu?.q.length ?? 0)))}`); setMenu(null);
   };
   const openMenu = () => { const caret = area.current?.selectionStart ?? text.length, pad = text.length && !/\s$/.test(text.slice(0, caret)) ? " " : ""; caretTo.current = caret + pad.length + 1; setText(`${text.slice(0, caret)}${pad}@${text.slice(caret)}`); setMenu({ q: "", from: caret + pad.length, ...side() }); setHi(0); };
+  useEffect(() => { if (refocus) area.current?.focus(); }, [refocus]);
   useLayoutEffect(() => { const el = area.current, at = caretTo.current; if (el && at != null) { caretTo.current = null; el.focus(); el.setSelectionRange(at, at); } }, [text]);
   const addFiles = (list: File[]) => {
     const ok = list.filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type) && f.size <= 4 * 1024 * 1024), room = Math.max(0, MAX_PICS - files.length - sent.length);
@@ -147,7 +149,9 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     if (!words) { setSent((s) => [...s, ...files]); setText(""); setFiles([]); setMenu(null); }
     setErr(null);
     let ai: { read: Read; text: string | null } | null = null;
-    if (q && !words) { setThinking(true); ai = await readAI(q); setThinking(false); }
+    // The composer moves to the bottom after the first message (a new text box), so the cursor is put back in it.
+    setRefocus((n) => n + 1);
+    if (q && !words) { setThinking(true); ai = await readAI(q); setThinking(false); setRefocus((n) => n + 1); }
     const r = ai?.read ?? readAsk(q, { products, audiences, asking }), said = ai?.text ?? null;
     const d = merge(draft, r);
     setDraft(d);
@@ -305,7 +309,17 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
           {turns.map((t, i) => t.who === "you"
             ? <div key={i} className="col g6" style={{ alignItems: "flex-end" }}>
                 {t.pics && t.pics.length > 0 && <span className="row g6" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>{t.pics.map((u) => <Pic key={u} src={u} size={64} radius={12} />)}</span>}
-                {t.text && <span className="sm" style={{ ...bubble, maxWidth: "78%", borderRadius: "16px 16px 4px 16px", background: "var(--ink)", color: "#fff" }}>{t.text}</span>}
+                {(() => {
+                  // "@Product" in a message shows as the product's card — its photo, name, price and stock — and the rest as the bubble.
+                  let rest = t.text;
+                  const named = [...products].sort((a, b) => b.title.length - a.title.length).filter((p) => { const at = `@${p.title}`; if (!rest.includes(at)) return false; rest = rest.split(at).join(" "); return true; });
+                  rest = rest.replace(/\s+/g, " ").trim();
+                  return <>
+                    {named.map((p) => <span key={p.title} className="row g10" style={{ maxWidth: "78%", padding: "6px 14px 6px 6px", borderRadius: 14, background: "#fff", boxShadow: "0 0 0 1px var(--line), 0 4px 14px rgba(18,18,18,.05)" }}>
+                      <Pic src={p.image} size={40} /><span className="col" style={{ lineHeight: 1.3, minWidth: 0 }}><span className="sm w5">{p.title}</span><span className="xs i3 tnum">{p.price} · {p.stock > 0 ? `${p.stock.toLocaleString("en-US")} in stock` : "out of stock"}</span></span></span>)}
+                    {rest && <span className="sm" style={{ ...bubble, maxWidth: "78%", borderRadius: "16px 16px 4px 16px", background: "var(--ink)", color: "#fff" }}>{rest}</span>}
+                  </>;
+                })()}
               </div>
             : t.who === "card"
               ? <Card key={i} draft={draft} setDraft={setDraft} person={characters.find((c) => c.id === draft.person)?.name ?? null} product={prod(draft.product)} audience={aud(draft.audience)} usd={usd} auto={autoName(draft, audiences)}
