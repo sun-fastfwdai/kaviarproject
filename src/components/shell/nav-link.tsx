@@ -8,7 +8,9 @@ export function NavLink({
 }: { href: string; icon?: React.ReactNode; label: string; count?: React.ReactNode; exact?: boolean; muted?: boolean; also?: string[]; not?: string[] }) {
   const path = usePathname();
   // "also": screens that belong to this step; "not": a sibling's screens under the same path (New campaign under All campaigns).
-  const on = !not.some((h) => path === h || path.startsWith(`${h}/`)) && (exact ? path === href : [href, ...also].some((h) => path === h || path.startsWith(`${h}/`)));
+  // A "*" stands for one part of the path: "/campaigns/*/create" is any campaign's Create ads.
+  const at = (h: string) => (h.includes("*") ? new RegExp(`^${h.split("*").map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/]+")}(/|$)`).test(path) : path === h || path.startsWith(`${h}/`));
+  const on = !not.some(at) && (exact ? path === href : [href, ...also].some(at));
   return (
     <Link href={href} className={on ? "ni on" : "ni"} style={muted ? { color: "var(--ink-3)" } : undefined} aria-current={on ? "page" : undefined}>
       {icon}

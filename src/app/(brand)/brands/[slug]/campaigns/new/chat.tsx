@@ -43,8 +43,8 @@ const KINDS: { k: AdKind; label: string; sub: string; icon: IconName }[] = [
 const kindOf = (k: AdKind | null) => KINDS.find((x) => x.k === k) ?? null;
 const chip = { height: 32, padding: "0 12px", borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line-2)", fontSize: 13, whiteSpace: "nowrap" } as const;
 
-export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, suggested, waiting, campaigns, styles, stylePrice }: {
-  slug: string; brand: string; currency: string; minBudget: number; products: Product[]; audiences: Audience[];
+export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, characters, suggested, waiting, campaigns, styles, stylePrice }: {
+  slug: string; brand: string; currency: string; minBudget: number; products: Product[]; audiences: Audience[]; characters: { id: string; name: string }[];
   suggested: { title: string; product: string; image: string | null; href: string }[]; waiting: { title: string; review: number; thumbs: string[]; image: string | null; href: string }[];
   campaigns: { key: string; title: string; product: string; ads: number; onMeta: boolean }[]; styles: AdStyle[]; stylePrice: number | null;
 }) {
@@ -96,8 +96,14 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     : f === "audience" ? audiences.slice(0, 5).map((a) => ({ label: a.label.split(" · ")[0], sub: `${whoSub(a)}${a.size ? ` · ${a.size.toLocaleString("en-US")}` : ""}`, icon: whoIcon(a), set: { audience: a.key } }))
     : f === "daily" ? dailyChoices(minBudget).map((v) => ({ label: `${usd(v)} a day`, sub: d.days ? `${usd(v * d.days)} for ${d.days} days` : undefined, set: { daily: v } }))
     : f === "format" ? KINDS.map((x) => ({ label: x.label, sub: x.sub, icon: x.icon, set: { format: x.k } }))
+    // A person in the videos: one of the brand's characters, a new one made like the people in the winning ads, or none.
+    : f === "person" ? [
+      ...characters.slice(0, 3).map((c) => ({ label: c.name, sub: "Same person in every video", image: `/api/assets/${c.id}?w=96`, set: { person: c.id } })),
+      { label: "Someone like the winning ads", sub: "Kaviar makes one for your brand", icon: "user" as IconName, set: { person: "new" } },
+      { label: "No person", sub: "The product on its own", icon: "box" as IconName, set: { person: "none" } },
+    ]
     : RUNS.map((n) => ({ label: `${n} days`, sub: d.daily ? `${usd(d.daily * n)} in all` : undefined, set: { days: n } }));
-  const QUESTION: Record<Field, string> = { product: "Which product is it for?", audience: "Who should see it?", daily: "How much a day?", days: "For how long?", format: "What kind of ads?" };
+  const QUESTION: Record<Field, string> = { product: "Which product is it for?", audience: "Who should see it?", daily: "How much a day?", days: "For how long?", format: "What kind of ads?", person: "A person in the videos?" };
   const ask = (f: Field, d: Draft, lead = "") => { setAsking(f); say({ who: "remy", text: `${lead}${QUESTION[f]}`, options: options(f, d), ask: f }); };
   const heard = (r: Read) => [r.product, r.audience && aud(r.audience)?.label.split(" · ")[0], r.daily && `${usd(r.daily)} a day`, r.total && `${usd(r.total)} in all`, r.days && `${r.days} days`, r.format && `${kindOf(r.format)?.label} ads`, r.name && `“${r.name}”`, r.note && !r.product && !r.audience && !r.daily && !r.days && !r.total && !r.format && !r.name && "Noted for the ads"].filter(Boolean).join(" · ");
   const respond = (d: Draft, r?: Read, pre = "") => {
@@ -158,7 +164,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
       if (r.error || !r.key) { say({ who: "remy", text: r.error ?? "That didn’t go through — try again", bad: true }); setWorking(null); return; }
       const key = r.key;
       setCreated(key);
-      if (d.format) await prefillMix(slug, key, { rivals: [], reviews: [], pictures: [], format: d.format });
+      if (d.format) await prefillMix(slug, key, { rivals: [], reviews: [], pictures: [], format: d.format, character: d.format === "video" && d.person !== "new" ? d.person : null });
       if (d.note) await saveBrief(slug, key, d.note, false);
       const ids: string[] = [];
       for (const [i, f] of sent.entries()) {
@@ -275,10 +281,10 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
                 {t.text && <span className="sm" style={{ ...bubble, maxWidth: "78%", borderRadius: "16px 16px 4px 16px", background: "var(--ink)", color: "#fff" }}>{t.text}</span>}
               </div>
             : t.who === "card"
-              ? <Card key={i} draft={draft} setDraft={setDraft} product={prod(draft.product)} audience={aud(draft.audience)} usd={usd} auto={autoName(draft, audiences)}
+              ? <Card key={i} draft={draft} setDraft={setDraft} person={characters.find((c) => c.id === draft.person)?.name ?? null} product={prod(draft.product)} audience={aud(draft.audience)} usd={usd} auto={autoName(draft, audiences)}
                   pics={sent.map((x) => x.url)} busy={locked} occasion={occasion} onChange={change} onCreate={() => void create()} />
               : t.who === "sources"
-                ? <Sources key={i} slug={slug} planKey={t.key} pics={t.pics} sentHere={sent.length} usd={usd} onOpen={() => router.push(`/brands/${slug}/campaigns/${encodeURIComponent(t.key)}/create`)} />
+                ? <Sources key={i} slug={slug} planKey={t.key} pics={t.pics} sentHere={sent.length} usd={usd} onOpen={() => router.push(`/brands/${slug}/campaigns/${encodeURIComponent(t.key)}/create${draft.format === "video" && draft.person === "new" ? "?add=character" : ""}`)} />
                 : <div key={i} className="col g8">
                     <div className="row top g8"><AgentFace kind="builder" size={26} mood={t.bad ? "worried" : "focus"} />
                       <span className="sm" style={{ ...bubble, maxWidth: "84%", borderRadius: "16px 16px 16px 4px", background: t.bad ? "#FBEDE6" : "#fff", color: t.bad ? "#B4532A" : "var(--ink)", boxShadow: t.bad ? "none" : "0 0 0 1px var(--line), 0 4px 14px rgba(18,18,18,.05)" }}>{t.text}</span></div>
@@ -313,7 +319,8 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
 }
 
 /** The campaign as it stands: the product on top, each setting a tile that asks again when pressed, the words for the ads, one button. */
-function Card({ draft, setDraft, product, audience, usd, auto, pics, busy, occasion, onChange, onCreate }: {
+function Card({ draft, setDraft, product, audience, usd, auto, pics, busy, occasion, onChange, onCreate, person }: {
+  person?: string | null; // the chosen character's name (video ads)
   draft: Draft; setDraft: (d: Draft) => void; product: Product | null; audience: Audience | null; usd: (v: number) => string; auto: string; pics: string[];
   busy: boolean; occasion: string | null; onChange: (f: Field) => void; onCreate: () => void;
 }) {
@@ -342,7 +349,7 @@ function Card({ draft, setDraft, product, audience, usd, auto, pics, busy, occas
         {tile("audience", "Who sees it", audience?.label.split(" · ")[0] ?? "—", audience ? `${whoSub(audience)}${audience.size ? ` · ${audience.size.toLocaleString("en-US")}` : ""}` : undefined)}
         {tile("daily", "Daily budget", draft.daily ? <>{usd(draft.daily)}<span className="xs i3" style={{ fontWeight: 400 }}> a day</span></> : "—")}
         {tile("days", "Runs for", draft.days ? <>{draft.days}<span className="xs i3" style={{ fontWeight: 400 }}> days</span></> : "—")}
-        {tile("format", "Ads", kindOf(draft.format) ? <span className="row g4"><Icon name={kindOf(draft.format)!.icon} size={13} />{kindOf(draft.format)!.label}</span> : "—", draft.format === "video" ? "8 s · 9:16" : draft.format === "carousel" ? "3 cards" : draft.format ? "4:5" : undefined)}
+        {tile("format", "Ads", kindOf(draft.format) ? <span className="row g4"><Icon name={kindOf(draft.format)!.icon} size={13} />{kindOf(draft.format)!.label}</span> : "—", draft.format === "video" ? `8 s · ${draft.person === "none" ? "no person" : draft.person === "new" ? "new person" : person ?? "9:16"}` : draft.format === "carousel" ? "3 cards" : draft.format ? "4:5" : undefined)}
         <div className="col g4" style={{ padding: "10px 12px", borderRadius: 12, background: "#121212", color: "#fff", minWidth: 0 }}>
           <span className="xs" style={{ color: "rgba(255,255,255,.6)" }}>In all</span><span className="sm w5 tnum">{usd(total)}</span></div>
       </div>

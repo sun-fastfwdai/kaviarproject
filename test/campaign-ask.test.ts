@@ -56,7 +56,9 @@ describe("reading a new campaign from the chat", () => {
     expect(nextField({ ...EMPTY, product: "x", audience: "new" })).toBe("daily");
     expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30 })).toBe("days");
     expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14 })).toBe("format");
-    expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14, format: "video" })).toBeNull();
+    expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14, format: "static" })).toBeNull();
+    expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14, format: "video" })).toBe("person");
+    expect(nextField({ ...EMPTY, product: "x", audience: "new", daily: 30, days: 14, format: "video", person: "none" })).toBeNull();
   });
   it("budgets to offer and a name when none is given", () => {
     expect(dailyChoices(448)).toEqual([20, 30, 50]);

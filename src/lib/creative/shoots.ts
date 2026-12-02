@@ -515,14 +515,14 @@ export async function makeCharacter(brandId: string, memberId: string, input: { 
 }
 
 /** Remy suggests who should be in the ad, from who will see it and what the brand sells. */
-export async function suggestCharacter(brandId: string, input: { signal?: string | null; product?: string | null }): Promise<{ name: string; description: string } | null> {
+export async function suggestCharacter(brandId: string, input: { signal?: string | null; product?: string | null; talent?: string[] }): Promise<{ name: string; description: string } | null> {
   const [[b], market] = await Promise.all([
     db.select({ name: schema.brands.name, category: schema.brands.category, onboarding: schema.brands.onboarding }).from(schema.brands).where(eq(schema.brands.id, brandId)),
     marketContext(brandId, input.product ?? null),
   ]);
   return ask("remy", {
-    system: "You are Remy, Kaviar's creative agent. Suggest ONE believable everyday person to appear in a UGC-style ad, matching the people who will see it — the primary buyer from market research when there is one. Describe age range, look, hair, skin, style of clothes and vibe in under 45 words, as a casting note for an image model. No celebrities, no real names, no children.",
-    content: JSON.stringify({ brand: b?.name, category: b?.category, tone: b?.onboarding?.profile?.tone?.value, audience: b?.onboarding?.profile?.audience?.value ?? null, whoWillSeeIt: input.signal ?? null, product: input.product ?? null,
+    system: "You are Remy, Kaviar's creative agent. Suggest ONE believable everyday person to appear in a UGC-style ad, matching the people who will see it — the primary buyer from market research when there is one. Describe age range, look, hair, skin, style of clothes and vibe in under 45 words, as a casting note for an image model. No celebrities, no real names, no children. When winningAds lists who is on camera in competitor ads that kept running, cast a NEW person of the same type — age range, look, style and energy — who also fits this brand and its buyers. Never describe or name a real, identifiable person, and never copy one creator: a new face of that type.",
+    content: JSON.stringify({ brand: b?.name, category: b?.category, tone: b?.onboarding?.profile?.tone?.value, audience: b?.onboarding?.profile?.audience?.value ?? null, whoWillSeeIt: input.signal ?? null, product: input.product ?? null, winningAds: (input.talent ?? []).slice(0, 4),
       primaryBuyer: market ? market.buyers.find((x) => x.name === market.positioning?.primaryBuyer) ?? market.buyers[0] ?? null : null }),
     schema: z.object({ name: z.string().describe("A short first-name label, e.g. 'Mina'"), description: z.string() }),
   });

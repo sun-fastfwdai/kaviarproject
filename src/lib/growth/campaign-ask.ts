@@ -6,11 +6,12 @@
 export type AskProduct = { title: string };
 export type AskAudience = { key: string; label: string; kind: "cold" | "lookalike" | "warm" };
 export type AdKind = "static" | "carousel" | "video";
-export type Field = "product" | "audience" | "daily" | "days" | "format";
-export type Draft = { product: string | null; audience: string | null; daily: number | null; days: number | null; format: AdKind | null; name: string; note: string };
-export type Read = Partial<Omit<Draft, "note">> & { note: string; total?: number; products?: string[]; intent?: "ad" }; // products: a word fits more than one; intent: asked for an ad, not a campaign
+export type Field = "product" | "audience" | "daily" | "days" | "format" | "person";
+// person (video ads): a character's id, "new" for one made like the people in the winning ads, or "none"
+export type Draft = { product: string | null; audience: string | null; daily: number | null; days: number | null; format: AdKind | null; person: string | null; name: string; note: string };
+export type Read = Partial<Omit<Draft, "note">> & { note: string; total?: number; products?: string[]; intent?: "ad" | "campaign" | "question" | "other"; campaign?: string; reply?: string }; // products: a word fits more than one; intent: asked for an ad, not a campaign
 
-export const EMPTY: Draft = { product: null, audience: null, daily: null, days: null, format: null, name: "", note: "" };
+export const EMPTY: Draft = { product: null, audience: null, daily: null, days: null, format: null, person: null, name: "", note: "" };
 export const RUNS = [7, 14, 28] as const;
 export const MIN_TOTAL = 50;
 
@@ -138,7 +139,7 @@ export function readAsk(text: string, o: { products: AskProduct[]; audiences: As
 export function merge(d: Draft, r: Read): Draft {
   const days = r.days ?? d.days;
   const daily = r.daily ?? (r.total && days ? Math.max(1, Math.round(r.total / days)) : d.daily);
-  return { product: r.product ?? d.product, audience: r.audience ?? d.audience, daily, days, format: r.format ?? d.format, name: r.name ?? d.name, note: [d.note, r.note].filter(Boolean).join(" · ").slice(-600) };
+  return { product: r.product ?? d.product, audience: r.audience ?? d.audience, daily, days, format: r.format ?? d.format, person: r.person ?? (r.format && r.format !== "video" ? null : d.person), name: r.name ?? d.name, note: [d.note, r.note].filter(Boolean).join(" · ").slice(-600) };
 }
 
 /** What Remy asks next — product first, then who sees it, then money and time, then the kind of ads. Null: everything is there. */
@@ -148,6 +149,7 @@ export function nextField(d: Draft): Field | null {
   if (!d.daily) return "daily";
   if (!d.days) return "days";
   if (!d.format) return "format";
+  if (d.format === "video" && !d.person) return "person";
   return null;
 }
 

@@ -373,16 +373,18 @@ export async function saveBrief(slug: string, key: string, note: string, shoot: 
  * What the New campaign chat brought in, picked for the campaign's ads in one save: competitor ads to build on, what customers say, and
  * the pictures sent in the chat — so the ads pipeline opens wired. Anything can still be changed there.
  */
-export async function prefillMix(slug: string, key: string, v: { rivals: string[]; reviews: Quote[]; pictures: string[]; format?: AdKind | null }): Promise<void> {
+export async function prefillMix(slug: string, key: string, v: { rivals: string[]; reviews: Quote[]; pictures: string[]; format?: AdKind | null; character?: string | null }): Promise<void> {
   await requireMember();
   const brand = await getBrand(slug);
   const rivals = v.rivals.filter((x) => typeof x === "string" && /^[\w:.-]{1,120}$/.test(x)).slice(0, 4);
   const reviews: Quote[] = v.reviews.filter((q) => q && typeof q.text === "string").slice(0, 4).map((q) => ({ text: q.text.slice(0, 400), source: String(q.source ?? "").slice(0, 80), url: typeof q.url === "string" ? q.url.slice(0, 400) : null, stars: typeof q.stars === "number" ? q.stars : null, quotable: Boolean(q.quotable), ...(q.kind ? { kind: q.kind } : {}) }));
   const pictures = v.pictures.filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 3);
   const format = v.format === "static" || v.format === "carousel" || v.format === "video" ? v.format : null;
-  if (!rivals.length && !reviews.length && !pictures.length && !format) return;
+  // A character the brand has, or "none" (the chat was told: no person in the videos).
+  const character = v.character === "none" || (typeof v.character === "string" && /^[0-9a-f-]{36}$/i.test(v.character)) ? v.character : null;
+  if (!rivals.length && !reviews.length && !pictures.length && !format && !character) return;
   const mix = (await read<SavedPlans>(brand.id, "plans"))?.plans?.[key]?.mix;
-  await savePlanChoice(brand.id, key, { mix: { ...mix, rivals: rivals.length ? rivals : mix?.rivals ?? [], reviews: reviews.length ? reviews : mix?.reviews ?? [], pictures: pictures.length ? pictures : mix?.pictures ?? [], format: format ?? mix?.format ?? null } });
+  await savePlanChoice(brand.id, key, { mix: { ...mix, rivals: rivals.length ? rivals : mix?.rivals ?? [], reviews: reviews.length ? reviews : mix?.reviews ?? [], pictures: pictures.length ? pictures : mix?.pictures ?? [], format: format ?? mix?.format ?? null, character: character ?? mix?.character ?? null } });
 }
 
 // ---------------------------------------------------------------- the studio: "make ads for this"

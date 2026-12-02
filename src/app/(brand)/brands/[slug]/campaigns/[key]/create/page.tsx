@@ -28,7 +28,8 @@ const AIM_SIGNALS = ["lapsed", "reorder", "best-sellers", "top-customers", "repe
 export default async function CreateAdsPage({ params, searchParams }: PageProps<"/brands/[slug]/campaigns/[key]/create">) {
   const { slug, key } = await params;
   // ?kind=video — the kind of ad asked for in the chat, for this visit only (the campaign keeps its own choice).
-  const k = (await searchParams).kind, kind = k === "static" || k === "carousel" || k === "video" ? k : null;
+  const sp = await searchParams, k = sp.kind, kind = k === "static" || k === "carousel" || k === "video" ? k : null;
+  const addPerson = sp.add === "character"; // the chat was told: a new person, like the winning ads
   const brand = await getBrand(slug);
   const plans = await getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone });
   const p = plans.list.find((x) => x.key === decodeURIComponent(key));
@@ -52,7 +53,7 @@ export default async function CreateAdsPage({ params, searchParams }: PageProps<
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: p.title, href: page }, { label: "Create ads" }]} />
       <CreateAds slug={slug} planKey={p.key} title={p.title} product={p.c.product} price={p.c.price} image={p.image} back={page} ai={aiReady()} audience={audience} currency={brand.currency ?? "USD"}
-        rivals={inputs.rivals} pictures={inputs.pictures} saved={inputs.saved} kind={kind} note={inputs.note} each={prices?.photos.ads ?? null}
+        rivals={inputs.rivals} pictures={inputs.pictures} saved={inputs.saved} kind={kind} addPerson={addPerson} note={inputs.note} each={prices?.photos.ads ?? null}
         identity={identity ? { filled: [identity.what, identity.tone, identity.category, identity.audiences.length, identity.colors.length].filter(Boolean).length, colors: identity.colors.map((c) => c.hex), words: identity.use.slice(0, 8), avoid: identity.avoid.slice(0, 8), audiences: identity.audiences.slice(0, 5) } : null}
         lessons={(notes?.lessons ?? []).filter((l) => l.strength !== "Weak").map((l) => l.lesson).slice(0, 3)} competitors={competitors}
         characters={people.map((c) => { const m = (c.meta ?? {}) as { character?: { description?: string; uploaded?: boolean } }; return { id: c.id, name: c.name, description: m.character?.description ?? "", uploaded: Boolean(m.character?.uploaded) }; })}

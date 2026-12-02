@@ -9,13 +9,16 @@ import { AgentFace } from "@/components/agent";
 export type Character = { id: string; name: string; description: string; uploaded: boolean };
 
 /** Character node panel: pick a saved person, cast a new one (Remy can suggest who), or use a real creator's photo with their permission. */
-export function CharacterPicker({ slug, characters, value, onChange, price, signal, product, onView }: {
+export function CharacterPicker({ slug, characters, value, onChange, price, signal, product, onView, talent, preset, note }: {
   slug: string; characters: Character[]; value: string | null; onChange: (id: string | null) => void; price: number; signal: string | null; product: string | null; onView: (id: string) => void;
+  talent?: string[]; // who is on camera in the winning ads (Iris) — Remy casts someone of that type
+  preset?: { name: string; description: string } | null; // a person already suggested: the form opens filled in
+  note?: string; // why it's filled in, shown above the form
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"none" | "make" | "upload">(characters.length ? "none" : "make");
-  const [name, setName] = useState("");
-  const [desc, setDesc] = useState("");
+  const [mode, setMode] = useState<"none" | "make" | "upload">(preset || !characters.length ? "make" : "none");
+  const [name, setName] = useState(preset?.name ?? "");
+  const [desc, setDesc] = useState(preset?.description ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<"suggest" | "make" | "upload" | null>(null);
@@ -23,7 +26,7 @@ export function CharacterPicker({ slug, characters, value, onChange, price, sign
   const cur = characters.find((c) => c.id === value) ?? null;
 
   const run = async (k: "suggest" | "make" | "upload", fn: () => Promise<void>) => { setBusy(k); setErr(null); try { await fn(); } catch (e) { setErr((e as Error).message); } finally { setBusy(null); } };
-  const suggest = () => run("suggest", async () => { const r = await suggestCasting(slug, { signal, product }); if (r.error) setErr(r.error); else { setName(r.name ?? ""); setDesc(r.description ?? ""); } });
+  const suggest = () => run("suggest", async () => { const r = await suggestCasting(slug, { signal, product, talent }); if (r.error) setErr(r.error); else { setName(r.name ?? ""); setDesc(r.description ?? ""); } });
   const make = () => run("make", async () => {
     const r = await createCharacter(slug, { name, description: desc });
     if (r.error) { setErr(r.error); return; }
@@ -66,11 +69,12 @@ export function CharacterPicker({ slug, characters, value, onChange, price, sign
 
       {mode === "make" && (
         <div className="col g8" style={{ padding: 10, borderRadius: 10, border: "1px solid var(--line)" }}>
-          <span className="xs i2" style={{ lineHeight: "16px" }}>Describe who should be in the ads. Kaviar makes a character sheet — the same person from four angles — that every shoot reuses.</span>
+          {note ? <span className="row g6 xs w5" style={{ lineHeight: "16px" }}><AgentFace kind="analyst" size={14} />{note}</span>
+            : <span className="xs i2" style={{ lineHeight: "16px" }}>Describe who should be in the ads. Kaviar makes a character sheet — the same person from four angles — that every shoot reuses.</span>}
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Mina" aria-label="Name" className="input sm" style={{ height: 30, fontSize: 12 }} />
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} maxLength={600} placeholder="e.g. Woman in her early 30s, warm smile, natural makeup, shoulder-length dark hair, linen shirt, relaxed Seoul-apartment vibe"
             style={{ border: "1px solid var(--line-2)", borderRadius: 8, padding: 8, resize: "vertical", font: "inherit", fontSize: 12, lineHeight: "17px" }} />
-          <button type="button" className="btn quiet sm" style={{ alignSelf: "flex-start" }} disabled={busy != null} onClick={suggest}>{busy === "suggest" ? <Icon name="spinner" size={12} className="spin" /> : <AgentFace kind="builder" size={14} />}Suggest from the audience</button>
+          <button type="button" className="btn quiet sm" style={{ alignSelf: "flex-start" }} disabled={busy != null} onClick={suggest}>{busy === "suggest" ? <Icon name="spinner" size={12} className="spin" /> : <AgentFace kind="builder" size={14} />}{talent?.length ? "Suggest from the winning ads" : "Suggest from the audience"}</button>
           <button type="button" className="btn dark sm" style={{ justifyContent: "center" }} disabled={busy != null || desc.trim().length < 12} onClick={make}>{busy === "make" ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : <Icon name="pencil" size={12} color="#fff" />}Make character sheet · ${price.toFixed(2)}</button>
           {busy === "make" && <span className="xs i3">Usually under a minute.</span>}
         </div>

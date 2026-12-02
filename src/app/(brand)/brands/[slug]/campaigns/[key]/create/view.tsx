@@ -19,7 +19,8 @@ import type { AdPlan } from "@/lib/db/schema";
 import type { LibInfo } from "@/lib/research/libinfo";
 import { better, passes, totalOf, type AdCheck } from "@/lib/creative/rubric";
 import type { Decoded } from "@/lib/research/decode";
-import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPicture } from "../../actions";
+import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, prefillMix, uploadPicture } from "../../actions";
+import { suggestCasting } from "../../../creative/shoots/actions";
 
 /**
  * Create ads as a pipeline on a canvas, the way Shoots works: every data source is a node — the product from Shopify, competitor ads that
@@ -30,7 +31,7 @@ import { addRivalShot, findReviewsFor, learnFromCompetitors, mixAds, uploadPictu
 type Props = {
   slug: string; planKey: string; title: string; product: string; price: number; image: string | null; back: string; ai: boolean; audience: string; currency: string;
   frame: number | null; clipSecond: number | null; // what one video frame and one second of film cost
-  rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; kind: Format | null; note: string; each: number | null;
+  rivals: RivalPick[]; pictures: PicturePick[]; saved: Mix | null; kind: Format | null; addPerson?: boolean; note: string; each: number | null;
   identity: { filled: number; colors: string[]; words: string[]; avoid: string[]; audiences: { name: string; context: string }[] } | null; lessons: string[];
   competitors: string[]; // the brand's competitors by name, to learn from their buyers' reviews
   characters: Character[]; signals: Sig[]; sheetPrice: number | null; // people for the ads, and the numbers the ads can aim at
@@ -104,6 +105,8 @@ function Studio(props: Props) {
   const [characterId, setCharacterId] = useState<string | null>(saved?.character && props.characters.some((c) => c.id === saved.character) ? saved.character : null);
   const [signal, setSignal] = useState<Sig | null>(saved?.signal ? props.signals.find((x) => x.key === saved.signal!.key) ?? { ...saved.signal, group: "" } : null);
   const character = props.characters.find((c) => c.id === characterId) ?? null;
+  const [noPerson, setNoPerson] = useState(saved?.character === "none"); // the brand said: no person in these ads
+  const [cast, setCast] = useState<{ busy: boolean; preset: { name: string; description: string } | null } | null>(null); // a person Remy cast like the winning ads
   const flow = useReactFlow<PipeNodeT, PipeEdgeT>();
   const [tool, setTool] = useState<"select" | "hand">("select"); // move boxes, or only pan the canvas
   useEffect(() => {
@@ -128,6 +131,18 @@ function Studio(props: Props) {
   const videos_n = combos.filter((_, i) => formatOf(i) === "video").length;
   const cost = each != null ? each * pictures_n + videos_n * BEATS * ((props.frame ?? each) + BEAT_SECONDS * (props.clipSecond ?? 0)) : null;
   const busy = phase === "write" || phase === "draw" || phase === "film";
+  // Who Iris saw on camera in the picked winning ads. A video ad copying one with a person needs the same person in every frame — a character.
+  const faces = chosen.map((r) => decoded[r.id]).filter((d): d is Decoded => Boolean(d) && d !== "fail").map((d) => d.camera.talent)
+    .filter((t) => t && !/\b(no (person|one|people|human|talent)|nobody|none|hands? only|product only)\b/i.test(t));
+  const needPerson = phase === "pick" && !character && !noPerson && (Boolean(props.addPerson) || (combos.some((_, i) => formatOf(i) === "video") && faces.length > 0));
+  const castLike = async () => {
+    setPicker("character");
+    if (!faces.length) { setCast(null); return; }
+    setCast({ busy: true, preset: null });
+    const r = await suggestCasting(slug, { product: props.product, talent: faces }).catch(() => ({ name: undefined, description: undefined }));
+    setCast({ busy: false, preset: r.name && r.description ? { name: r.name, description: r.description } : null });
+  };
+  const skipPerson = () => { setNoPerson(true); void prefillMix(slug, planKey, { rivals: [], reviews: [], pictures: [], character: "none" }).catch(() => undefined); };
   const empty = (k: Src) => (k === "rivals" ? !chosen.length : k === "reviews" ? !reviews.length : k === "pictures" ? !pics.length : k === "brand" ? !props.identity : k === "results" ? !props.lessons.length : k === "character" ? !character : k === "signal" ? !signal : !image);
   const money = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
 
@@ -248,6 +263,15 @@ function Studio(props: Props) {
           <ReactFlow<PipeNodeT, PipeEdgeT> nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodesConnectable={false} elementsSelectable={false} nodesDraggable={tool === "select"}
             panOnDrag panOnScroll zoomOnPinch zoomOnDoubleClick={false} fitView fitViewOptions={{ padding: 0.08, maxZoom: 1 }} minZoom={0.35} maxZoom={1.4} proOptions={{ hideAttribution: true }} style={{ background: "#F3F2EF", cursor: tool === "hand" ? "grab" : undefined }}>
             <Panel position="bottom-center"><CanvasTools tool={tool} setTool={setTool} /></Panel>
+            {needPerson && <Panel position="top-center">
+              <div className="row g10" style={{ padding: "8px 8px 8px 12px", borderRadius: 12, background: "#fff", boxShadow: "0 0 0 1px var(--line), 0 8px 24px rgba(18,18,18,.08)" }}>
+                <AgentFace kind="analyst" size={24} />
+                <span className="col" style={{ lineHeight: 1.3, minWidth: 0 }}>
+                  <span className="sm w5">{faces.length ? `${faces.length} of ${chosen.length} winning ads have a person on camera` : "Your videos need a person"}</span>
+                  <span className="xs i3">{faces.length ? "Add a character like them, made for your brand" : "The same face in every video"}</span></span>
+                <button type="button" className="btn dark sm" onClick={() => void castLike()}><Icon name="user" size={12} color="#fff" />Add a character</button>
+                <button type="button" className="btn quiet sm" onClick={skipPerson}>No person</button>
+              </div></Panel>}
             <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#DEDBD6" />
             <Panel position="bottom-left">
               <div className="row g8" style={{ padding: "8px 12px", background: "#fff", borderRadius: 10, boxShadow: "0 0 0 1px var(--line)" }}>
@@ -264,9 +288,10 @@ function Studio(props: Props) {
       {picker === "rivals" && <RivalPicker slug={slug} rivals={rivals} picked={picked} onPick={setPicked} onAdd={(r) => { setExtra((x) => [r, ...x]); setPicked((x) => (x.length >= MAX_RIVALS ? x : [...x, r.id])); }} onClose={() => setPicker(null)} />}
       {picker === "reviews" && <ReviewPicker slug={slug} planKey={planKey} reviews={reviews} onChange={setReviews} onClose={() => setPicker(null)} competitors={[...new Set([...chosen.map((r) => r.page), ...props.competitors])].slice(0, 8)} preset={[...new Set(chosen.map((r) => r.page))].slice(0, 3)} />}
       {picker === "pictures" && <PicturePicker slug={slug} product={props.product} image={image} pictures={allPics} picked={pics} onChange={setPics} onAdd={(x) => { setExtraPics((v) => [x, ...v]); setPics((v) => (v.length >= MAX_PICS ? v : [...v, x.key])); }} onClose={() => setPicker(null)} />}
-      {picker === "character" && <Modal icon={<Icon name="user" size={16} />} title="A person in the ads" sub="The same face in every picture — a character sheet, or a real creator’s photo with their yes" onClose={() => setPicker(null)} width={480}
+      {picker === "character" && <Modal icon={<Icon name="user" size={16} />} title="A person in the ads" sub="The same face in every picture — a character sheet, or a real creator’s photo with their yes" onClose={() => { setPicker(null); setCast(null); }} width={480}
         footer={<>{character && <button type="button" className="btn quiet sm" onClick={() => { setCharacter(null); setPicker(null); }}>No person</button>}<span className="fill" /><button type="button" className="btn dark sm" onClick={() => setPicker(null)}>Done</button></>}>
-        <CharacterPicker slug={slug} characters={props.characters} value={characterId} onChange={setCharacter} price={props.sheetPrice ?? each ?? 0} signal={signal?.key ?? null} product={props.product} onView={(id) => window.open(`/api/assets/${id}`, "_blank", "noopener")} />
+        {cast?.busy && <div className="row g8 sm i2" style={{ padding: "4px 0 10px" }}><Icon name="spinner" size={13} className="spin" />Remy is casting someone like the people in your winning ads…</div>}
+        {!cast?.busy && <CharacterPicker key={cast?.preset ? "cast" : "plain"} talent={faces} preset={cast?.preset ?? null} note={cast?.preset ? "Like the people in your winning ads · made for your brand" : undefined} slug={slug} characters={props.characters} value={characterId} onChange={setCharacter} price={props.sheetPrice ?? each ?? 0} signal={signal?.key ?? null} product={props.product} onView={(id) => window.open(`/api/assets/${id}`, "_blank", "noopener")} />}
       </Modal>}
       {picker === "signal" && <SignalPicker slug={slug} signals={props.signals} value={signal} onChange={setAim} onClose={() => setPicker(null)} />}
       <Working work={work} onClear={clear} />
