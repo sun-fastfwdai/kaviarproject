@@ -7,6 +7,7 @@ import { AgentFace } from "@/components/agent";
 import { Icon } from "@/components/icon";
 import { CopyButton } from "@/components/copy";
 import { ottoChecks } from "@/lib/creative/otto";
+import { Select } from "@/components/select";
 
 type Filter = "all" | "review" | "approved" | "rejected";
 const CTAS = ["Shop now", "Learn more", "Get offer", "Order now", "See more"];
@@ -33,7 +34,7 @@ function Editor({ slug, ad, onDone }: { slug: string; ad: AdView; onDone: () => 
       {field("headline", "Headline", 1, 40)}
       {field("offer", "Offer")}
       <label className="col g4"><span className="xs w5 i2">Button</span>
-        <div className="input"><select value={f.cta} onChange={(e) => setF({ ...f, cta: e.target.value })} style={{ border: 0, outline: 0, flex: 1, background: "transparent", font: "inherit" }}>{CTAS.map((c) => <option key={c}>{c}</option>)}</select></div></label>
+        <Select label="Button" value={f.cta} onChange={(cta) => setF({ ...f, cta })} width="100%" items={CTAS.map((c) => ({ value: c, label: c }))} /></label>
       {err && <span className="xs c-amber">{err}</span>}
       <div className="row g6" style={{ justifyContent: "flex-end" }}>
         <button type="button" className="btn quiet sm" onClick={onDone}>Cancel</button>

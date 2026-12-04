@@ -6,6 +6,7 @@ import { Modal } from "@/components/modal";
 import { Icon } from "@/components/icon";
 import { passes, totalOf, flagOf, type AdCheck } from "@/lib/creative/rubric";
 import { AgentFace } from "@/components/agent";
+import { Compare } from "@/components/compare";
 import { runCheck } from "./shoots/actions";
 import { drawDesign, readDesign } from "../campaigns/ads/actions";
 import { dropKept, jobDismiss, jobEnd, jobOf, jobReopen, jobStart, jobStep, jobWatch, keptValue, useJob, useKept, useReopen } from "@/lib/jobs";
@@ -310,12 +311,13 @@ function Recreate({ job, slug, style, price, products, campaigns, pick, onClose 
           </div>
           {made.homeError && <span className="xs c-amber">{made.homeError} They’re in Ads, unassigned.</span>}
           {err && <span className="xs c-amber">{err}</span>}
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(2, Math.min(made.ids.length, 4))}, minmax(0, 1fr))`, gap: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: made.ids.length === 1 ? "minmax(0, 380px)" : `repeat(${Math.max(2, Math.min(made.ids.length, 4))}, minmax(0, 1fr))`, gap: 14, justifyContent: made.ids.length === 1 ? "center" : undefined }}>
             {made.ids.map((id) => (
               <div key={id} className="col g8">
-                <div style={{ aspectRatio: frameOf(made.size), borderRadius: 12, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
-                  <img src={`/api/assets/${id}`} alt={`${made.product} in ${style.name}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                </div>
+                {made.ids.length === 1 && style.cover ? <Compare before={style.cover} after={`/api/assets/${id}`} labels={["Template", "Yours"]} ratio={frameOf(made.size)} />
+                  : <div style={{ aspectRatio: frameOf(made.size), borderRadius: 12, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
+                    <img src={`/api/assets/${id}`} alt={`${made.product} in ${style.name}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  </div>}
                 <Verdict check={id in checks ? checks[id] : undefined} />
               </div>))}
           </div>

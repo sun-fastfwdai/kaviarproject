@@ -351,7 +351,7 @@ function Studio(props: Props) {
         {!cast?.busy && <CharacterPicker key={cast?.preset ? "cast" : "plain"} talent={faces} preset={cast?.preset ?? null} note={cast?.preset ? cast.why || "Like the people in your winning ads · made for your brand" : undefined} slug={slug} characters={props.characters} value={characterId} onChange={setCharacter} price={props.sheetPrice ?? each ?? 0} signal={signal?.key ?? null} product={props.product} onView={(id) => window.open(`/api/assets/${id}`, "_blank", "noopener")} />}
       </Modal>}
       {picker === "signal" && <SignalPicker slug={slug} signals={props.signals} value={signal} onChange={setAim} onClose={() => setPicker(null)} />}
-      <Working work={work} onClear={clear} lift={84} /> {/* above the canvas toolbar */}
+      <Working work={work} onClear={clear} />
     </div>
   );
 }

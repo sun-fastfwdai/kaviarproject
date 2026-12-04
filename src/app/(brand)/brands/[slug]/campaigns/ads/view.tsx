@@ -4,10 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/modal";
+import { createPortal } from "react-dom";
+import { dockRoot } from "@/components/dock-root";
 import { Icon } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
-import type { AdRow, Home, HomeAdvice } from "@/lib/growth/your-ads";
-import { adHome, deleteAds, moveAds } from "./actions";
+import type { AdDetail, AdRow, Home, HomeAdvice } from "@/lib/growth/your-ads";
+import { adDetail, adHome, deleteAds, moveAds } from "./actions";
+import { Compare } from "@/components/compare";
+import { Select } from "@/components/select";
 
 type Tab = "all" | "loose" | "in";
 type Props = {
@@ -112,11 +116,9 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
             </div>
             <span className="fill" />
             {free.length > 0 && <button type="button" className="btn quiet sm" onClick={() => setPicked(all ? [] : free.map((a) => a.id))}>{all ? "Clear" : `Pick all ${free.length}`}</button>}
-            <select value={product} onChange={(e) => setProduct(e.target.value)} aria-label="Product" className="sm"
-              style={{ height: 32, maxWidth: 260, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line-2)", background: "#fff", font: "inherit" }}>
-              <option value="">All products</option>
-              {[...new Set(ads.map((a) => a.product).filter((p): p is string => Boolean(p)))].map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            <Select size="sm" label="Product" value={product} onChange={setProduct} width={260}
+              items={[{ value: "", label: "All products", icon: "box" }, ...[...new Set(ads.map((a) => a.product).filter((p): p is string => Boolean(p)))]
+                .map((p) => ({ value: p, label: p, image: products.find((x) => x.title === p)?.image ?? null, icon: "box" as const }))]} />
           </div>
           {shown.length ? (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 18, padding: 16 }}>
@@ -166,7 +168,7 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
         </div>)}
 
       {note && <Toast note={note} onClose={() => setNote(null)} />}
-      {open && <Sheet ad={open} base={base} busy={busy} onClose={() => setOpen(null)} onAdd={() => setAsking({ kind: "add", ids: [open.id] })} onNew={() => setAsking({ kind: "new", ids: [open.id] })} onRemove={() => remove([open.id])} onDelete={() => setDel([open.id])} />}
+      {open && <Sheet key={open.id} slug={slug} usd={usd} ad={open} base={base} busy={busy} onClose={() => setOpen(null)} onAdd={() => setAsking({ kind: "add", ids: [open.id] })} onNew={() => setAsking({ kind: "new", ids: [open.id] })} onRemove={() => remove([open.id])} onDelete={() => setDel([open.id])} />}
       {del && (
         <Modal icon={<Icon name="trash" size={16} />} title={`Delete ${del.length} ${del.length === 1 ? "ad" : "ads"}?`} onClose={() => setDel(null)} width={460}
           footer={<><span className="fill" /><button type="button" className="btn" onClick={() => setDel(null)}>Cancel</button>
@@ -183,11 +185,20 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
   );
 }
 
-/** One ad, large: its picture, the words that go with it on Meta, where it is, and where it can go. */
-function Sheet({ ad, base, busy, onClose, onAdd, onNew, onRemove, onDelete }: { ad: AdRow; base: string; busy: boolean; onClose: () => void; onAdd: () => void; onNew: () => void; onRemove: () => void; onDelete: () => void }) {
+/** One ad, large: its picture (against the style it was recreated from), how it did on Meta, its words, where it is, and where it can go. */
+function Sheet({ slug, usd, ad, base, busy, onClose, onAdd, onNew, onRemove, onDelete }: {
+  slug: string; usd: (v: number) => string; ad: AdRow; base: string; busy: boolean; onClose: () => void; onAdd: () => void; onNew: () => void; onRemove: () => void; onDelete: () => void;
+}) {
   const [st, tone] = statusOf(ad);
+  const [d, setD] = useState<AdDetail | null>(null);
+  useEffect(() => { let live = true; adDetail(slug, ad.id).then((x) => { if (live) setD(x); }, () => undefined); return () => { live = false; }; }, [slug, ad.id]);
+  const r = d?.results ?? null, n = (v: number) => Math.round(v).toLocaleString("en-US");
+  const tiles: [string, string][] = r ? [
+    [usd(r.spend), "spent"], [n(r.impressions), "shown"], [`${n(r.clicks)}${r.ctr != null ? ` · ${(r.ctr * 100).toFixed(1)}%` : ""}`, "clicks"],
+    [n(r.orders), "orders"], [usd(r.revenue), "sales"], [r.roas != null ? `${r.roas.toFixed(1)}×` : "—", "back per $1"],
+  ] : [];
   return (
-    <Modal icon={<Icon name="image" size={16} />} title={ad.headline || ad.hook || "Ad"} sub={ad.product ?? undefined} onClose={onClose} width={820}
+    <Modal icon={<Icon name="image" size={16} />} title={ad.headline || ad.hook || "Ad"} sub={ad.product ?? undefined} onClose={onClose} width={860}
       footer={<>
         {!ad.live && <button type="button" className="btn quiet ic" disabled={busy} onClick={onDelete} title="Delete" aria-label="Delete"><Icon name="trash" size={14} /></button>}
         {ad.home && !ad.live && <button type="button" className="btn quiet" disabled={busy} onClick={onRemove}>Take out of campaign</button>}
@@ -198,18 +209,35 @@ function Sheet({ ad, base, busy, onClose, onAdd, onNew, onRemove, onDelete }: { 
         </>}
       </>}>
       <div className="row top g20" style={{ flexWrap: "wrap" }}>
-        <div style={{ width: 300, flexShrink: 0, aspectRatio: "4 / 5", borderRadius: 14, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
-          {ad.video ? <video src={ad.video} controls playsInline style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", background: "#000" }} />
-            : ad.picture ? <img src={ad.picture} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : null}
+        <div className="col g6" style={{ width: 320, flexShrink: 0 }}>
+          {d?.before && ad.picture && !ad.video ? <Compare before={d.before.image} after={ad.picture} labels={["Template", "Yours"]} />
+            : <div style={{ aspectRatio: "4 / 5", borderRadius: 14, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
+              {ad.video ? <video src={ad.video} controls playsInline style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", background: "#000" }} />
+                : ad.picture ? <img src={ad.picture} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : null}
+            </div>}
+          {d?.before && !ad.video && <span className="xs i3">Drag to compare with “{d.before.name}”</span>}
         </div>
-        <div className="col g14 fill" style={{ minWidth: 240 }}>
-          <div className="row g8">
+        <div className="col g16 fill" style={{ minWidth: 260 }}>
+          <div className="row g8" style={{ flexWrap: "wrap" }}>
             {ad.home ? <Link className="lnk sm" href={`${base}/campaigns/${encodeURIComponent(ad.home.key)}`}>{ad.home.title}</Link> : <span className="pill amber">Unassigned</span>}
             <span className={`pill ${tone}`}>{st}</span>
+            {r?.status && <span className={`pill ${r.status === "ACTIVE" ? "green" : ""}`}>{r.status === "ACTIVE" ? "Running" : r.status.charAt(0) + r.status.slice(1).toLowerCase().replace(/_/g, " ")}</span>}
+          </div>
+          <div className="col g8">
+            <span className="xs i3">Results on Meta</span>
+            {!d ? <span className="row g6 xs i3"><Icon name="spinner" size={12} className="spin" />Reading them…</span>
+              : r ? <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+                {tiles.map(([v, l]) => <div key={l} className="col" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)" }}>
+                  <span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{v}</span><span className="xs i3">{l}</span></div>)}
+              </div>
+                : <span className="sm i2">{d.live ? "On Meta — no results yet" : "Not on Meta yet"}{d.score != null ? <> · Otto <span className={`w5 ${d.passed ? "c-green" : "c-amber"}`}>{d.score} of 100</span></> : null}</span>}
+            {r && d?.score != null && <span className="xs i3">Otto scored the picture {d.score} of 100</span>}
           </div>
           {ad.text && <div className="col g4"><span className="xs i3">Text above the ad</span><span className="sm" style={{ whiteSpace: "pre-wrap" }}>{ad.text}</span></div>}
-          <div className="col g4"><span className="xs i3">Headline</span><span className="sm w5">{ad.headline || "—"}</span></div>
-          <div className="col g4"><span className="xs i3">Button</span><span className="sm">{ad.cta}</span></div>
+          <div className="row g20">
+            <div className="col g4 fill"><span className="xs i3">Headline</span><span className="sm w5">{ad.headline || "—"}</span></div>
+            <div className="col g4"><span className="xs i3">Button</span><span className="sm">{ad.cta}</span></div>
+          </div>
         </div>
       </div>
     </Modal>
@@ -289,9 +317,9 @@ function File({ slug, ask, ads, homes, products, audiences, minBudget, usd, onCl
             <span className="row g8 xs i2" style={{ padding: "8px 10px", borderRadius: 10, background: "var(--tray)" }}><AgentFace kind="builder" size={16} />{advice.fresh?.why}</span>
             <label className="col g6"><span className="sm w5">Name</span><input value={form.name} maxLength={80} onChange={(e) => setForm({ ...form, name: e.target.value })} style={field} /></label>
             <label className="col g6"><span className="sm w5">Product</span>
-              <select value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })} style={field}>{products.map((p) => <option key={p.title} value={p.title}>{p.title}</option>)}</select></label>
+              <Select label="Product" value={form.product} onChange={(product) => setForm({ ...form, product })} width="100%" items={products.map((p) => ({ value: p.title, label: p.title, image: p.image, icon: "box" as const }))} /></label>
             <label className="col g6"><span className="sm w5">Who sees it</span>
-              <select value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })} style={field}>{audiences.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}</select></label>
+              <Select label="Who sees it" value={form.audience} onChange={(audience) => setForm({ ...form, audience })} width="100%" items={audiences.map((a) => ({ value: a.key, label: a.label, icon: "users" as const }))} /></label>
             <div className="row g12">
               <label className="col g6 fill"><span className="sm w5">Budget in all</span>
                 <input type="number" min={50} step={10} value={form.budget} onChange={(e) => setForm({ ...form, budget: Number(e.target.value) })} style={field} /></label>
@@ -308,12 +336,13 @@ function File({ slug, ask, ads, homes, products, audiences, minBudget, usd, onCl
 
 function Toast({ note, onClose }: { note: Note; onClose: () => void }) {
   useEffect(() => { const t = setTimeout(onClose, note.bad ? 9000 : 7000); return () => clearTimeout(t); }, [note, onClose]);
-  return (
-    <div role="status" aria-live="polite" className="row g10 rise" style={{ position: "fixed", left: "50%", bottom: 22, transform: "translateX(-50%)", zIndex: 60, padding: "12px 16px", borderRadius: 14, background: "#121212", color: "#fff", boxShadow: "0 18px 50px rgba(18,18,18,.32)", maxWidth: "calc(100vw - 32px)" }}>
+  const root = dockRoot();
+  if (!root) return null;
+  return createPortal(
+    <div role="status" aria-live="polite" className="row g10 rise" style={{ padding: "12px 16px", borderRadius: 16, background: "#121212", color: "#fff", boxShadow: "0 18px 50px rgba(18,18,18,.32)" }}>
       <Icon name={note.bad ? "warning-circle" : "check-circle"} size={16} weight="fill" color={note.bad ? "#FF9B73" : "#6EE7A8"} />
       <span className="sm">{note.text}</span>
       {note.href && <Link className="sm w5" href={note.href} style={{ color: "#fff", textDecoration: "underline" }}>{note.link ?? "Open"}</Link>}
       <button type="button" onClick={onClose} aria-label="Dismiss" style={{ color: "rgba(255,255,255,.6)" }}><Icon name="x" size={13} /></button>
-    </div>
-  );
+    </div>, root);
 }

@@ -8,6 +8,7 @@ import { Modal } from "@/components/modal";
 import { Working, type Work } from "@/components/working";
 import { hexOf, ROLES, type Identity } from "@/lib/brand/identity-rules";
 import { readBrand, saveBrand, uploadLogo } from "./actions";
+import { Select } from "@/components/select";
 
 /**
  * Brand: who the brand is and how it looks, the two things every ad is made from. Iris reads it from what the brand is connected to —
@@ -90,7 +91,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
                     <label style={{ width: 32, height: 32, borderRadius: 8, background: c.hex, boxShadow: "inset 0 0 0 1px rgba(18,18,18,.12)", flexShrink: 0, cursor: "pointer", position: "relative", overflow: "hidden" }} title="Pick a colour">
                       <input type="color" value={c.hex} onChange={(e) => set({ colors: v.colors.map((x, j) => (j === i ? { ...x, hex: e.target.value.toUpperCase() } : x)) })} style={{ opacity: 0, position: "absolute", inset: 0, cursor: "pointer" }} /></label>
                     <input value={c.hex} onChange={(e) => { const h = hexOf(e.target.value); set({ colors: v.colors.map((x, j) => (j === i ? { ...x, hex: h ?? e.target.value.slice(0, 7) } : x)) }); }} aria-label="Hex" style={{ ...bare, width: 90, fontFamily: "ui-monospace, monospace", fontSize: 13 }} />
-                    <select value={c.role} onChange={(e) => set({ colors: v.colors.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })} aria-label="Role" style={{ ...bare, width: "auto", flex: 1, fontSize: 13, color: "var(--ink-2)" }}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
+                    <Select size="sm" label="Role" value={c.role} onChange={(role) => set({ colors: v.colors.map((x, j) => (j === i ? { ...x, role } : x)) })} width={150} items={ROLES.map((r) => ({ value: r, label: r }))} /><span className="fill" />
                     <Bin onClick={() => set({ colors: v.colors.filter((_, j) => j !== i) })} />
                   </div>))}
                 {v.colors.length < 8 && <AddRow label="Add a colour" onClick={() => set({ colors: [...v.colors, { hex: "#121212", role: "Accent" }] })} />}

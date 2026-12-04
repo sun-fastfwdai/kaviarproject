@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { drawStyle, readStyle, type RecreateOut, type RecreateSpec } from "@/lib/creative/recreate";
-import { dropAds, fileAds, homeFor, type Fresh, type HomeAdvice, type To } from "@/lib/growth/your-ads";
+import { detailOf, dropAds, fileAds, homeFor, type AdDetail, type Fresh, type HomeAdvice, type To } from "@/lib/growth/your-ads";
 
 const fresh = (slug: string) => { for (const p of ["campaigns", "today"]) revalidatePath(`/brands/${slug}/${p}`, p === "campaigns" ? "layout" : "page"); };
 
@@ -70,4 +70,11 @@ export async function deleteAds(slug: string, ids: string[]): Promise<{ deleted:
   const r = await dropAds({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, Array.isArray(ids) ? ids : []);
   fresh(slug);
   return r;
+}
+
+/** One ad, opened: its results on Meta, Otto's score, and the style it was recreated from. */
+export async function adDetail(slug: string, adId: string): Promise<AdDetail> {
+  await requireMember();
+  const brand = await getBrand(slug);
+  return detailOf({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, String(adId));
 }

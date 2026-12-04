@@ -8,6 +8,7 @@ import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { ShopifyLogo } from "@/components/logos";
 import type { Onboarding } from "@/lib/onboarding/types";
+import { Select } from "@/components/select";
 
 const CURRENCIES: [string, string][] = [["USD", "US dollar"], ["KRW", "Korean won"], ["EUR", "Euro"], ["GBP", "British pound"], ["JPY", "Japanese yen"], ["CAD", "Canadian dollar"], ["AUD", "Australian dollar"], ["SGD", "Singapore dollar"], ["INR", "Indian rupee"], ["CNY", "Chinese yuan"], ["HKD", "Hong Kong dollar"], ["TWD", "Taiwan dollar"]];
 const LANGUAGES = ["English", "Korean", "Japanese", "Chinese", "French", "German", "Spanish", "Italian", "Portuguese", "Vietnamese", "Thai", "Indonesian"];
@@ -20,7 +21,7 @@ function AddMarket({ have, onAdd, onClose }: { have: string[]; onAdd: (m: string
     <Modal icon={<Icon name="globe" size={18} />} title="Add a market" sub="Shopify Markets sets prices, currency and language per country" onClose={onClose}
       footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn dark" disabled={!v} onClick={() => { onAdd(v); onClose(); }}>Add market</button></>}>
       <label className="col g6"><span className="label">Country</span>
-        <div className="input"><select value={v} onChange={(e) => setV(e.target.value)} style={{ border: 0, outline: 0, flex: 1, background: "transparent", font: "inherit" }}>{MARKETS.filter((m) => !have.includes(m)).map((m) => <option key={m}>{m}</option>)}</select></div></label>
+        <Select label="Country" value={v} onChange={setV} width="100%" items={MARKETS.filter((m) => !have.includes(m)).map((m) => ({ value: m, label: m }))} /></label>
     </Modal>
   );
 }
@@ -130,9 +131,9 @@ export function BasicsStep({ id, reached, ob, brand, subs, shopConnected }: {
             </div>
             <div className="row g12">
               <label className="col g6 fill"><span className="row between"><span className="label">Default language</span>{tagged(language, scan?.defaultLanguage)}</span>
-                <div className="input"><Icon name="globe" size={14} color="#8B8883" /><select name="language" value={language} onChange={(e) => setLanguage(e.target.value)} style={{ border: 0, outline: 0, flex: 1, background: "transparent", font: "inherit" }}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select></div></label>
+                <Select name="language" label="Default language" value={language} onChange={setLanguage} width="100%" items={LANGUAGES.map((l) => ({ value: l, label: l, icon: "globe" as const }))} /></label>
               <label className="col g6 fill"><span className="row between"><span className="label">Currency</span>{tagged(currency, scan?.currency)}</span>
-                <div className="input"><span className="sm i3">¤</span><select name="currency" value={currency} onChange={(e) => setCurrency(e.target.value)} style={{ border: 0, outline: 0, flex: 1, background: "transparent", font: "inherit" }}>{CURRENCIES.map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}</select></div></label>
+                <Select name="currency" label="Currency" value={currency} onChange={setCurrency} width="100%" items={CURRENCIES.map(([c, n]) => ({ value: c, label: `${c} · ${n}` }))} /></label>
             </div>
             {scan?.note && <div className="notice"><Icon name="info" size={14} /><span>{scan.note}</span></div>}
             {state?.error && <div key={state.at} className="notice red" role="alert">{state.error}</div>}

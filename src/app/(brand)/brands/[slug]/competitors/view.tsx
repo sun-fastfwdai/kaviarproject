@@ -12,6 +12,7 @@ import { KeptAds } from "./kept";
 import { AiAnswers } from "./answers";
 import type { AnswerRun } from "@/lib/seo/answers-rules";
 import type { Category } from "@/lib/research/category";
+import { Select } from "@/components/select";
 
 /**
  * Market · Competitors. The brand against the sites Kaviar read: three scores beside theirs, every site side by side on the same checks,
@@ -93,10 +94,8 @@ export function CompetitorsView({ slug, brand, own, rivals, checked, you, sites,
             <div className="row g8" style={{ flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {checked && sites.length > 1 && <label className="row g6" style={{ ...pill(false), paddingRight: 10 }}>
                 <span style={{ color: DIM, fontSize: 13 }}>Compare with</span>
-                <select value={one} onChange={(e) => setVs(Number(e.target.value))} aria-label="Compare with" style={{ background: "transparent", color: "#fff", border: 0, font: "inherit", fontWeight: 500, outline: "none", maxWidth: 170 }}>
-                  <option value={-1} style={{ color: "#121212" }}>All competitors</option>
-                  {sites.map((s, i) => <option key={s.url} value={i} disabled={!s.read} style={{ color: "#121212" }}>{s.name}</option>)}
-                </select>
+                <Select size="sm" label="Compare with" value={String(one)} onChange={(v) => setVs(Number(v))} width={190}
+                  items={[{ value: "-1", label: "All competitors" }, ...sites.map((s, i) => ({ value: String(i), label: s.name, disabled: !s.read }))]} />
               </label>}
               {(own || rivals.length > 0) && <button type="button" disabled={busy} onClick={() => go("read", () => readRivals(slug))} className="row g6" style={pill(!checked)}>{doing === "read" ? <Icon name="spinner" size={13} className="spin" /> : <Icon name="refresh" size={13} />}{doing === "read" ? "Reading the sites… about 2 minutes" : checked ? "Read again" : "Read my competitors"}</button>}
             </div>

@@ -20,6 +20,7 @@ import { setAdStatus } from "../../creative/actions";
 import { approvePlanFor, changeBudgetOnMeta, deleteOwnPlan, makeEditable, metaCheck, placeStep, sendPictures, setPlanBudget, switchPlan } from "../actions";
 import { Editor } from "./creatomate";
 import { AdSheet } from "./ad-sheet";
+import { Select } from "@/components/select";
 
 /**
  * One campaign, laid out the way an ad platform shows it: its name and delivery, its settings, what this campaign alone has brought back,
@@ -262,7 +263,7 @@ export function PlanView({ slug, currency, plan: p, ads, results, adStats, made,
               {row("Budget", `${usd(perDay)} a day · ${p.days} days`)}
               {row("Ads", `${okAds.length} approved${placedN ? ` · ${placedN} already there` : ""}`)}
               {!asking && r && <>
-                {row("Shown as", r.pages.length > 1 ? <select className="input" style={{ height: 30, fontSize: 13 }} value={page?.id} onChange={(e) => setPick({ ...pick, page: e.target.value })} aria-label="Facebook Page">{r.pages.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select> : page ? <span className="row g6" style={{ justifyContent: "flex-end" }}><Icon name="check" size={12} color="#1F7A52" />{page.name}</span> : <span style={{ color: "var(--red)" }}>No Page found</span>)}
+                {row("Shown as", r.pages.length > 1 ? <Select size="sm" label="Facebook Page" value={page?.id ?? ""} onChange={(id) => setPick({ ...pick, page: id })} items={r.pages.map((x) => ({ value: x.id, label: x.name }))} /> : page ? <span className="row g6" style={{ justifyContent: "flex-end" }}><Icon name="check" size={12} color="#1F7A52" />{page.name}</span> : <span style={{ color: "var(--red)" }}>No Page found</span>)}
                 {row("Purchases counted by", pixel ? <span className="row g6" style={{ justifyContent: "flex-end" }}><Icon name="check" size={12} color="#1F7A52" />{pixel.name}</span> : <span style={{ color: "var(--red)" }}>No pixel found</span>)}
                 {r.dry && row("Meta’s check", r.dry.ok ? <span className="row g6" style={{ justifyContent: "flex-end", color: "var(--green)" }}><Icon name="check" size={12} color="#1F7A52" />Accepts it</span> : <span style={{ color: "var(--red)" }}>Refused</span>)}
               </>}

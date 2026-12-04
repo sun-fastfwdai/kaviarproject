@@ -10,6 +10,7 @@ import { Icon, type IconName } from "@/components/icon";
 import { AgentFace, AGENT_NAME } from "@/components/agent";
 import type { BuildTask, StoreContent } from "@/lib/db/schema";
 import type { QA, StoreProduct } from "@/lib/store/build";
+import { Select } from "@/components/select";
 
 type Who = "remy" | "cleo" | "otto" | "iris" | "you";
 type Log = { rev: number; at: string; who: string; agent: Who; what: string; scope: string | null };
@@ -21,7 +22,6 @@ const HOME = ["header", "hero", "promises", "bestsellers", "story", "faq", "news
 const DEVICES: [keyof typeof DEVICE_W, IconName, string][] = [["desktop", "monitor", "Desktop"], ["tablet", "tablet", "Tablet"], ["mobile", "mobile", "Mobile"]];
 const dur = (ms: number) => { if (ms < 1000) return "<1s"; const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
 const clock = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-const ago = (iso: string, now: number) => { const m = Math.round((now - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 
@@ -325,17 +325,12 @@ export function BuildCanvas(p: {
       {/* ------------------------------------------------ Canvas */}
       <section className="col fill" style={{ background: "var(--tray)", position: "relative", minWidth: 0 }}>
         <div className="row g8" style={{ height: 48, padding: "0 14px", borderBottom: "1px solid var(--line)", background: "var(--sheet)", flexShrink: 0 }}>
-          <label className="chip" style={{ position: "relative" }}><Icon name="file" size={14} color="#8B8883" />{label}<Icon name="chev-d" size={12} color="#8B8883" />
-            <select aria-label="Page" value={page} onChange={(e) => { setPage(e.target.value as StorePage); setSel(null); }} style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}>{PAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          </label>
+          <Select variant="chip" label="Page" value={page} onChange={(v) => { setPage(v as StorePage); setSel(null); }} prefix={<Icon name="file" size={14} color="#8B8883" />} items={PAGES.map(([k, l]) => ({ value: k, label: l }))} />
           <div className="seg">{DEVICES.map(([k, ic, l]) => <button key={k} type="button" title={l} aria-label={l} className={`o ic${device === k ? " on" : ""}`} onClick={() => setDevice(k)}><Icon name={ic} size={15} /></button>)}</div>
           <div className="fill" />
           {content && (
-            <label className="chip" style={{ position: "relative" }}><Icon name="clock" size={14} color="#8B8883" />r{view ?? rev}<span className="v">· {ago((view != null ? history.find((h) => h.rev === view)?.at : log.at(-1)?.at) ?? new Date(now).toISOString(), now)}</span><Icon name="chev-d" size={12} color="#8B8883" />
-              <select aria-label="Revision" value={view ?? ""} onChange={(e) => setView(e.target.value ? Number(e.target.value) : null)} style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}>
-                <option value="">r{rev} · current</option>{[...history].reverse().map((h) => <option key={h.rev} value={h.rev}>r{h.rev} · {hhmm(h.at)}</option>)}
-              </select>
-            </label>
+            <Select variant="chip" label="Revision" value={view != null ? String(view) : ""} onChange={(v) => setView(v ? Number(v) : null)} prefix={<Icon name="clock" size={14} color="#8B8883" />}
+              items={[{ value: "", label: `r${rev} · current` }, ...[...history].reverse().map((h) => ({ value: String(h.rev), label: `r${h.rev} · ${hhmm(h.at)}` }))]} />
           )}
           <button type="button" className="chip" disabled={!history.length} onClick={() => setCompare((c) => !c)} style={compare ? { background: "var(--ink)", color: "#fff", borderColor: "var(--ink)" } : history.length ? undefined : { opacity: 0.5 }}><Icon name="split" size={14} color={compare ? "#fff" : "#8B8883"} />Compare</button>
         </div>

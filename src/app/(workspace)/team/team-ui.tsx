@@ -3,6 +3,7 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 import { addMember, changePassword, createInvite, removeMember, resetPassword, revokeInvite, type InviteState, type TeamState } from "./actions";
 import { CopyButton } from "@/components/copy";
 import { Modal } from "@/components/modal";
+import { Select } from "@/components/select";
 
 const UserPlus = () => <svg width="17" height="17" viewBox="0 0 256 256" fill="currentColor"><path d="M256 136a8 8 0 0 1-8 8h-16v16a8 8 0 0 1-16 0v-16h-16a8 8 0 0 1 0-16h16v-16a8 8 0 0 1 16 0v16h16a8 8 0 0 1 8 8m-57.87 58.85a8 8 0 0 1-12.26 10.3C165.75 181.19 138.09 168 108 168s-57.75 13.19-77.87 37.15a8 8 0 0 1-12.25-10.3c14.94-17.78 33.52-30.41 54.17-37.17a68 68 0 1 1 71.9 0c20.65 6.76 39.23 19.39 54.18 37.17M108 152a52 52 0 1 0-52-52 52.06 52.06 0 0 0 52 52" /></svg>;
 const Key = () => <svg width="17" height="17" viewBox="0 0 256 256" fill="currentColor"><path d="M216.57 39.43a80 80 0 0 0-132.66 81.35L28.69 176A15.86 15.86 0 0 0 24 187.31V216a16 16 0 0 0 16 16h32a8 8 0 0 0 8-8v-16h16a8 8 0 0 0 8-8v-16h16a8 8 0 0 0 5.66-2.34l9.56-9.57A79.7 79.7 0 0 0 160 176h.1a80 80 0 0 0 56.47-136.57M224 98.1c-1.09 34.09-29.75 61.86-63.89 61.9H160a63.7 63.7 0 0 1-23.65-4.51 8 8 0 0 0-8.84 1.68L116.69 168H96a8 8 0 0 0-8 8v16H72a8 8 0 0 0-8 8v16H40v-28.69l58.83-58.82a8 8 0 0 0 1.68-8.84A63.7 63.7 0 0 1 96 96v-.11c0-34.14 27.81-62.8 61.9-63.89A64 64 0 0 1 224 98.1M192 76a12 12 0 1 1-12-12 12 12 0 0 1 12 12" /></svg>;
@@ -82,7 +83,7 @@ function InviteModal({ me, brands, onClose }: { me: { initials: string; role: st
           </div>
         </Field>
         {role === "brand" && (brands.length ? <label className="col g4"><span className="label">Which brand</span>
-          <select value={brand} onChange={(e) => setBrand(e.target.value)} className="input" style={{ font: "inherit", fontSize: 13 }} aria-label="Brand">{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+          <Select label="Brand" value={brand} onChange={setBrand} width="100%" items={brands.map((b) => ({ value: b.id, label: b.name }))} /></label>
           : <span className="xs i3">Add a brand first</span>)}
         {state?.error && <div key={state.at} className="notice red" role="alert">{state.error}</div>}
       </form>
@@ -207,7 +208,7 @@ function InviteLinkModal({ me, brands, onClose }: { me: { initials: string; role
           </button>
         ))}
         {role === "brand" && (brands.length ? <label className="col g4"><span className="label">Which brand</span>
-          <select value={brand} onChange={(e) => setBrand(e.target.value)} className="input" style={{ font: "inherit", fontSize: 13 }} aria-label="Brand">{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+          <Select label="Brand" value={brand} onChange={setBrand} width="100%" items={brands.map((b) => ({ value: b.id, label: b.name }))} /></label>
           : <span className="xs i3">Add a brand first</span>)}
         <span className="xs i3">The link lasts 7 days and allows up to 10 sign-ups</span>
         {state?.error && <div className="notice red">{state.error}</div>}

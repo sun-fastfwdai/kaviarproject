@@ -2,6 +2,7 @@
 import { useActionState } from "react";
 import { writeAdsFromIdea, writeAdsFromSignal, type State } from "./actions";
 import { Icon } from "@/components/icon";
+import { Select } from "@/components/select";
 
 export function BuildPlanButton({ slug, signal, count, dark }: { slug: string; signal: string; count: number; dark?: boolean }) {
   const [state, action, pending] = useActionState<State, FormData>(writeAdsFromSignal.bind(null, slug, signal), undefined);
@@ -24,8 +25,7 @@ export function IdeaForm({ slug, placeholder }: { slug: string; placeholder: str
       <textarea name="idea" rows={2} placeholder={placeholder} required minLength={8}
         style={{ border: 0, outline: 0, resize: "none", font: "inherit", fontSize: 15, lineHeight: "22px", width: "100%" }} />
       <div className="row g8">
-        <label className="chip" style={{ height: 30 }}><span className="i3">Ads</span>
-          <select name="count" defaultValue="6" style={{ border: 0, outline: 0, background: "transparent", font: "inherit" }}>{[3, 6, 9].map((n) => <option key={n}>{n}</option>)}</select></label>
+        <Select variant="chip" name="count" defaultValue="6" label="How many ads" prefix="Ads" items={[3, 6, 9].map((n) => ({ value: String(n), label: String(n) }))} />
         <span className="fill xs i3">{pending ? "Usually 20–40 seconds." : "Remy builds the batch on the brand’s real products."}</span>
         <button className="btn dark sm" disabled={pending}>{pending ? <Icon name="spinner" size={13} className="spin" color="#fff" /> : <Icon name="pencil" size={13} color="#fff" />}{pending ? "Building…" : "Build ads"}</button>
       </div>

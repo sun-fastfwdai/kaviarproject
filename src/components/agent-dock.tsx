@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AgentFace } from "./agent";
 import { Icon } from "./icon";
+import { dockRoot } from "./dock-root";
 import { jobDismiss, jobReopen, useJobs, useWatched, type Job, type Step } from "@/lib/jobs";
 
 /**
@@ -32,11 +33,12 @@ export function AgentDock() {
     const t = setTimeout(() => { for (const id of ended.split(",")) jobDismiss(id); }, 45_000);
     return () => clearTimeout(t);
   }, [ended]);
-  if (!shown.length || typeof document === "undefined") return null;
+  const root = dockRoot();
+  if (!shown.length || !root) return null;
   const go = (j: Job) => { jobReopen(j.id); if (j.end) jobDismiss(j.id); router.push(j.end?.href ?? j.href); };
 
   return createPortal(
-    <div className="col g10" aria-live="polite" style={{ position: "fixed", right: 20, bottom: 20, zIndex: 65, width: "min(380px, calc(100vw - 32px))" }}>
+    <div className="col g10" aria-live="polite">
       {shown.map((j) => {
         const done = j.steps.filter((s) => s.state === "done" || s.state === "skip").length, cur = j.steps.find((s) => s.state === "run") ?? null;
         const secs = now ? Math.max(0, Math.round((now - j.since) / 1000)) : 0, more = open === j.id;
@@ -62,7 +64,7 @@ export function AgentDock() {
               <span style={{ display: "block", height: "100%", width: `${Math.round((100 * (j.end ? j.steps.length : done)) / Math.max(1, j.steps.length))}%`, background: j.end?.bad ? "#FF9B73" : "#34C77B", transition: "width .4s" }} /></div>
           </div>);
       })}
-    </div>, document.body);
+    </div>, root);
 }
 
 function Line({ s }: { s: Step }) {

@@ -3,6 +3,9 @@ import { z } from "zod";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ask } from "../ai/client";
+import { adResults, type Results } from "../queries/growth";
+import { hfPresets } from "../creative/higgsfield";
+import { passes, totalOf } from "../creative/rubric";
 import { addOwnPlan, getPlans, type Plans } from "./plans";
 import type { PlanCard } from "./plans-rules";
 
@@ -176,4 +179,33 @@ Use only keys and titles given. Plain words, no hype.`,
   const fresh = cleanFresh(r.fresh, plans, top);
   if (!fresh) return plain();
   return { best: best ? { key: best.key, why: r.bestWhy.trim().slice(0, 120) } : null, fresh: { ...fresh, budget: Math.max(fresh.budget, plans.minBudget), why: r.fresh.why.trim().slice(0, 140) } };
+}
+
+/**
+ * One ad, opened: how it did on Meta (spend, reach, clicks, and the Shopify orders it brought), Otto's score for its picture, and — for an
+ * ad recreated from a style in the gallery — that style's picture, to compare before and after.
+ */
+export type AdDetail = {
+  live: boolean; results: (Results & { status: string | null; ctr: number | null; roas: number | null }) | null;
+  score: number | null; passed: boolean | null; before: { image: string; name: string } | null;
+};
+export async function detailOf(brand: { id: string; currency: string | null; timezone: string }, adId: string): Promise<AdDetail> {
+  const none: AdDetail = { live: false, results: null, score: null, passed: null, before: null };
+  if (!uuid(adId)) return none;
+  const [plans, [ad]] = await Promise.all([getPlans(brand), db.select({ image: schema.ads.imageUrl }).from(schema.ads).where(and(eq(schema.ads.brandId, brand.id), eq(schema.ads.id, adId)))]);
+  if (!ad) return none;
+  const metaId = plans.list.map((p) => p.meta?.placed?.[adId]).find((x): x is string => Boolean(x)) ?? null;
+  const assetId = /^\/api\/assets\/([0-9a-f-]{36})/i.exec(ad.image ?? "")?.[1] ?? null;
+  const [stats, [asset]] = await Promise.all([
+    metaId ? adResults(brand.id, [metaId]).catch(() => ({} as Record<string, Results & { status: string | null }>)) : Promise.resolve({} as Record<string, Results & { status: string | null }>),
+    assetId ? db.select({ meta: schema.brandAssets.meta }).from(schema.brandAssets).where(and(eq(schema.brandAssets.brandId, brand.id), eq(schema.brandAssets.id, assetId))) : Promise.resolve([]),
+  ]);
+  const r = metaId ? stats[metaId] ?? null : null, check = asset?.meta.check ?? null, presetId = asset?.meta.preset?.id ?? null;
+  const style = presetId ? (await hfPresets().catch(() => [])).find((x) => x.id === presetId) ?? null : null;
+  return {
+    live: Boolean(metaId),
+    results: r ? { ...r, ctr: r.impressions ? r.clicks / r.impressions : null, roas: r.spend ? r.revenue / r.spend : null } : null,
+    score: check?.scores ? totalOf(check.scores) : null, passed: check ? passes(check) : null,
+    before: style?.cover ? { image: style.cover, name: style.name } : null,
+  };
 }

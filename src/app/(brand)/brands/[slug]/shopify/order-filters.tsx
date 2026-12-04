@@ -2,21 +2,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
+import { Select } from "@/components/select";
 
 type Opt = [string, string];
 
 function Pick({ label, icon, opts, value, onPick }: { label?: string; icon?: IconName; opts: Opt[]; value: string; onPick: (v: string) => void }) {
-  return (
-    <label className="chip" style={{ position: "relative", height: 34, cursor: "pointer" }}>
-      {icon && <Icon name={icon} size={14} />}
-      {label ? <>{label}<span className="v">· {opts.find(([v]) => v === value)?.[1] ?? "All"}</span></> : <span>{opts.find(([v]) => v === value)?.[1]}</span>}
-      <Icon name="chev-d" size={12} />
-      <select aria-label={label ?? "Date range"} value={value} onChange={(e) => onPick(e.target.value)}
-        style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}>
-        {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-    </label>
-  );
+  return <Select variant="chip" label={label ?? "Date range"} value={value} onChange={onPick} items={opts.map(([v, l]) => ({ value: v, label: l }))}
+    prefix={icon ? <Icon name={icon} size={14} color="var(--ink)" /> : label ? `${label} ·` : undefined} />;
 }
 
 /** Board 13 filter row: search, date range and status (source is picked with the chips below). Every change is a URL, so views can be shared. */
