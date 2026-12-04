@@ -177,12 +177,12 @@ export async function today(brand: { id: string; currency: string | null; timezo
       .then((r) => r.rows as { page: string; start: string | null; stop: string | null; asset: string }[]).catch(() => []),
     // …and the ones already read for the ads pipeline (kept a few days; their pictures are shown from where they live, never copied).
     db.execute(sql`select a->>'brand' as page, (a->>'days')::int as days, a->>'image' as image from agent_notes n, jsonb_array_elements(n.body->'ads') a
-        where n.brand_id = ${brand.id} and n.key like 'foreplay3:%' and (a->>'image' like 'https://%' or a->>'image' like '/api/assets/%') order by (a->>'days')::int desc nulls last limit 12`)
+        where n.brand_id = ${brand.id} and n.key like 'foreplay3:%' and (a->>'image' like 'https://%' or a->>'image' like '/api/assets/%') order by (a->>'days')::int desc nulls last limit 16`)
       .then((r) => r.rows as { page: string; days: number | null; image: string }[]).catch(() => []),
   ]);
   const ranFor = (x: { start: string | null; stop: string | null }) => (x.start ? Math.max(0, Math.round(((x.stop ? Date.parse(x.stop) : Date.now()) - Date.parse(x.start)) / 864e5)) : null);
   const seenPic = new Set<string>(), best = [...kept.map((x) => ({ image: `/api/assets/${x.asset}?w=480`, page: x.page, days: ranFor(x) })), ...cached]
-    .sort((a, b) => (b.days ?? -1) - (a.days ?? -1)).filter((x) => !seenPic.has(x.image) && seenPic.add(x.image)).slice(0, 5);
+    .sort((a, b) => (b.days ?? -1) - (a.days ?? -1)).filter((x) => !seenPic.has(x.image) && seenPic.add(x.image)).slice(0, 8);
   const sold = top3.filter((x) => x.units > 0), soldAll = sum?.revenue ?? 0, chanAll = chans.reduce((k, x) => k + x.revenue, 0), DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], LONG = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
   const week = DAY.map((day, i) => ({ day, orders: dows.find((x) => x.d === i + 1)?.n ?? 0 })), most = Math.max(...week.map((x) => x.orders)), weekAll = week.reduce((k, x) => k + x.orders, 0);
   const more: Today["more"] = {

@@ -476,6 +476,11 @@ html:has(.frame.dark), body:has(.frame.dark) { background: #0F0F0F; }
 .podium-logo { width: 28px; height: 28px; border-radius: 99px; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(18,18,18,.06); }
 .podium-step { width: 100%; border-radius: 8px 8px 3px 3px; background: var(--tray-2); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; transition: height .5s cubic-bezier(.22,1,.36,1); }
 .podium-step[data-first] { background: var(--ink); color: #fff; }
-.deck { position: relative; height: 118px; margin: 2px 0 4px; }
-.deck-card { position: absolute; left: 50%; bottom: 0; width: 72px; height: 90px; border-radius: 8px; object-fit: cover; background: var(--tray-2); transform-origin: 50% 110%; transform: translateX(calc(-50% + var(--d) * 24px)) rotate(calc(var(--d) * 8deg)); box-shadow: 0 6px 16px rgba(18,18,18,.14), 0 0 0 1px rgba(18,18,18,.06); transition: transform .3s cubic-bezier(.22,1,.36,1); }
-.today-block:hover .deck-card { transform: translateX(calc(-50% + var(--d) * 36px)) rotate(calc(var(--d) * 11deg)) translateY(-4px); }
+/* The hand bleeds to the card's edges and is cut at the bottom, like cards held in a hand */
+.deck { position: relative; height: 158px; margin: -4px -16px 0; overflow: hidden; }
+.deck-card { position: absolute; left: 50%; bottom: -26px; width: 118px; height: 150px; border-radius: 10px; object-fit: cover; background: var(--tray-2); transform-origin: 50% 120%; transform: translateX(calc(-50% + var(--d) * 28px)) rotate(calc(var(--d) * 8deg)); box-shadow: 0 8px 20px rgba(18,18,18,.16), 0 0 0 1px rgba(18,18,18,.06); transition: transform .3s cubic-bezier(.22,1,.36,1); }
+.today-block:hover .deck-card { transform: translateX(calc(-50% + var(--d) * 40px)) rotate(calc(var(--d) * 9deg)) translateY(-8px); }
+/* Today's greeting: Iris's face, and her one line as a speech bubble pointing at her */
+.today-face { width: 52px; height: 52px; border-radius: 16px; background: #EEF2FB; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.today-say { position: relative; display: flex; flex-direction: column; gap: 2px; align-self: flex-start; max-width: min(760px, 100%); margin: -6px 0 0 66px; padding: 10px 14px; border-radius: 4px 14px 14px 14px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 4px 14px rgba(18,18,18,.04); }
+@media (max-width: 640px) { .today-say { margin-left: 0; } }

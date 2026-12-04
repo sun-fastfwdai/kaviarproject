@@ -28,7 +28,7 @@ function Spark({ v, color }: { v: number[]; color: string }) {
     <polyline points={pts} fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>;
 }
 
-export function TodayView({ slug, t, day }: { slug: string; t: Today; day: string }) {
+export function TodayView({ slug, t, day, hello }: { slug: string; t: Today; day: string; hello: string }) {
   const base = `/brands/${slug}`;
   const [more, setMore] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -48,22 +48,23 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
   return (
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
       <div className="col g18">
-        {/* ---- the day, and Autopilot */}
-        <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
-          <div className="col g2" style={{ minWidth: 0 }}>
-            <h1 className="h2" style={{ fontWeight: 600 }}>Today</h1>
-            <span className="sm i3">{day}{t.pulse && <> · yesterday <b className="i1 w5 tnum">{t.pulse.sales}</b> from {t.pulse.orders} order{t.pulse.orders === 1 ? "" : "s"}
-              {t.pulse.delta && <span className="tnum" style={{ color: tone(t.pulse.delta), fontWeight: 600 }}> {arrow(t.pulse.delta)} {t.pulse.delta.text}</span>}</>}</span>
+        {/* ---- the greeting: Iris, who reads the numbers each morning, and the day */}
+        <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "center" }}>
+          <div className="row g14" style={{ minWidth: 0 }}>
+            <span className="today-face"><AgentFace kind="analyst" size={40} mood="happy" /></span>
+            <div className="col g2" style={{ minWidth: 0 }}>
+              <h1 style={{ fontSize: 24, lineHeight: "30px", fontWeight: 600, letterSpacing: "-0.02em" }}>{hello}</h1>
+              <span className="sm i3">{day}{t.pulse && <> · yesterday <b className="i1 w5 tnum">{t.pulse.sales}</b> from {t.pulse.orders} order{t.pulse.orders === 1 ? "" : "s"}
+                {t.pulse.delta && <span className="tnum" style={{ color: tone(t.pulse.delta), fontWeight: 600 }}> {arrow(t.pulse.delta)} {t.pulse.delta.text}</span>}</>}</span>
+            </div>
           </div>
           <div className="row g8" style={{ flexWrap: "wrap" }}>
             <button type="button" className="btn sm" disabled={busy} onClick={() => go("check", () => checkNow(slug))} title={t.pilot.last ? `Checked ${t.pilot.last}` : "First check within the hour"}>
               <Icon name={doing === "check" ? "spinner" : "refresh"} size={12} className={doing === "check" ? "spin" : undefined} />Check now</button>
-            {t.pilot.waiting > 0 && <Link href={`${base}/performance#autopilot`} className="btn dark sm">Decide {t.pilot.waiting}<Icon name="arrow-r" size={11} color="#fff" /></Link>}
           </div>
         </div>
 
-        {t.more.note && <div className="row g10" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--tray)" }}>
-          <AgentFace kind="analyst" size={20} /><span className="sm i1 ell fill" title={t.more.note}>{t.more.note}</span></div>}
+        {t.more.note && <div className="today-say" title={t.more.note}><span className="xs w5" style={{ color: "#6A8FD6" }}>Iris</span><span className="sm i1">{t.more.note}</span></div>}
 
         {/* ---- the last 30 days */}
         {money.length > 0 && <div className="card" style={{ overflow: "hidden" }}>
