@@ -469,3 +469,13 @@ html:has(.frame.dark), body:has(.frame.dark) { background: #0F0F0F; }
 .today-fold:hover { background: #FBFAF8; }
 .today-store a.bt:hover { box-shadow: 0 0 0 1px var(--line); transform: none; background: #FBFAF8; }
 .today-block { border-radius: 18px; }
+
+/* Today · Your store: rank badges, the channels' podium, competitors' ads as a hand of cards */
+.rank { position: absolute; left: -5px; top: -5px; width: 16px; height: 16px; border-radius: 99px; background: #fff; color: var(--ink-2); font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(18,18,18,.08); }
+.rank[data-first] { background: var(--ink); color: #fff; box-shadow: none; }
+.podium-logo { width: 28px; height: 28px; border-radius: 99px; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(18,18,18,.06); }
+.podium-step { width: 100%; border-radius: 8px 8px 3px 3px; background: var(--tray-2); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; transition: height .5s cubic-bezier(.22,1,.36,1); }
+.podium-step[data-first] { background: var(--ink); color: #fff; }
+.deck { position: relative; height: 118px; margin: 2px 0 4px; }
+.deck-card { position: absolute; left: 50%; bottom: 0; width: 72px; height: 90px; border-radius: 8px; object-fit: cover; background: var(--tray-2); transform-origin: 50% 110%; transform: translateX(calc(-50% + var(--d) * 24px)) rotate(calc(var(--d) * 8deg)); box-shadow: 0 6px 16px rgba(18,18,18,.14), 0 0 0 1px rgba(18,18,18,.06); transition: transform .3s cubic-bezier(.22,1,.36,1); }
+.today-block:hover .deck-card { transform: translateX(calc(-50% + var(--d) * 36px)) rotate(calc(var(--d) * 11deg)) translateY(-4px); }

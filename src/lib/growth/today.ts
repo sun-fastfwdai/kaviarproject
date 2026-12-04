@@ -47,9 +47,9 @@ export type Today = {
   more: {
     note: string | null;
     sellers: { title: string; image: string | null; units: number; revenue: string; share: number }[];
-    channels: { name: string; color: string; share: number }[];
+    channels: { key: string; name: string; color: string; share: number }[];
     week: { day: string; orders: number }[]; bestDay: string | null;
-    rivals: { ads: number; new30: number; brands: number; top: string | null } | null;
+    rivals: { ads: number; new30: number; brands: number; top: string | null; best: { image: string; page: string; days: number | null }[] } | null; // best: their longest-running ads, as Meta shows them
   };
   status: Tile[]; // the board: the last 30 days against the 30 before, then campaigns, customers, stock and the store's score — a block each
   actions: Action[]; later: Action[]; currency: string;
@@ -163,23 +163,35 @@ export async function today(brand: { id: string; currency: string | null; timezo
     } else status.push({ label: "New customers", icon: "user", value: fresh.toLocaleString("en-US"), delta: pctDelta(fresh, fresh0), href: `${base}/shopify?tab=customers`, spark: cur.map((x) => x.fresh), chart: "bars", hint: "People whose first order was in the last 30 days" });
   }
   // The month in the store, each from its own source. A source that fails leaves its block out.
-  const [top3, chans, dows, rivals, notes, said] = await Promise.all([
+  const [top3, chans, dows, rivals, notes, said, kept, cached] = await Promise.all([
     conns.shopify ? products(brand.id, tz, 30, 3).catch(() => []) : Promise.resolve([]),
     conns.shopify ? channels(brand.id, tz, 30).catch(() => []) : Promise.resolve([]),
     conns.shopify ? db.execute(sql`select extract(isodow from o.created_at at time zone ${tz})::int as d, count(*)::int as n from shop_orders o where o.brand_id = ${brand.id} and not o.test and o.cancelled_at is null and o.created_at >= now() - interval '90 days' group by 1`)
       .then((r) => r.rows as { d: number; n: number }[]).catch(() => []) : Promise.resolve([] as { d: number; n: number }[]),
     rivalAds(brand.id).catch(() => null), getNotes(brand.id).catch(() => null),
     db.execute(sql`select ads_read->'angles'->0->>'name' as name from market_research where brand_id = ${brand.id} and ads_read is not null order by updated_at desc limit 1`).then((r) => (r.rows as { name: string | null }[])[0]?.name ?? null).catch(() => null),
+    // Competitors' ads that kept running longest, with the picture Meta's Ad Library showed (a stored copy) — the evidence behind "running".
+    db.execute(sql`select a->>'page' as page, a->>'start' as start, a->>'stop' as stop, a->'media'->>'asset' as asset
+        from (select rivals from market_research where brand_id = ${brand.id} and jsonb_array_length(rivals) > 0 order by updated_at desc limit 2) r,
+        jsonb_array_elements(r.rivals) x, jsonb_array_elements(x->'ads') a where a->'media'->>'asset' is not null limit 400`)
+      .then((r) => r.rows as { page: string; start: string | null; stop: string | null; asset: string }[]).catch(() => []),
+    // …and the ones already read for the ads pipeline (kept a few days; their pictures are shown from where they live, never copied).
+    db.execute(sql`select a->>'brand' as page, (a->>'days')::int as days, a->>'image' as image from agent_notes n, jsonb_array_elements(n.body->'ads') a
+        where n.brand_id = ${brand.id} and n.key like 'foreplay3:%' and (a->>'image' like 'https://%' or a->>'image' like '/api/assets/%') order by (a->>'days')::int desc nulls last limit 12`)
+      .then((r) => r.rows as { page: string; days: number | null; image: string }[]).catch(() => []),
   ]);
+  const ranFor = (x: { start: string | null; stop: string | null }) => (x.start ? Math.max(0, Math.round(((x.stop ? Date.parse(x.stop) : Date.now()) - Date.parse(x.start)) / 864e5)) : null);
+  const seenPic = new Set<string>(), best = [...kept.map((x) => ({ image: `/api/assets/${x.asset}?w=480`, page: x.page, days: ranFor(x) })), ...cached]
+    .sort((a, b) => (b.days ?? -1) - (a.days ?? -1)).filter((x) => !seenPic.has(x.image) && seenPic.add(x.image)).slice(0, 5);
   const sold = top3.filter((x) => x.units > 0), soldAll = sum?.revenue ?? 0, chanAll = chans.reduce((k, x) => k + x.revenue, 0), DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], LONG = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
   const week = DAY.map((day, i) => ({ day, orders: dows.find((x) => x.d === i + 1)?.n ?? 0 })), most = Math.max(...week.map((x) => x.orders)), weekAll = week.reduce((k, x) => k + x.orders, 0);
   const more: Today["more"] = {
     note: notes?.overview?.line?.trim() || null,
     sellers: sold.map((x) => ({ title: x.title, image: x.imageUrl, units: x.units, revenue: usd(x.revenue), share: soldAll > 0 ? Math.round((x.revenue / soldAll) * 100) : 0 })),
-    channels: chanAll > 0 ? chans.filter((x) => x.revenue > 0).map((x) => ({ name: CHANNEL_LABEL[x.channel] ?? x.channel, color: CHANNEL_COLOR[x.channel] ?? "#8B8883", share: Math.round((x.revenue / chanAll) * 100) })).slice(0, 5) : [],
+    channels: chanAll > 0 ? chans.filter((x) => x.revenue > 0).map((x) => ({ key: x.channel as string, name: CHANNEL_LABEL[x.channel] ?? x.channel, color: CHANNEL_COLOR[x.channel] ?? "#8B8883", share: Math.round((x.revenue / chanAll) * 100) })).slice(0, 5) : [],
     week: most > 0 ? week : [], // A day is named only when it clearly stands out: at least a fifth more orders than the average day, on enough orders to mean something.
     bestDay: weekAll >= 10 && most >= (weekAll / 7) * 1.2 ? LONG[week.findIndex((x) => x.orders === most)] : weekAll >= 10 ? "Evenly through the week" : null,
-    rivals: rivals?.rows.length ? { ads: rivals.rows.reduce((k, x) => k + x.ads, 0), new30: rivals.rows.reduce((k, x) => k + x.new30, 0), brands: rivals.rows.length, top: said } : null,
+    rivals: rivals?.rows.length || best.length ? { ads: (rivals?.rows ?? []).reduce((k, x) => k + x.ads, 0), new30: (rivals?.rows ?? []).reduce((k, x) => k + x.new30, 0), brands: rivals?.rows.length ?? 0, top: said, best } : null,
   };
   // Yesterday is the last full day: today's row is still filling up.
   const yd = byDay.at(-2), wk = byDay.at(-9);

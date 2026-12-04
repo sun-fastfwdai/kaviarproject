@@ -7,6 +7,7 @@ import { Icon, type IconName } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
 import type { Today, Tile } from "@/lib/growth/today";
 import { Score } from "@/components/bento";
+import { GoogleLogo, MetaLogo } from "@/components/logos";
 import { checkNow } from "../optimize/actions";
 import { ActionRow } from "./action-card";
 
@@ -90,6 +91,45 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
             </Link>))}
         </div>}
 
+        {/* ---- the month in the store */}
+        {(score || t.more.sellers.length > 0 || t.more.channels.length > 0 || t.more.week.length > 0 || t.more.rivals) && <div className="col g10">
+          <span className="sm w5">Your store this month</span>
+          <div className="today-store" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+            {score && <Score k={score} />}
+            {t.more.sellers.length > 0 && <Block href={`${base}/shopify?tab=products`} title="Best sellers" icon="bag">
+              {t.more.sellers.map((x, k) => (
+                <span key={x.title} className="row g10" style={{ minWidth: 0 }}>
+                  <span style={{ position: "relative", flexShrink: 0 }}>
+                    {x.image ? <img src={x.image} alt="" loading="lazy" style={{ width: 34, height: 34, borderRadius: 9, objectFit: "cover", display: "block", background: "var(--tray-2)", boxShadow: "0 0 0 1px var(--line)" }} /> : <span style={{ width: 34, height: 34, borderRadius: 9, background: "var(--tray-2)", display: "block" }} />}
+                    <span className="rank" data-first={k === 0 || undefined}>{k + 1}</span>
+                  </span>
+                  <span className="col fill" style={{ minWidth: 0, gap: 4 }}>
+                    <span className="row between g8"><span className="xs w5 ell">{x.title}</span><span className="xs tnum i2" style={{ flexShrink: 0 }}>{x.revenue}</span></span>
+                    <span style={{ height: 4, borderRadius: 99, background: "var(--tray-2)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.max(3, x.share)}%`, borderRadius: 99, background: "var(--ink)" }} /></span>
+                  </span>
+                </span>))}
+            </Block>}
+            {t.more.channels.length > 0 && <Block href={`${base}/shopify`} title="Where sales come from" icon="split">
+              <Podium items={t.more.channels} />
+            </Block>}
+            {t.more.week.length > 0 && <Block href={`${base}/shopify`} title="When people buy" icon="calendar">
+              <span className="sm w5">{t.more.bestDay ?? "Too few orders to say"}</span>
+              {(() => { const max = Math.max(...t.more.week.map((x) => x.orders), 1); return (
+                <span className="row" style={{ alignItems: "flex-end", gap: 6, height: 52, marginTop: "auto" }}>{t.more.week.map((x) => (
+                  <span key={x.day} className="col fill" style={{ alignItems: "center", gap: 4, height: "100%", justifyContent: "flex-end" }} title={`${x.orders} orders`}>
+                    <span style={{ width: "100%", height: `${Math.max(4, (x.orders / max) * 100)}%`, borderRadius: 4, background: x.orders === max && t.more.bestDay !== "Evenly through the week" ? "var(--ink)" : "#D9D6D1" }} />
+                    <span style={{ fontSize: 10, color: x.orders === max && t.more.bestDay !== "Evenly through the week" ? "var(--ink)" : "var(--ink-3)", fontWeight: x.orders === max && t.more.bestDay !== "Evenly through the week" ? 600 : 400 }}>{x.day}</span>
+                  </span>))}</span>); })()}
+            </Block>}
+            {t.more.rivals && <Block href={`${base}/competitors`} title="Competitors’ ads" icon="globe">
+              {t.more.rivals.best.length > 0 && <Deck cards={t.more.rivals.best} />}
+              {t.more.rivals.ads > 0 ? <>
+                <span className="row g6" style={{ alignItems: "baseline" }}><span className="tnum" style={{ fontSize: 22, fontWeight: 600 }}>{t.more.rivals.ads.toLocaleString("en-US")}</span><span className="xs i3">running · {t.more.rivals.brands} brand{t.more.rivals.brands === 1 ? "" : "s"} · {t.more.rivals.new30.toLocaleString("en-US")} new in 30 days</span></span>
+              </> : <span className="xs i3">Their longest-running ads</span>}
+              {t.more.rivals.top && <span className="xs ell" title="The message most of their ads lead with">Most say “{t.more.rivals.top}”</span>}
+            </Block>}
+          </div>
+        </div>}
         {/* ---- what needs the brand */}
         <div className="card" style={{ overflow: "hidden" }}>
           <div className="row g8" style={{ padding: "10px 16px", borderBottom: "1px solid var(--line)" }}>
@@ -121,42 +161,46 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
             </Link>))}
         </div>}
 
-        {/* ---- the month in the store */}
-        {(score || t.more.sellers.length > 0 || t.more.channels.length > 0 || t.more.week.length > 0 || t.more.rivals) && <div className="col g10">
-          <span className="sm w5">Your store this month</span>
-          <div className="today-store" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-            {score && <Score k={score} />}
-            {t.more.sellers.length > 0 && <Block href={`${base}/shopify?tab=products`} title="Best sellers" icon="bag">
-              {t.more.sellers.map((x) => (
-                <span key={x.title} className="row g10" style={{ minWidth: 0 }}>
-                  {x.image ? <img src={x.image} alt="" loading="lazy" style={{ width: 28, height: 28, borderRadius: 7, objectFit: "cover", flexShrink: 0, background: "var(--tray-2)", boxShadow: "0 0 0 1px var(--line)" }} /> : <span style={{ width: 28, height: 28, borderRadius: 7, background: "var(--tray-2)", flexShrink: 0 }} />}
-                  <span className="col fill" style={{ minWidth: 0, gap: 4 }}>
-                    <span className="row between g8"><span className="xs w5 ell">{x.title}</span><span className="xs tnum i2" style={{ flexShrink: 0 }}>{x.revenue}</span></span>
-                    <span style={{ height: 4, borderRadius: 99, background: "var(--tray-2)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.max(3, x.share)}%`, borderRadius: 99, background: "var(--ink)" }} /></span>
-                  </span>
-                </span>))}
-            </Block>}
-            {t.more.channels.length > 0 && <Block href={`${base}/shopify`} title="Where sales come from" icon="split">
-              <span className="row" style={{ height: 8, borderRadius: 99, overflow: "hidden", gap: 2 }}>{t.more.channels.map((c) => <span key={c.name} style={{ width: `${Math.max(2, c.share)}%`, background: c.color }} />)}</span>
-              <span className="col g4">{t.more.channels.slice(0, 4).map((c) => <span key={c.name} className="row g8 xs"><span style={{ width: 8, height: 8, borderRadius: 3, background: c.color, flexShrink: 0 }} /><span className="i2 ell fill">{c.name}</span><span className="tnum w5">{c.share}%</span></span>)}</span>
-            </Block>}
-            {t.more.week.length > 0 && <Block href={`${base}/shopify`} title="When people buy" icon="calendar">
-              <span className="sm w5">{t.more.bestDay ?? "Too few orders to say"}</span>
-              {(() => { const max = Math.max(...t.more.week.map((x) => x.orders), 1); return (
-                <span className="row" style={{ alignItems: "flex-end", gap: 6, height: 52, marginTop: "auto" }}>{t.more.week.map((x) => (
-                  <span key={x.day} className="col fill" style={{ alignItems: "center", gap: 4, height: "100%", justifyContent: "flex-end" }} title={`${x.orders} orders`}>
-                    <span style={{ width: "100%", height: `${Math.max(4, (x.orders / max) * 100)}%`, borderRadius: 4, background: x.orders === max && t.more.bestDay !== "Evenly through the week" ? "var(--ink)" : "#D9D6D1" }} />
-                    <span style={{ fontSize: 10, color: "var(--ink-3)" }}>{x.day}</span>
-                  </span>))}</span>); })()}
-            </Block>}
-            {t.more.rivals && <Block href={`${base}/competitors`} title="Competitors’ ads" icon="globe">
-              <span className="row g6" style={{ alignItems: "baseline" }}><span className="tnum" style={{ fontSize: 22, fontWeight: 600 }}>{t.more.rivals.ads.toLocaleString("en-US")}</span><span className="xs i3">running · {t.more.rivals.brands} brand{t.more.rivals.brands === 1 ? "" : "s"}</span></span>
-              <span className="xs i3 tnum">{t.more.rivals.new30.toLocaleString("en-US")} new in 30 days</span>
-              {t.more.rivals.top && <span className="xs ell" style={{ marginTop: "auto" }} title="The message most of their ads lead with">Most say “{t.more.rivals.top}”</span>}
-            </Block>}
-          </div>
-        </div>}
       </div>
+    </div>
+  );
+}
+
+const CHANNEL_ICON: Record<string, IconName> = { direct: "pointer", email: "msg", other: "globe" };
+const logoOf = (key: string) => (key === "meta" ? <MetaLogo size={15} /> : key === "google" ? <GoogleLogo size={15} /> : <Icon name={CHANNEL_ICON[key] ?? "globe"} size={14} color="var(--ink-2)" />);
+
+/** Where sales come from, as a podium: the biggest channel in the middle and tallest, each with its logo; the rest underneath. */
+function Podium({ items }: { items: Today["more"]["channels"] }) {
+  const top = items.slice(0, 3), order = [top[1], top[0], top[2]].filter((x): x is (typeof top)[number] => Boolean(x)), max = top[0]?.share || 1;
+  return (
+    <div className="col g8" style={{ marginTop: "auto" }}>
+      <div className="row" style={{ alignItems: "flex-end", gap: 8 }}>
+        {order.map((c) => {
+          const rank = top.indexOf(c) + 1;
+          return (
+            <div key={c.key} className="col fill" style={{ alignItems: "center", gap: 6, minWidth: 0 }} title={`${c.name} · ${c.share}% of sales`}>
+              <span className="podium-logo">{logoOf(c.key)}</span>
+              <span className="podium-step" data-first={rank === 1 || undefined} style={{ height: 30 + (c.share / max) * 54 }}>
+                <span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{c.share}%</span>
+                <span style={{ fontSize: 10, opacity: 0.6 }}>#{rank}</span>
+              </span>
+              <span className="xs i2 ell" style={{ maxWidth: "100%" }}>{c.name}</span>
+            </div>);
+        })}
+      </div>
+      {items.length > 3 && <span className="xs i3 ell">{items.slice(3).map((c) => `${c.name} ${c.share}%`).join(" · ")}</span>}
+    </div>
+  );
+}
+
+/** Competitors' longest-running ads, fanned out like a hand of cards — the longest on top; pointing spreads them. */
+function Deck({ cards }: { cards: NonNullable<Today["more"]["rivals"]>["best"] }) {
+  const hand = [...cards].reverse(), mid = (hand.length - 1) / 2;
+  return (
+    <div className="deck" aria-label="Their longest-running ads">
+      {hand.map((c, i) => (
+        <img key={c.image} src={c.image} alt="" loading="lazy" className="deck-card" title={`${c.page}${c.days != null ? ` · ran ${c.days} days` : ""}`}
+          onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ zIndex: i + 1, ["--d" as string]: i - mid }} />))}
     </div>
   );
 }
