@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { recreateStyle, type RecreateOut } from "@/lib/creative/recreate";
-import { fileAds, homeFor, type Fresh, type HomeAdvice, type To } from "@/lib/growth/your-ads";
+import { dropAds, fileAds, homeFor, type Fresh, type HomeAdvice, type To } from "@/lib/growth/your-ads";
 
 const fresh = (slug: string) => { for (const p of ["campaigns", "today"]) revalidatePath(`/brands/${slug}/${p}`, p === "campaigns" ? "layout" : "page"); };
 
@@ -45,6 +45,15 @@ export async function moveAds(slug: string, ids: string[], to: { key: string } |
     : null;
   if (!dest) return { moved: 0, kept: 0, error: "Pick where they go." };
   const r = await fileAds({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, { id: me.id, name: me.name }, Array.isArray(ids) ? ids : [], dest);
+  fresh(slug);
+  return r;
+}
+
+/** Delete ads for good (not ones on Meta). Their pictures stay in Brand assets. */
+export async function deleteAds(slug: string, ids: string[]): Promise<{ deleted: number; kept: number }> {
+  await requireMember();
+  const brand = await getBrand(slug);
+  const r = await dropAds({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, Array.isArray(ids) ? ids : []);
   fresh(slug);
   return r;
 }

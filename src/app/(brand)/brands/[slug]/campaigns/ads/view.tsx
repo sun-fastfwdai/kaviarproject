@@ -7,7 +7,7 @@ import { Modal } from "@/components/modal";
 import { Icon } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
 import type { AdRow, Home, HomeAdvice } from "@/lib/growth/your-ads";
-import { adHome, moveAds } from "./actions";
+import { adHome, deleteAds, moveAds } from "./actions";
 
 type Tab = "all" | "loose" | "in";
 type Props = {
@@ -31,6 +31,7 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
   const [asking, setAsking] = useState<Ask | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
+  const [del, setDel] = useState<string[] | null>(null); // the ads being deleted, waiting for a yes
   const usd = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(v);
 
   const shown = useMemo(() => ads.filter((a) => inTab(a, tab) && (!product || a.product === product)), [ads, tab, product]);
@@ -51,6 +52,14 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
     setNote(r.error ? { text: r.error, bad: true } : { text: `${r.moved} ${r.moved === 1 ? "ad" : "ads"} moved to Unassigned${r.kept ? ` · ${r.kept} on Meta stayed` : ""}` });
     setPicked([]); setOpen(null); router.refresh();
   };
+  const drop = async (ids: string[]) => {
+    setBusy(true);
+    const r = await deleteAds(slug, ids).catch(() => ({ deleted: 0, kept: 0, failed: true }));
+    setBusy(false); setDel(null); setPicked([]); setOpen(null);
+    setNote("failed" in r ? { text: "Couldn’t delete them — try again.", bad: true } : { text: `${r.deleted} ${r.deleted === 1 ? "ad" : "ads"} deleted${r.kept ? ` · ${r.kept} on Meta stayed` : ""}` });
+    router.refresh();
+  };
+  const free = shown.filter((a) => !a.live), all = free.length > 0 && free.every((a) => picked.includes(a.id));
   const done = (r: { moved: number; kept: number; key?: string; title?: string; error?: string }, made: boolean) => {
     setAsking(null); setPicked([]); setOpen(null);
     if (r.error) { setNote({ text: r.error, bad: true }); return; }
@@ -102,6 +111,7 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
               {TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`o${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{label}<span className="tnum" style={{ color: "var(--ink-3)" }}>{ads.filter((a) => inTab(a, k)).length}</span></button>)}
             </div>
             <span className="fill" />
+            {free.length > 0 && <button type="button" className="btn quiet sm" onClick={() => setPicked(all ? [] : free.map((a) => a.id))}>{all ? "Clear" : `Pick all ${free.length}`}</button>}
             <select value={product} onChange={(e) => setProduct(e.target.value)} aria-label="Product" className="sm"
               style={{ height: 32, maxWidth: 260, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line-2)", background: "#fff", font: "inherit" }}>
               <option value="">All products</option>
@@ -151,11 +161,22 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
           <button type="button" className="btn sm" onClick={() => setAsking({ kind: "add", ids: picked })}>Add to campaign</button>
           <button type="button" className="btn sm" onClick={() => setAsking({ kind: "new", ids: picked })}><Icon name="plus" size={11} />New campaign</button>
           {pickedAds.some((a) => a.home) && <button type="button" className="btn sm" disabled={busy} onClick={() => remove(picked)}>Take out of campaign</button>}
+          <button type="button" className="btn sm" onClick={() => setDel(picked)}><Icon name="trash" size={12} />Delete</button>
           <button type="button" className="btn quiet sm" style={{ color: "rgba(255,255,255,.7)" }} onClick={() => setPicked([])}>Clear</button>
         </div>)}
 
       {note && <Toast note={note} onClose={() => setNote(null)} />}
-      {open && <Sheet ad={open} base={base} busy={busy} onClose={() => setOpen(null)} onAdd={() => setAsking({ kind: "add", ids: [open.id] })} onNew={() => setAsking({ kind: "new", ids: [open.id] })} onRemove={() => remove([open.id])} />}
+      {open && <Sheet ad={open} base={base} busy={busy} onClose={() => setOpen(null)} onAdd={() => setAsking({ kind: "add", ids: [open.id] })} onNew={() => setAsking({ kind: "new", ids: [open.id] })} onRemove={() => remove([open.id])} onDelete={() => setDel([open.id])} />}
+      {del && (
+        <Modal icon={<Icon name="trash" size={16} />} title={`Delete ${del.length} ${del.length === 1 ? "ad" : "ads"}?`} onClose={() => setDel(null)} width={460}
+          footer={<><span className="fill" /><button type="button" className="btn" onClick={() => setDel(null)}>Cancel</button>
+            <button type="button" className="btn dark" style={{ background: "var(--red)", borderColor: "var(--red)" }} disabled={busy} onClick={() => drop(del)}>
+              {busy && <Icon name="spinner" size={12} className="spin" color="#fff" />}Delete {del.length === 1 ? "it" : del.length}</button></>}>
+          <div className="col g8">
+            {[["blocked", "Can’t be undone"], ["image", "Their pictures stay in Brand assets"], ["megaphone", "Ads on Meta stay in their campaign"]].map(([ic, t]) => (
+              <span key={t} className="row g8 sm"><Icon name={ic as "blocked"} size={14} color="var(--ink-3)" />{t}</span>))}
+          </div>
+        </Modal>)}
       {asking && <File key={`${asking.kind}:${asking.ids.join(",")}`} slug={slug} ask={asking} ads={ads} homes={homes} products={products} audiences={audiences} minBudget={minBudget} usd={usd}
         onClose={() => setAsking(null)} onDone={done} />}
     </div>
@@ -163,11 +184,12 @@ export function AdsView({ slug, currency, ads, homes, minBudget, products, audie
 }
 
 /** One ad, large: its picture, the words that go with it on Meta, where it is, and where it can go. */
-function Sheet({ ad, base, busy, onClose, onAdd, onNew, onRemove }: { ad: AdRow; base: string; busy: boolean; onClose: () => void; onAdd: () => void; onNew: () => void; onRemove: () => void }) {
+function Sheet({ ad, base, busy, onClose, onAdd, onNew, onRemove, onDelete }: { ad: AdRow; base: string; busy: boolean; onClose: () => void; onAdd: () => void; onNew: () => void; onRemove: () => void; onDelete: () => void }) {
   const [st, tone] = statusOf(ad);
   return (
     <Modal icon={<Icon name="image" size={16} />} title={ad.headline || ad.hook || "Ad"} sub={ad.product ?? undefined} onClose={onClose} width={820}
       footer={<>
+        {!ad.live && <button type="button" className="btn quiet ic" disabled={busy} onClick={onDelete} title="Delete" aria-label="Delete"><Icon name="trash" size={14} /></button>}
         {ad.home && !ad.live && <button type="button" className="btn quiet" disabled={busy} onClick={onRemove}>Take out of campaign</button>}
         <span className="fill" />
         {ad.live ? <Link className="btn dark" href={`${base}/campaigns/${encodeURIComponent(ad.home!.key)}`}>Open campaign<Icon name="arrow-r" size={12} color="#fff" /></Link> : <>

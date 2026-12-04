@@ -66,8 +66,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         <NavGroup href={`${base}/campaigns`} match={ADS} icon={<Icon name="megaphone" />} label="Campaigns" count={wait.changes || undefined}>
           {/* Ads: every ad, in a campaign or unassigned, to add to a campaign or a new one. Each campaign shows its own results on its page. */}
           <NavLink href={`${base}/campaigns`} not={[`${base}/campaigns/new`, `${base}/campaigns/*/create`, `${base}/campaigns/ads`]} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`, `${base}/creative`]} label="All campaigns" />
-          <NavLink href={`${base}/campaigns/ads`} label="Ads" />
           <NavLink href={`${base}/campaigns/new`} also={[`${base}/campaigns/*/create`]} label="New campaign" />
+          <NavLink href={`${base}/campaigns/ads`} label="Ads" />
         </NavGroup>
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
           <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />

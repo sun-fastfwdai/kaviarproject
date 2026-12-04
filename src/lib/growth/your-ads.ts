@@ -99,6 +99,17 @@ export async function fileAds(brand: { id: string; currency: string | null; time
   return { moved: move.length, kept, ...(target ? { key: target.key, title: target.title } : {}) };
 }
 
+/** Delete ads for good. One already placed on Meta stays (what runs stays as it was approved); their pictures stay in Brand assets. */
+export async function dropAds(brand: { id: string; currency: string | null; timezone: string }, ids: string[]): Promise<{ deleted: number; kept: number }> {
+  const want = [...new Set(ids.filter(uuid))].slice(0, 500);
+  if (!want.length) return { deleted: 0, kept: 0 };
+  const plans = await getPlans(brand);
+  const placed = new Set(plans.list.flatMap((p) => Object.keys(p.meta?.placed ?? {})));
+  const go = want.filter((id) => !placed.has(id));
+  const gone = go.length ? await db.delete(schema.ads).where(and(eq(schema.ads.brandId, brand.id), inArray(schema.ads.id, go))).returning({ id: schema.ads.id }) : [];
+  return { deleted: gone.length, kept: want.length - go.length };
+}
+
 /** A new campaign as given, kept to the brand's own products, audiences and sensible numbers. */
 function cleanFresh(v: Partial<Fresh> | null | undefined, plans: Plans, product: string | null): Fresh | null {
   const prod = plans.options.products.find((p) => p.title === v?.product) ?? plans.options.products.find((p) => p.title === product) ?? null;
