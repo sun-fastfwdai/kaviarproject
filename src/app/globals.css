@@ -446,3 +446,22 @@ html:has(.frame.dark), body:has(.frame.dark) { background: #0F0F0F; }
 .cmp-tag { position: absolute; top: 10px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(18,18,18,.72); color: #fff; font-size: 11px; font-weight: 500; display: flex; align-items: center; transition: opacity .15s; pointer-events: none; }
 .cmp-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .cmp:has(.cmp-range:focus-visible) .cmp-knob { box-shadow: 0 0 0 3px rgba(18,18,18,.25), 0 2px 10px rgba(18,18,18,.22); }
+
+/* Today (today/view.tsx): one row of numbers, one list of what needs the brand, small month cards */
+.today-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.today-kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px 10px; min-width: 0; box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); transition: background .15s; color: inherit; }
+.today-kpi:hover { background: #FBFAF8; }
+.today-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto auto; align-items: center; gap: 14px; padding: 12px 16px; transition: background .15s; }
+.today-row + .today-row { border-top: 1px solid var(--line); }
+.today-row:hover { background: #FBFAF8; }
+.today-ev { display: flex; justify-content: flex-end; min-width: 0; }
+.today-tag { display: flex; justify-content: flex-end; }
+.today-more { display: flex; align-items: center; gap: 6px; width: 100%; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); text-align: left; }
+.today-more:hover { color: var(--ink); background: #FBFAF8; }
+.today-done { padding: 10px 16px; color: inherit; transition: background .15s; }
+.today-done + .today-done { border-top: 1px solid var(--line); }
+.today-done:hover { background: #FBFAF8; }
+.today-block { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px var(--line); color: inherit; min-height: 150px; transition: background .15s; }
+.today-block:hover { background: #FBFAF8; }
+.nowrap { white-space: nowrap; }
+@media (max-width: 860px) { .today-row { grid-template-columns: 28px minmax(0, 1fr) auto; } .today-ev, .today-tag { display: none; } }
