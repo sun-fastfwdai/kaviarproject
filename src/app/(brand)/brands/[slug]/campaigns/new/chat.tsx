@@ -8,6 +8,7 @@ import { ShopifyLogo } from "@/components/logos";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import { addReference, createOwnPlan, prefillMix, saveBrief } from "../actions";
 import { AdStyles, type AdStyle } from "../../creative/ad-styles";
+import { jobDismiss, jobEnd, jobStart, jobStep, jobWatch, keptValue, setKept, useKept } from "@/lib/jobs";
 import { autoName, dailyChoices, EMPTY, merge, MIN_TOTAL, nextField, readAsk, RUNS, type AdKind, type AskAudience, type Draft, type Field, type Read } from "@/lib/growth/campaign-ask";
 
 /**
@@ -424,34 +425,52 @@ type Parts = {
   results?: { lessons: number; first: string | null; ads: number; spend: number; days: number } | "fail";
 };
 const PARTS = ["product", "ads", "reviews", "brand", "results"] as const;
+const PART_NAME: Record<(typeof PARTS)[number], string> = { product: "Reading the product on Shopify", ads: "Finding competitor ads that kept running", reviews: "Reading customer reviews", brand: "Reading your Brand kit", results: "Reading what your own ads taught" };
+
+/**
+ * Bringing in the sources runs outside the chat (lib/jobs): if the brand leaves while Iris reads them, the reading goes on, the picks are
+ * saved for the pipeline, and the agent dock shows each source as it comes in — and opens the pipeline when pressed.
+ */
+function runSources(slug: string, planKey: string, pics: string[]) {
+  const kk = `src:${planKey}:`, job = `sources:${planKey}`;
+  if (keptValue(`${kk}started`)) return;
+  setKept(`${kk}started`, true);
+  jobStart({ id: job, who: "analyst", title: "Bringing in the sources", href: `/brands/${slug}/campaigns/${encodeURIComponent(planKey)}/create`,
+    steps: PARTS.map((k) => ({ key: k, label: PART_NAME[k], state: "run" as const })) });
+  const got = () => keptValue<Parts>(`${kk}got`) ?? {};
+  for (const part of PARTS) {
+    void fetch("/api/campaign-sources", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, part }) })
+      .then((r) => r.json() as Promise<Record<string, unknown> & { error?: string }>)
+      .then((j) => j.error ? "fail" as const : j[part] ?? null, () => "fail" as const)
+      .then((v) => {
+        setKept(`${kk}got`, { ...got(), [part]: v });
+        jobStep(job, part, { state: v === "fail" ? "fail" : "done", note: v === "fail" ? "couldn’t read" : v == null ? "none yet" : undefined });
+        if (PARTS.every((k) => k in got())) void saveSources(slug, planKey, pics).then(() => jobEnd(job, { text: "Sources are in — open the ads pipeline" }));
+      });
+  }
+}
+/** The picks are saved once — when every source is in, or when the brand opens the pipeline first. */
+async function saveSources(slug: string, planKey: string, pics: string[]) {
+  const kk = `src:${planKey}:`;
+  if (keptValue(`${kk}saved`)) return;
+  setKept(`${kk}saved`, true);
+  const now = keptValue<Parts>(`${kk}got`) ?? {};
+  const ads = now.ads && now.ads !== "fail" ? now.ads.picked.map((x) => x.id) : [], quotes = now.reviews && now.reviews !== "fail" ? now.reviews.picked : [];
+  await prefillMix(slug, planKey, { rivals: ads, reviews: quotes, pictures: pics }).catch(() => undefined);
+}
 type State = "load" | "ok" | "none" | "fail";
 
 function Sources({ slug, planKey, pics, sentHere, usd, onOpen }: { slug: string; planKey: string; pics: string[]; sentHere: number; usd: (v: number) => string; onOpen: () => void }) {
-  const [got, setGot] = useState<Parts>({});
+  const [got] = useKept<Parts>(`src:${planKey}:got`, {});
   const [opening, setOpening] = useState(false);
-  const saved = useRef(false);
-  useEffect(() => {
-    let live = true;
-    for (const part of PARTS) {
-      void fetch("/api/campaign-sources", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, part }) })
-        .then((r) => r.json() as Promise<Record<string, unknown> & { error?: string }>)
-        .then((j) => { if (live) setGot((g) => ({ ...g, [part]: j.error ? "fail" : j[part] ?? null })); })
-        .catch(() => { if (live) setGot((g) => ({ ...g, [part]: "fail" })); });
-    }
-    return () => { live = false; };
-  }, [slug, planKey]);
+  useEffect(() => { runSources(slug, planKey, pics); }, [slug, planKey, pics]);
+  useEffect(() => { const job = `sources:${planKey}`; jobWatch(job, 1); return () => jobWatch(job, -1); }, [planKey]);
   const ok = <T,>(v: T | "fail" | undefined): T | null => (v === undefined || v === "fail" ? null : v);
   const p = ok(got.product), a = ok(got.ads), r = ok(got.reviews), b = ok(got.brand), res = ok(got.results);
   const st = (k: keyof Parts, has: boolean): State => (!(k in got) ? "load" : got[k] === "fail" ? "fail" : has ? "ok" : "none");
   const done = PARTS.every((k) => k in got), ready = "product" in got && "ads" in got;
-  // The picks are saved once — when everything is in, or when the brand opens the pipeline first.
-  const save = useCallback(async (now: Parts) => {
-    if (saved.current) return; saved.current = true;
-    const ads = now.ads && now.ads !== "fail" ? now.ads.picked.map((x) => x.id) : [], quotes = now.reviews && now.reviews !== "fail" ? now.reviews.picked : [];
-    await prefillMix(slug, planKey, { rivals: ads, reviews: quotes, pictures: pics }).catch(() => undefined);
-  }, [slug, planKey, pics]);
-  useEffect(() => { if (done) void save(got); }, [done, got, save]);
-  const open = async () => { setOpening(true); await save(got); onOpen(); };
+  // Opening the pipeline is moving on: the picks so far are saved, and the dock doesn't follow the brand there.
+  const open = async () => { setOpening(true); await saveSources(slug, planKey, pics); jobDismiss(`sources:${planKey}`); onOpen(); };
 
   const tp = r?.trustpilot;
   const lines: { key: string; logo: React.ReactNode; name: string; state: State; text: string; loading: string; extra?: React.ReactNode }[] = [

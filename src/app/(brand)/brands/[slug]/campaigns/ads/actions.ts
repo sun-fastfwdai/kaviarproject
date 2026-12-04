@@ -2,26 +2,40 @@
 import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
-import { recreateStyle, type RecreateOut } from "@/lib/creative/recreate";
+import { drawStyle, readStyle, type RecreateOut, type RecreateSpec } from "@/lib/creative/recreate";
 import { dropAds, fileAds, homeFor, type Fresh, type HomeAdvice, type To } from "@/lib/growth/your-ads";
 
 const fresh = (slug: string) => { for (const p of ["campaigns", "today"]) revalidatePath(`/brands/${slug}/${p}`, p === "campaigns" ? "layout" : "page"); };
 
-/** Recreate a gallery style with one of the brand's products: the pictures come back as ads without a campaign. */
-export async function recreateAd(slug: string, input: { product: string; imageUrl: string; presetId: string; aspect: string; n: number; to?: string | null }): Promise<RecreateOut & { home?: { key: string; title: string }; homeError?: string }> {
+type RecreateForm = { product: string; imageUrl: string; presetId: string; aspect: string };
+const formOf = (input: RecreateForm) => {
+  if (!/^https:\/\//.test(String(input.imageUrl))) return { error: "Pick a product photo." } as const;
+  if (!/^[0-9a-f-]{36}$/i.test(String(input.presetId))) return { error: "Pick a style." } as const;
+  return { product: String(input.product).slice(0, 200), imageUrl: String(input.imageUrl), presetId: String(input.presetId), aspect: (["4:5", "9:16", "1:1"] as const).find((x) => x === input.aspect) ?? "4:5" as const };
+};
+
+/** Recreate, step 1: Iris reads the style and writes this brand's words for it. */
+export async function readDesign(slug: string, input: RecreateForm): Promise<{ spec: RecreateSpec | null; error?: string }> {
+  await requireMember();
+  const brand = await getBrand(slug);
+  const f = formOf(input);
+  if ("error" in f) return { spec: null, error: f.error };
+  return readStyle(brand.id, f);
+}
+
+/** Recreate, step 2: drawn from Iris's sheet, saved as ads, and put where the brand said — a campaign, a new one Remy sets up, or Ads. */
+export async function drawDesign(slug: string, input: RecreateForm & { n: number; spec: unknown; to?: string | null }): Promise<RecreateOut & { home?: { key: string; title: string }; homeError?: string }> {
   const me = await requireMember();
   const brand = await getBrand(slug);
-  if (!/^https:\/\//.test(String(input.imageUrl))) return { ids: [], adIds: [], error: "Pick a product photo." };
-  if (!/^[0-9a-f-]{36}$/i.test(String(input.presetId))) return { ids: [], adIds: [], error: "Pick a style." };
-  const aspect = (["4:5", "9:16", "1:1"] as const).find((x) => x === input.aspect) ?? "4:5";
-  const r = await recreateStyle(brand.id, me.id, { product: String(input.product).slice(0, 200), imageUrl: input.imageUrl, presetId: input.presetId, aspect, n: Number(input.n) || 1 });
+  const f = formOf(input);
+  if ("error" in f) return { ids: [], adIds: [], error: f.error };
+  const r = await drawStyle(brand.id, me.id, { ...f, n: Number(input.n) || 1 }, input.spec);
   if (!r.adIds.length) return r;
-  // Where the brand said they go: a campaign, or a new one Remy sets up for them. Otherwise they wait in Ads, unassigned.
-  const to = typeof input.to === "string" ? input.to : null;
+  const to = typeof input.to === "string" && input.to ? input.to : null;
   if (to) {
-    const f = await fileAds({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, { id: me.id, name: me.name }, r.adIds, to === "new" ? { make: "remy" } : { key: to });
+    const m = await fileAds({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, { id: me.id, name: me.name }, r.adIds, to === "new" ? { make: "remy" } : { key: to });
     fresh(slug);
-    return { ...r, ...(f.key && f.title ? { home: { key: f.key, title: f.title } } : {}), ...(f.error ? { homeError: f.error } : {}) };
+    return { ...r, ...(m.key && m.title ? { home: { key: m.key, title: m.title } } : {}), ...(m.error ? { homeError: m.error } : {}) };
   }
   fresh(slug);
   return r;

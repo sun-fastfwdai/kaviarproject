@@ -40,14 +40,15 @@ const Spec = z.object({
   headline: z.string().describe("The headline under the ad in the feed, under 40 characters"),
   cta: z.enum(["Shop now", "Learn more", "Get offer", "Order now", "See more"]),
 });
-type Spec = z.infer<typeof Spec>;
+export type RecreateSpec = z.infer<typeof Spec>;
+type Spec = RecreateSpec;
 
 export type RecreateIn = { product: string; imageUrl: string; presetId: string; aspect: "4:5" | "9:16" | "1:1"; n: number };
 export type RecreateOut = { ids: string[]; adIds: string[]; error?: string };
 
-export async function recreateStyle(brandId: string, memberId: string | null, input: RecreateIn): Promise<RecreateOut> {
-  const style = (await hfPresets().catch(() => [])).find((x) => x.id === input.presetId);
-  if (!style?.cover) return { ids: [], adIds: [], error: "That style isn’t available any more — pick another." };
+/** What both steps read: the style, the brand's name, facts and words to avoid, and its current logo. */
+async function contextFor(brandId: string, input: { product: string; presetId: string }) {
+  const style = (await hfPresets().catch(() => [])).find((x) => x.id === input.presetId) ?? null;
   const [[b], market, id] = await Promise.all([
     db.select({ name: schema.brands.name }).from(schema.brands).where(eq(schema.brands.id, brandId)),
     marketContext(brandId, input.product).catch(() => null), getIdentity(brandId).catch(() => null),
@@ -58,8 +59,13 @@ export async function recreateStyle(brandId: string, memberId: string | null, in
   const logoOk = Boolean(logo && /^image\/(png|jpe?g|webp)$/.test(logo.mime));
   const facts = [...(id?.claims ?? []), ...(market?.positioning?.proofWeCanUse ?? [])].map((f) => f.trim()).filter(Boolean).slice(0, 8);
   const never = [...(id?.avoid ?? []), ...(market?.positioning?.stayAwayFrom ?? [])].slice(0, 8);
+  return { style, brand, logo: logo ?? null, logoOk, facts, never, voice: id?.tone ?? market?.positioning?.voice ?? null };
+}
 
-  // ---- Iris reads the design, the pack and the logo, and writes our words for every block.
+/** Step 1 — Iris reads the design, the pack and the logo, and writes our words for every block. Null when she can't. */
+export async function readStyle(brandId: string, input: Omit<RecreateIn, "n">): Promise<{ spec: RecreateSpec | null; error?: string }> {
+  const { style, brand, logo, logoOk, facts, never, voice } = await contextFor(brandId, input);
+  if (!style?.cover) return { spec: null, error: "That style isn’t available any more — pick another." };
   const blocks: Block[] = [
     { type: "text", text: `The design to recreate — “${style.name}” (${style.group}):` }, { type: "image", source: { type: "url", url: style.cover } },
     { type: "text", text: `OUR product, the real pack — “${input.product}”:` }, { type: "image", source: { type: "url", url: input.imageUrl } },
@@ -69,10 +75,19 @@ export async function recreateStyle(brandId: string, memberId: string | null, in
     system: `You are Iris, Kaviar's creative strategist with a senior graphic designer's eye. The brand ${brand} wants the design shown first recreated EXACTLY for its own product: the same layout, typefaces, type sizes, colours, background, graphics, light and camera — only the product, the words and the logo change. Read the design like a designer handing it to another: every block of type with its exact typeface style, size, colour and place; how the product is staged; every graphic element.
 Then write OUR words for each block: the same job and about the same length as the design's words, true for our product. Use what is printed on our pack, the facts given and the plain use of the product — never a benefit, result, number, price, discount, rating, award or medical claim beyond them. Never reuse the design's brand name, product name or sentences. A wordmark or logo block is ours: our brand name.
 Colours stay the design's, except a colour that only echoes the design's own product or brand (its pack colour, its logo colour): that one takes the matching colour of our pack.`,
-    content: [...blocks, { type: "text", text: JSON.stringify({ brand, product: input.product, facts, neverSay: never, voice: id?.tone ?? market?.positioning?.voice ?? null, format: input.aspect }) }],
+    content: [...blocks, { type: "text", text: JSON.stringify({ brand, product: input.product, facts, neverSay: never, voice, format: input.aspect }) }],
     schema: Spec,
     maxTokens: 4000,
   });
+  if (spec) { spec.blocks = spec.blocks.slice(0, 9); spec.colours = spec.colours.slice(0, 8); }
+  return { spec: spec ?? null };
+}
+
+/** Step 2 — redraw the design from Iris's sheet (or with the preset, without one), save each picture and make it an ad. */
+export async function drawStyle(brandId: string, memberId: string | null, input: RecreateIn, given: unknown): Promise<RecreateOut> {
+  const { style, brand, logo, logoOk, facts, never } = await contextFor(brandId, input);
+  if (!style?.cover) return { ids: [], adIds: [], error: "That style isn’t available any more — pick another." };
+  const parsed = Spec.safeParse(given), spec = parsed.success ? parsed.data : null;
 
   if (spec) { spec.blocks = spec.blocks.slice(0, 9); spec.colours = spec.colours.slice(0, 8); }
   const n = Math.min(4, Math.max(1, Math.round(input.n) || 1));
@@ -154,4 +169,10 @@ function brief(s: Spec, o: { brand: string; product: string; aspect: RecreateIn[
     ...(o.never.length ? [`Never say or imply: ${o.never.join("; ")}.`] : []),
     "All lettering fully inside the frame with a 5% margin, nothing cut off or repeated. No watermark, no QR code, no other company's logo.",
   ].filter(Boolean).join("\n").slice(0, 8000);
+}
+
+/** Both steps in one go. */
+export async function recreateStyle(brandId: string, memberId: string | null, input: RecreateIn): Promise<RecreateOut> {
+  const r = await readStyle(brandId, input);
+  return drawStyle(brandId, memberId, input, r.spec);
 }

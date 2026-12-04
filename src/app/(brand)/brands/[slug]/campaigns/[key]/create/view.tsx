@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- competitor ads, the brand's pictures and its new ads, served by the app itself */
 import "@xyflow/react/dist/style.css";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { dropKept, jobDismiss, jobEnd, jobOf, jobStart, jobStep, jobWatch, keptValue, useKept } from "@/lib/jobs";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Background, BackgroundVariant, BaseEdge, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, useNodesState, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
@@ -89,7 +90,9 @@ function Studio(props: Props) {
       .then((j) => { setDecoded((m) => ({ ...m, [r.id]: j.decoded ?? "fail" })); if (j.meta !== undefined) setMetaOf((m) => ({ ...m, [r.id]: j.meta ?? null })); });
   }, [slug]);
   const [reviews, setReviews] = useState<Quote[]>((saved?.reviews ?? []).map((v) => (typeof v === "string" ? { text: v, source: "Pasted", quotable: true } : v)).slice(0, MAX_REVIEWS));
-  const [plan, setPlan] = useState<AdPlan | null>(null);
+  // What a run makes lives outside this screen (lib/jobs): leaving the page doesn't stop it, and coming back shows where it is.
+  const kk = `ca:${planKey}:`, job = `create:${planKey}`;
+  const [plan, setPlan] = useKept<AdPlan | null>(`${kk}plan`, null);
   const [extraPics, setExtraPics] = useState<PicturePick[]>([]);
   const allPics = useMemo(() => { const seen = new Set<string>(); return [...extraPics, ...pictures].filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true))); }, [extraPics, pictures]);
   const [pics, setPics] = useState<string[]>((saved?.pictures ?? []).filter((k) => pictures.some((x) => x.key === k)).slice(0, MAX_PICS));
@@ -97,11 +100,22 @@ function Studio(props: Props) {
   const [count, setCount] = useState<number | null>(null);
   // Each ad is a single picture or a carousel of 3 cards; one built on a competitor's carousel starts as a carousel.
   const [formats, setFormats] = useState<Record<number, Format>>({});
-  const [phase, setPhase] = useState<Phase>("pick");
-  const [draws, setDraws] = useState<Draw[]>([]);
-  const [films, setFilms] = useState<Record<string, Film>>({});
-  const [err, setErr] = useState<string | null>(null);
-  const [work, setWork] = useState<Work | null>(null);
+  const [phase, setPhase] = useKept<Phase>(`${kk}phase`, "pick");
+  const [draws, setDraws] = useKept<Draw[]>(`${kk}draws`, []);
+  const [films, setFilms] = useKept<Record<string, Film>>(`${kk}films`, {});
+  const [err, setErr] = useKept<string | null>(`${kk}err`, null);
+  const [work, setWork] = useKept<Work | null>(`${kk}work`, null);
+  // This screen shows the run itself; the agent dock shows it only while the brand is elsewhere.
+  useEffect(() => {
+    // A run that ended and was seen is over: this visit starts from what the server has.
+    if (keptValue<Phase>(`${kk}phase`) === "done" && !jobOf(job)) dropKept(kk);
+    jobWatch(job, 1);
+    return () => {
+      jobWatch(job, -1);
+      const ph = keptValue<Phase>(`${kk}phase`);
+      if (!ph || ph === "pick" || ph === "done") { dropKept(kk); if (jobOf(job)?.end) jobDismiss(job); }
+    };
+  }, [job, kk]);
   const [picker, setPicker] = useState<Pick | null>(null);
   // Added inputs: a person in every picture, and the number the ads aim at. Each shows on the canvas as its own source, wired in.
   const [characterId, setCharacterId] = useState<string | null>(saved?.character && props.characters.some((c) => c.id === saved.character) ? saved.character : null);
@@ -124,7 +138,7 @@ function Studio(props: Props) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [flow]);
-  const clear = useCallback(() => setWork(null), []);
+  const clear = useCallback(() => setWork(null), [setWork]);
 
   const chosen = picked.map((id) => rivals.find((r) => r.id === id)).filter((r): r is RivalPick => Boolean(r));
   useEffect(() => { for (const r of chosen) if (!asked.current.has(r.id)) void decode(r); }, [chosen, decode]);
@@ -168,19 +182,32 @@ function Studio(props: Props) {
   const draw = (plan: AdPlan, d: Draw, revise?: string[], keep?: string) => fetch("/api/campaign-ads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, key: planKey, plan, i: d.i, ref: d.ref, revise, keep, character: characterId }) })
     .then((r) => r.json() as Promise<{ error?: string; image?: string; check?: AdCheck | null }>).catch((e: Error) => ({ error: e.message, image: undefined, check: undefined }));
   const make = async () => {
+    const vidsAhead = combos.some((_, i) => formatOf(i) === "video");
+    jobStart({ id: job, who: "builder", title: `${n} ads · ${props.product}`, href: `/brands/${slug}/campaigns/${encodeURIComponent(planKey)}/create`, steps: [
+      { key: "write", label: "Remy writes the ads", state: "run", note: [chosen.length ? `${chosen.length} competitor ads` : null, reviews.length ? `${reviews.length} reviews` : null, props.identity ? "Brand kit" : null].filter(Boolean).join(" · ") },
+      { key: "plan", label: "Iris plans each picture", state: "run" },
+      { key: "draw", label: "Drawing the pictures", state: "wait" },
+      { key: "check", label: "Otto checks each one", state: "wait" },
+      ...(vidsAhead ? [{ key: "film", label: "Filming the videos", state: "wait" as const }, { key: "cut", label: "Cutting with captions and the end card", state: "wait" as const }] : []),
+    ] });
     setErr(null); setPhase("write");
     setWork({ who: "builder", what: `Remy is writing ${n} ads from your sources`, usually: "About a minute or two", since: stamp() });
     const r = await mixAds(slug, planKey, { rivals: picked, reviews, pictures: pics, note, count: n, formats: combos.map((_, i) => formatOf(i)), character: characterId, signal: signal ? { key: signal.key, data: signal.data, value: signal.value, evidence: signal.evidence } : null }).catch((e: Error) => ({ error: e.message, plan: undefined, items: undefined }));
-    if (r.error || !r.plan || !r.items?.length) { setErr(r.error ?? "The ads didn’t come back — try again."); setWork({ done: r.error ?? "The ads didn’t come back", bad: true }); setPhase("pick"); return; }
+    if (r.error || !r.plan || !r.items?.length) { setErr(r.error ?? "The ads didn’t come back — try again."); setWork({ done: r.error ?? "The ads didn’t come back", bad: true }); setPhase("pick"); jobEnd(job, { text: "The ads didn’t come back", bad: true }); return; }
+    jobStep(job, "write", { state: "done" }); jobStep(job, "plan", { state: "done", note: `${r.items.length} pictures` });
     const plan = r.plan, start = r.items.map((x) => ({ ...x, state: "draw" as const }));
     setPlan(plan);
     setDraws(start); setPhase("draw");
     setWork({ who: "builder", what: start.length > n ? `Drawing ${n} ads — ${start.length} pictures — at once` : `Drawing ${start.length} ads at once`, usually: start.length > 6 ? "Usually five to eight minutes" : "Usually two to four minutes", since: stamp() });
     const set = (k: number, v: Partial<Draw>) => setDraws((x) => x.map((d, j) => (j === k ? { ...d, ...v } : d)));
+    let drawn = 0, sent = 0, passed = 0;
+    const tick = () => { jobStep(job, "draw", { note: `${drawn}/${start.length}` }); jobStep(job, "check", { note: `${passed} passed${sent ? ` · ${sent} sent back` : ""}` }); };
+    jobStep(job, "draw", { state: "run", note: `0/${start.length}` }); jobStep(job, "check", { state: "run" });
     // Otto scores each ad; under 85 he writes himself the fixes and it is drawn again — up to three times, aiming for 90. The best try is kept.
     // Six pictures at a time (a carousel is three): the rest wait for a free place.
     const one = async (d: Draw, k: number) => {
       const first = await draw(plan, d);
+      drawn++; tick();
       if (first.error) { set(k, { state: "fail", error: first.error }); return; }
       // A video's frame is drawn once: Otto's score is kept, and the film shows the product moving.
       if (d.video) { set(k, { state: "done", image: first.image, check: first.check ?? null }); return; }
@@ -189,6 +216,7 @@ function Studio(props: Props) {
         const score = best.check.scores ? totalOf(best.check.scores) : null;
         const fixes = [...(last.check?.fixes ?? best.check.fixes ?? []).slice(0, 3), `Otto scored the last try ${score ?? "under 85"} of 100 — this one must reach 90: fix every point above and keep the product exact.`];
         set(k, { state: "fix", image: best.image, check: best.check, tries: t });
+        sent++; tick();
         const again = await draw(plan, d, fixes);
         if (again.error || !again.check) continue;
         last = again;
@@ -196,14 +224,19 @@ function Studio(props: Props) {
       }
       // The last try is the ad's picture on the server; an earlier, better one is put back.
       if (best !== last && best.image) { const id = /\/api\/assets\/([0-9a-f-]{36})/.exec(best.image)?.[1]; if (id) await draw(plan, d, undefined, id); }
+      if (best.check && passes(best.check)) { passed++; tick(); }
       set(k, { state: "done", image: best.image, check: best.check ?? null, tries: undefined });
     };
     const queue = start.map((d, k) => ({ d, k }));
     const outcome: { adId: string; ok: boolean }[] = [];
     await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => { for (let x = queue.shift(); x; x = queue.shift()) { await one(x.d, x.k); } }));
     // Video ads: every frame of the ad drawn → each filmed (Higgsfield) → cut with captions and the end card. All the videos at once.
+    jobStep(job, "draw", { state: "done" }); jobStep(job, "check", { state: "done" });
     const vids = [...new Set(start.filter((d) => d.video).map((d) => d.adId))];
+    if (!vids.length) { jobStep(job, "film", { state: "skip" }); jobStep(job, "cut", { state: "skip" }); }
     if (vids.length) {
+      const clipsGot: Record<string, number> = {};
+      jobStep(job, "film", { state: "run", note: `0/${vids.length * BEATS} clips` });
       setPhase("film");
       setWork({ who: "builder", what: `Filming ${vids.length} video${vids.length === 1 ? "" : "s"} — ${BEATS} clips each, then the cut`, usually: "Usually three to six minutes", since: stamp() });
       const film = (adId: string, v: Partial<Film>) => setFilms((m) => ({ ...m, [adId]: { ...(m[adId] ?? { state: "film" as const }), ...v } }));
@@ -220,16 +253,21 @@ function Studio(props: Props) {
           if (p.error && !p.clips?.some(Boolean)) { film(adId, { state: "fail", error: p.error }); outcome.push({ adId, ok: false }); return; }
           clips = p.clips ?? [];
           film(adId, { got: clips.filter(Boolean).length, of: s.jobs.length });
+          clipsGot[adId] = clips.filter(Boolean).length;
+          jobStep(job, "film", { note: `${Object.values(clipsGot).reduce((a, b) => a + b, 0)}/${vids.length * BEATS} clips` });
           if (clips.length && clips.every(Boolean)) break;
         }
         if (!clips.length || !clips.every(Boolean)) { film(adId, { state: "fail", error: "The clips took too long — make the ad again." }); outcome.push({ adId, ok: false }); return; }
         film(adId, { state: "cut" });
+        jobStep(job, "film", { state: "done" }); jobStep(job, "cut", { state: "run" });
         const c = await post({ step: "cut", adId, clips });
         if (!c.video) { film(adId, { state: "fail", error: c.error ?? "The cut didn’t finish." }); outcome.push({ adId, ok: false }); return; }
         film(adId, { state: "done", video: c.video }); outcome.push({ adId, ok: true });
       }));
     }
     setPhase("done");
+    const bad = outcome.filter((x) => !x.ok).length;
+    jobEnd(job, bad ? { text: `${bad} video${bad === 1 ? "" : "s"} didn’t finish — the rest are ready`, bad: true, href: back } : { text: `${start.length > n ? n : start.length} ads ready to review`, href: back });
     setWork(outcome.some((x) => !x.ok) ? { done: `${outcome.filter((x) => !x.ok).length} video${outcome.filter((x) => !x.ok).length === 1 ? "" : "s"} didn’t finish — the rest are ready on the campaign`, bad: true } : { done: "Your ads are ready — say yes or no to each on the campaign" });
     router.refresh();
   };
