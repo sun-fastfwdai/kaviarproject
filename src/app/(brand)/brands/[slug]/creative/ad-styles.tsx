@@ -5,23 +5,23 @@ import Link from "next/link";
 import { Modal } from "@/components/modal";
 import { Icon } from "@/components/icon";
 import { passes, totalOf, flagOf, type AdCheck } from "@/lib/creative/rubric";
-import { runCheck, runPreset } from "./shoots/actions";
-import { wearPhotos } from "../campaigns/actions";
+import { AgentFace } from "@/components/agent";
+import { runCheck } from "./shoots/actions";
+import { recreateAd } from "../campaigns/ads/actions";
 
 /**
- * Make ads, below the chat: finished static ad styles to recreate with the brand's own product. Each card is a layout that has been
- * designed already — the product photo goes in, the pack stays exact, the words stay to what the pack says. What comes back is saved
- * in Brand assets, checked by Otto out of 100, and can be put on a campaign's ads from here.
+ * Make ads, below the chat: finished static ad styles to recreate with the brand's own product. Each card is a designed ad — its layout,
+ * type, colours and graphics stay; the brand's pack, words and logo go in. The brand says where the ads go before they're made: a
+ * campaign, a new one Remy sets up, or Ads (unassigned, to add to a campaign later). Otto checks each one out of 100.
  */
 export type AdStyle = { id: string; name: string; group: string; ratio: string | null; cover: string | null; made: number; best: number | null };
 type Product = { title: string; image: string | null; price: string };
-type Campaign = { key: string; title: string; product: string; ads: number; onMeta: boolean };
+type Campaign = { key: string; title: string; product: string; ads: number; onMeta: boolean; own?: boolean };
 type Size = "4:5" | "9:16" | "1:1";
 
 const SIZES: [Size, string][] = [["4:5", "Feed"], ["9:16", "Story"], ["1:1", "Square"]];
 const sizeOf = (ratio: string | null): Size => (ratio === "9:16" ? "9:16" : ratio === "1:1" ? "1:1" : "4:5");
-// A feed picture is rendered 3:4 — the nearest the image service makes to 4:5.
-const frameOf = (s: Size) => (s === "9:16" ? "9 / 16" : s === "1:1" ? "1 / 1" : "3 / 4");
+const frameOf = (s: Size) => (s === "9:16" ? "9 / 16" : s === "1:1" ? "1 / 1" : "4 / 5");
 const usd = (n: number) => `$${n.toFixed(2)}`;
 // Each cover is shown whole, in its own shape (2:3, 9:16, 1:1…), so nothing on it is cut.
 const dims = (ratio: string | null): [number, number] => { const m = /^(\d+):(\d+)$/.exec(ratio ?? ""); return m ? [Number(m[1]), Number(m[2])] : [3, 4]; };
@@ -105,42 +105,32 @@ function Recreate({ slug, style, price, products, campaigns, pick, onClose }: {
   const [prod, setProd] = useState(() => (usable.find((p) => p.title === pick) ?? usable[0])?.title ?? "");
   const [size, setSize] = useState<Size>(sizeOf(style.ratio));
   const [n, setN] = useState(1);
+  const [to, setTo] = useState(""); // "" = Ads, unassigned · "new" = a new campaign Remy sets up · else a campaign's key
   const [step, setStep] = useState<"form" | "making" | "done">("form");
   const [err, setErr] = useState<string | null>(null);
   const [out, setOut] = useState<{ id: string; check?: AdCheck | null }[]>([]);
-  const [made, setMade] = useState<{ size: Size; product: string }>({ size, product: prod });
-  const [use, setUse] = useState<string[] | null>(null); // pictures picked for a campaign; null = the ones Otto passed
+  const [made, setMade] = useState<{ size: Size; product: string; home: { key: string; title: string } | null; homeError?: string }>({ size, product: prod, home: null });
   const p = usable.find((x) => x.title === prod) ?? null;
-  // A campaign whose ads aren't on Meta yet can take new pictures — this product's first.
-  const open = useMemo(() => {
-    const ok = campaigns.filter((c) => c.ads > 0 && !c.onMeta);
-    return [...ok.filter((c) => c.product === made.product), ...ok.filter((c) => c.product !== made.product)];
-  }, [campaigns, made.product]);
-  const [camp, setCamp] = useState("");
-  const [wear, setWear] = useState<{ busy?: boolean; done?: { key: string; title: string }; error?: string }>({});
-  const target = open.find((c) => c.key === camp) ?? open[0] ?? null;
-  const chosen = use ?? out.filter((o) => o.check === undefined || o.check === null || passes(o.check)).map((o) => o.id);
+  // Campaigns the ads can join — the brand's own, ones with ads, ones on Meta — this product's first.
+  const homes = useMemo(() => {
+    const ok = campaigns.filter((c) => c.own || c.ads > 0 || c.onMeta);
+    return [...ok.filter((c) => c.product === prod), ...ok.filter((c) => c.product !== prod)];
+  }, [campaigns, prod]);
+  const where = to === "new" ? "a new campaign" : to ? homes.find((c) => c.key === to)?.title ?? "the campaign" : "Ads";
 
   const go = async () => {
     if (!p?.image) return;
     const image = p.image;
-    setErr(null); setStep("making"); setUse(null); setWear({}); setMade({ size, product: p.title });
+    setErr(null); setStep("making");
     try {
-      const r = await runPreset(slug, { product: p.title, imageUrl: image, presetId: style.id, aspect: size, n });
-      if (!r.ids?.length) { setErr(r.error ?? "No picture came back."); setStep("form"); return; }
-      const ids = r.ids;
-      setOut(ids.map((id) => ({ id }))); setErr(r.error ?? null); setStep("done");
-      const checks = await Promise.all(ids.map((id) => runCheck(slug, id, image, p.title).catch(() => ({ check: undefined }))));
-      setOut(ids.map((id, i) => ({ id, check: checks[i].check ?? null })));
+      const r = await recreateAd(slug, { product: p.title, imageUrl: image, presetId: style.id, aspect: size, n, to: to || null });
+      if (!r.ids.length) { setErr(r.error ?? "No picture came back."); setStep("form"); return; }
+      setMade({ size, product: p.title, home: r.home ?? null, homeError: r.homeError });
+      setOut(r.ids.map((id) => ({ id }))); setErr(r.error ?? null); setStep("done");
+      const checks = await Promise.all(r.ids.map((id) => runCheck(slug, id, image, p.title).catch(() => ({ check: undefined }))));
+      setOut(r.ids.map((id, i) => ({ id, check: checks[i].check ?? null })));
     } catch (e) { setErr((e as Error).message.slice(0, 160)); setStep("form"); }
   };
-  const put = async () => {
-    if (!target || !chosen.length) return;
-    setWear({ busy: true });
-    const r = await wearPhotos(slug, target.key, chosen).catch((e: Error) => ({ error: e.message.slice(0, 160) }));
-    setWear(r.error ? { error: r.error } : { done: { key: target.key, title: target.title } });
-  };
-  const toggle = (id: string) => setUse((cur) => { const now = cur ?? chosen; return now.includes(id) ? now.filter((x) => x !== id) : [...now, id]; });
 
   const seg = <T extends string | number>(label: string, value: T, options: [T, string][], set: (v: T) => void) => (
     <div className="col g8"><span className="sm w5">{label}</span>
@@ -148,16 +138,26 @@ function Recreate({ slug, style, price, products, campaigns, pick, onClose }: {
         {options.map(([v, name]) => <button key={String(v)} type="button" role="radio" aria-checked={value === v} disabled={step === "making"} className={`o${value === v ? " on" : ""}`} onClick={() => set(v)}>{name}</button>)}
       </div></div>
   );
+  const row = (key: string, title: React.ReactNode, sub: string, icon: React.ReactNode, first: boolean) => {
+    const on = to === key;
+    return (
+      <button key={key || "ads"} type="button" role="radio" aria-checked={on} disabled={step === "making"} onClick={() => setTo(key)} className="row g10"
+        style={{ padding: "8px 10px", textAlign: "left", background: on ? "var(--tray)" : "#fff", borderTop: first ? undefined : "1px solid var(--line)" }}>
+        <span style={{ width: 15, height: 15, borderRadius: 99, flexShrink: 0, boxShadow: on ? "inset 0 0 0 5px var(--ink)" : "inset 0 0 0 1.5px var(--line-2)" }} />
+        {icon}
+        <span className="col fill" style={{ minWidth: 0 }}><span className="sm w5 ell">{title}</span><span className="xs i3 ell">{sub}</span></span>
+      </button>);
+  };
+  const doneHref = made.home ? `${base}/campaigns/${encodeURIComponent(made.home.key)}` : `${base}/campaigns/ads`;
 
   return (
-    <Modal icon={<Icon name="repeat" size={16} />} title={`Recreate · ${style.name}`} sub={`${style.group} · your product goes in, the layout stays`} onClose={onClose} width={step === "done" ? 900 : 780}
+    <Modal icon={<Icon name="repeat" size={16} />} title={`Recreate · ${style.name}`} sub={`${style.group} · the design stays — your product, words and logo go in`} onClose={onClose} width={step === "done" ? 900 : 800}
       footer={step === "done" ? <>
         <span className="fill" />
-        <Link className="btn" href={`${base}/assets?open=${out[0]?.id ?? ""}`}><Icon name="image" size={13} />Open in Brand assets</Link>
         <button type="button" className="btn" onClick={() => setStep("form")}><Icon name="repeat" size={13} />Make more</button>
-        <button type="button" className="btn dark" onClick={onClose}>Done</button>
+        <Link className="btn dark" href={doneHref}>{made.home ? "Open campaign" : "Open Ads"}<Icon name="arrow-r" size={12} color="#fff" /></Link>
       </> : <>
-        <span className="xs i3 fill">{step === "making" ? "You can close this — the pictures land in Brand assets" : `${price != null ? `${n} × ${usd(price)} · ` : ""}about a minute · the product stays exact`}</span>
+        <span className="xs i3 fill">{step === "making" ? `You can close this — ${n === 1 ? "it goes" : "they go"} to ${where}` : `${price != null ? `${n} × ${usd(price)} · ` : ""}about two minutes · the product stays exact`}</span>
         <button type="button" className="btn" onClick={onClose}>{step === "making" ? "Close" : "Cancel"}</button>
         <button type="button" className="btn dark" disabled={!p || step === "making"} onClick={go}>
           {step === "making" ? <><Icon name="spinner" size={13} className="spin" color="#fff" />Making…</> : <><Icon name="repeat" size={13} color="#fff" />Recreate{price != null ? ` · ${usd(n * price)}` : ""}</>}</button>
@@ -166,13 +166,13 @@ function Recreate({ slug, style, price, products, campaigns, pick, onClose }: {
         <div className="row top g20" style={{ flexWrap: "wrap" }}>
           <div style={{ position: "relative", width: Math.min(250, Math.round((400 * dims(style.ratio)[0]) / dims(style.ratio)[1])), flexShrink: 0, aspectRatio: dims(style.ratio).join(" / "), borderRadius: 14, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
             {style.cover && <img src={style.cover} alt={style.name} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
-            {step === "making" && <span className="col g8" style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,.78)", textAlign: "center", padding: 16 }}>
-              <Icon name="spinner" size={20} className="spin" /><span className="sm w5">Making {n === 1 ? "it" : `${n} pictures`}</span><span className="xs i3">about a minute</span></span>}
+            {step === "making" && <span className="col g8" style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,.8)", textAlign: "center", padding: 16 }}>
+              <Icon name="spinner" size={20} className="spin" /><span className="sm w5">Iris reads the design, then it’s redrawn</span><span className="xs i3">about two minutes</span></span>}
           </div>
-          <div className="col g18 fill" style={{ minWidth: 260 }}>
+          <div className="col g16 fill" style={{ minWidth: 280 }}>
             <div className="col g8">
               <span className="row between"><span className="sm w5">Product</span><span className="xs i3 ell" style={{ maxWidth: 280 }}>{p?.title ?? "No product photo yet"}</span></span>
-              {usable.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(62px, 1fr))", gap: 8, maxHeight: 214, overflowY: "auto", padding: 2 }}>
+              {usable.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(58px, 1fr))", gap: 8, maxHeight: 136, overflowY: "auto", padding: 2 }}>
                 {usable.map((x) => (
                   <button key={x.title} type="button" aria-pressed={x.title === prod} title={`${x.title} · ${x.price}`} disabled={step === "making"} onClick={() => setProd(x.title)}
                     style={{ position: "relative", aspectRatio: "1 / 1", borderRadius: 10, overflow: "hidden", padding: 0, background: "#fff", boxShadow: x.title === prod ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)" }}>
@@ -181,43 +181,40 @@ function Recreate({ slug, style, price, products, campaigns, pick, onClose }: {
                   </button>))}
               </div> : <span className="sm i3">The store’s products need a photo first.</span>}
             </div>
-            {seg("Size", size, SIZES.map(([v, name]) => [v, `${name} ${v}`] as [Size, string]), setSize)}
-            {seg("How many", n, [[1, "1"], [2, "2"], [4, "4"]], setN)}
+            <div className="row g20" style={{ flexWrap: "wrap" }}>
+              {seg("Size", size, SIZES.map(([v, name]) => [v, `${name} ${v}`] as [Size, string]), setSize)}
+              {seg("How many", n, [[1, "1"], [2, "2"], [4, "4"]], setN)}
+            </div>
+            <div className="col g8">
+              <span className="sm w5">Goes to</span>
+              <div className="col" role="radiogroup" aria-label="Goes to" style={{ borderRadius: 12, boxShadow: "0 0 0 1px var(--line)", overflow: "hidden", maxHeight: 196, overflowY: "auto" }}>
+                {row("", "Ads", "No campaign yet — add it to one later", <Icon name="squares" size={14} color="var(--ink-3)" />, true)}
+                {row("new", "New campaign", `Remy sets one up for ${prod ? "this product" : "it"} — you approve the budget`, <AgentFace kind="builder" size={16} />, false)}
+                {homes.map((c) => row(c.key, c.title, [c.product, `${c.ads} ads`, c.onMeta ? "on Meta" : null].filter(Boolean).join(" · "), <Icon name="megaphone" size={14} color="var(--ink-3)" />, false))}
+              </div>
+            </div>
             {err && <span className="sm c-amber">{err}</span>}
           </div>
         </div>
       ) : (
         <div className="col g16">
+          <div className="row g10" style={{ padding: "10px 12px", borderRadius: 12, background: "var(--tray)", flexWrap: "wrap" }}>
+            <Icon name="check-circle" size={15} weight="fill" color="var(--green)" />
+            <span className="sm">{out.length === 1 ? "The ad is" : `${out.length} ads are`} in <span className="w5">{made.home ? made.home.title : "Ads · unassigned"}</span>{made.home ? " · to review" : ""}</span>
+            <span className="fill" />
+            <Link className="lnk sm" href={doneHref}>{made.home ? "Open campaign" : "Open Ads"}</Link>
+          </div>
+          {made.homeError && <span className="xs c-amber">{made.homeError} They’re in Ads, unassigned.</span>}
           {err && <span className="xs c-amber">{err}</span>}
           <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(2, Math.min(out.length, 4))}, minmax(0, 1fr))`, gap: 14 }}>
-            {out.map((o) => {
-              const on = chosen.includes(o.id);
-              return (
-                <div key={o.id} className="col g8">
-                  <button type="button" aria-pressed={on} title={on ? "Picked for a campaign — press to leave it out" : "Press to pick it for a campaign"} onClick={() => toggle(o.id)}
-                    style={{ position: "relative", aspectRatio: frameOf(made.size), borderRadius: 12, overflow: "hidden", padding: 0, background: "var(--tray)", boxShadow: on ? "0 0 0 2px var(--ink)" : "0 0 0 1px var(--line)" }}>
-                    <img src={`/api/assets/${o.id}`} alt={`${made.product} in ${style.name}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                    <span style={{ position: "absolute", right: 8, top: 8, width: 22, height: 22, borderRadius: 99, background: on ? "var(--ink)" : "rgba(255,255,255,.9)", boxShadow: on ? "none" : "0 0 0 1px var(--line-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      {on && <Icon name="check" size={12} color="#fff" />}</span>
-                  </button>
-                  <Verdict check={o.check} />
-                  <Link className="lnk xs i2" href={`${base}/assets?open=${o.id}`}>Open</Link>
-                </div>);
-            })}
+            {out.map((o) => (
+              <div key={o.id} className="col g8">
+                <div style={{ aspectRatio: frameOf(made.size), borderRadius: 12, overflow: "hidden", background: "var(--tray)", boxShadow: "0 0 0 1px var(--line)" }}>
+                  <img src={`/api/assets/${o.id}`} alt={`${made.product} in ${style.name}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                </div>
+                <Verdict check={o.check} />
+              </div>))}
           </div>
-          {open.length > 0 && (
-            <div className="row g10" style={{ padding: "10px 12px", borderRadius: 12, background: "var(--tray)", flexWrap: "wrap" }}>
-              <Icon name="megaphone" size={14} />
-              <span className="sm">Put {chosen.length === 1 ? "it" : `these ${chosen.length}`} on</span>
-              <select value={target?.key ?? ""} onChange={(e) => { setCamp(e.target.value); setWear({}); }} aria-label="Campaign" className="sm"
-                style={{ height: 32, maxWidth: 320, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line-2)", background: "#fff", font: "inherit" }}>
-                {open.map((c) => <option key={c.key} value={c.key}>{c.title} · {c.ads} ads</option>)}
-              </select>
-              <span className="fill" />
-              {wear.done ? <Link className="btn sm" href={`${base}/campaigns/${encodeURIComponent(wear.done.key)}`}><Icon name="check" size={12} />On its ads · open the campaign<Icon name="arrow-r" size={11} /></Link>
-                : <button type="button" className="btn dark sm" disabled={!chosen.length || wear.busy} onClick={put}>{wear.busy ? <Icon name="spinner" size={12} className="spin" color="#fff" /> : null}Put on its ads</button>}
-              {wear.error && <span className="xs c-amber" style={{ flexBasis: "100%" }}>{wear.error}</span>}
-            </div>)}
         </div>
       )}
     </Modal>

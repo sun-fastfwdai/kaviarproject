@@ -20,5 +20,5 @@ export async function adStylesFor(brandId: string): Promise<{ styles: { id: stri
     made.set(id, { n: m.n + 1, best: score != null && (m.best == null || score > m.best) ? score : m.best });
   }
   return { styles: list.map((x) => ({ id: x.id, name: x.name, group: x.group, ratio: x.ratio, cover: x.cover, made: made.get(x.id)?.n ?? 0, best: made.get(x.id)?.best ?? null })),
-    price: prices?.photos.sunburst ?? prices?.photo ?? null };
+    price: prices?.photos.ads ?? prices?.photos.sunburst ?? prices?.photo ?? null }; // Ads Studio redraws the style (see recreate.ts)
 }

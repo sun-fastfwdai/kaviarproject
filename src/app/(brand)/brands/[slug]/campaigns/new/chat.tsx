@@ -46,7 +46,7 @@ const chip = { height: 32, padding: "0 12px", borderRadius: 99, background: "#ff
 export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, characters, suggested, waiting, campaigns, styles, stylePrice }: {
   slug: string; brand: string; currency: string; minBudget: number; products: Product[]; audiences: Audience[]; characters: { id: string; name: string }[];
   suggested: { title: string; product: string; image: string | null; href: string }[]; waiting: { title: string; review: number; thumbs: string[]; image: string | null; href: string }[];
-  campaigns: { key: string; title: string; product: string; ads: number; onMeta: boolean }[]; styles: AdStyle[]; stylePrice: number | null;
+  campaigns: { key: string; title: string; product: string; ads: number; onMeta: boolean; own?: boolean }[]; styles: AdStyle[]; stylePrice: number | null;
 }) {
   const router = useRouter();
   const [turns, setTurns] = useState<Turn[]>([]);

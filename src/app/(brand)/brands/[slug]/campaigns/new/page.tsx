@@ -30,7 +30,7 @@ export default async function NewCampaignPage({ params }: PageProps<"/brands/[sl
         audiences={plans.options.audiences} characters={people.map((c) => ({ id: c.id, name: c.name }))}
         suggested={plans.list.filter((q) => q.stage === "suggested" && q.reason !== "own" && !q.ads).slice(0, 2).map((q) => ({ title: q.title, product: q.c.product, image: q.image, href: `${page(q.key)}/create` }))}
         waiting={plans.list.filter((q) => !q.meta && (q.ads?.review ?? 0) > 0).slice(0, 3).map((q) => ({ title: q.title, review: q.ads?.review ?? 0, thumbs: q.ads?.thumbs ?? [], image: q.image, href: page(q.key) }))}
-        campaigns={plans.list.map((q) => ({ key: q.key, title: q.title, product: q.c.product, ads: q.ads ? q.ads.review + q.ads.approved : 0, onMeta: Boolean(q.meta) }))} />
+        campaigns={plans.list.map((q) => ({ key: q.key, title: q.title, product: q.c.product, ads: q.ads ? q.ads.review + q.ads.approved : 0, onMeta: Boolean(q.meta), own: q.reason === "own" }))} />
     </>
   );
 }

@@ -1,0 +1,50 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { requireMember } from "@/lib/auth";
+import { getBrand } from "@/lib/queries/brands";
+import { recreateStyle, type RecreateOut } from "@/lib/creative/recreate";
+import { fileAds, homeFor, type Fresh, type HomeAdvice, type To } from "@/lib/growth/your-ads";
+
+const fresh = (slug: string) => { for (const p of ["campaigns", "today"]) revalidatePath(`/brands/${slug}/${p}`, p === "campaigns" ? "layout" : "page"); };
+
+/** Recreate a gallery style with one of the brand's products: the pictures come back as ads without a campaign. */
+export async function recreateAd(slug: string, input: { product: string; imageUrl: string; presetId: string; aspect: string; n: number; to?: string | null }): Promise<RecreateOut & { home?: { key: string; title: string }; homeError?: string }> {
+  const me = await requireMember();
+  const brand = await getBrand(slug);
+  if (!/^https:\/\//.test(String(input.imageUrl))) return { ids: [], adIds: [], error: "Pick a product photo." };
+  if (!/^[0-9a-f-]{36}$/i.test(String(input.presetId))) return { ids: [], adIds: [], error: "Pick a style." };
+  const aspect = (["4:5", "9:16", "1:1"] as const).find((x) => x === input.aspect) ?? "4:5";
+  const r = await recreateStyle(brand.id, me.id, { product: String(input.product).slice(0, 200), imageUrl: input.imageUrl, presetId: input.presetId, aspect, n: Number(input.n) || 1 });
+  if (!r.adIds.length) return r;
+  // Where the brand said they go: a campaign, or a new one Remy sets up for them. Otherwise they wait in Ads, unassigned.
+  const to = typeof input.to === "string" ? input.to : null;
+  if (to) {
+    const f = await fileAds({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, { id: me.id, name: me.name }, r.adIds, to === "new" ? { make: "remy" } : { key: to });
+    fresh(slug);
+    return { ...r, ...(f.key && f.title ? { home: { key: f.key, title: f.title } } : {}), ...(f.error ? { homeError: f.error } : {}) };
+  }
+  fresh(slug);
+  return r;
+}
+
+/** Where Remy would put these ads: the campaign they fit, and the new campaign he'd set up for them. */
+export async function adHome(slug: string, ids: string[]): Promise<HomeAdvice> {
+  await requireMember();
+  const brand = await getBrand(slug);
+  return homeFor({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, Array.isArray(ids) ? ids : []);
+}
+
+/** Put ads in a campaign, in a new one (as the brand set it up, or as Remy does), or back among the unassigned. */
+export async function moveAds(slug: string, ids: string[], to: { key: string } | { make: Fresh | "remy" } | { loose: true }): Promise<{ moved: number; kept: number; key?: string; title?: string; error?: string }> {
+  const me = await requireMember();
+  const brand = await getBrand(slug);
+  const dest: To | null = to && typeof to === "object"
+    ? "key" in to && typeof to.key === "string" ? { key: to.key }
+      : "make" in to ? { make: to.make === "remy" ? "remy" : { name: String(to.make?.name ?? ""), product: String(to.make?.product ?? ""), audience: String(to.make?.audience ?? ""), budget: Number(to.make?.budget), days: Number(to.make?.days) } }
+        : "loose" in to ? { loose: true } : null
+    : null;
+  if (!dest) return { moved: 0, kept: 0, error: "Pick where they go." };
+  const r = await fileAds({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }, { id: me.id, name: me.name }, Array.isArray(ids) ? ids : [], dest);
+  fresh(slug);
+  return r;
+}
