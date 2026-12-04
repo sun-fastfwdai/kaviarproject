@@ -75,7 +75,7 @@ function Hero({ k }: { k: Tile }) {
  * The tall block: the store's score, and the three scores it is made of — each drawn on one 0–100 line with the brand's own mark, a
  * band for where the competitors sit and a tick at their average, so "ahead" or "behind" is seen, not read.
  */
-function Score({ k }: { k: Tile }) {
+export function Score({ k }: { k: Tile }) {
   const v = k.meter ?? 0, size = 58, r = (size - 8) / 2, c = 2 * Math.PI * r, ring = v >= 90 ? "#34C77B" : v >= 50 ? "#E9B949" : "#FF8A5C";
   const TAG = { good: ["var(--green-bg)", "var(--green)"], bad: ["var(--red-bg)", "var(--red)"], flat: ["var(--tray-2)", "var(--ink-2)"] } as const;
   const MARK = { ahead: "#34C77B", level: "#55534F", behind: "#FF8A5C" } as const, measured = (k.parts ?? []).some((p) => p.avg != null);

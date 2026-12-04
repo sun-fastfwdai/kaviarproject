@@ -5,10 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
-import { Select } from "@/components/select";
 import type { Today, Tile } from "@/lib/growth/today";
-import { MODES, type Mode } from "@/lib/growth/pilot";
-import { checkNow, setMode } from "../optimize/actions";
+import { Score } from "@/components/bento";
+import { checkNow } from "../optimize/actions";
 import { ActionRow } from "./action-card";
 
 /**
@@ -31,16 +30,18 @@ function Spark({ v, color }: { v: number[]; color: string }) {
 export function TodayView({ slug, t, day }: { slug: string; t: Today; day: string }) {
   const base = `/brands/${slug}`;
   const [more, setMore] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
   const [busy, start] = useTransition();
   const router = useRouter();
   const [doing, setDoing] = useState<string | null>(null);
-  const [mode, setM] = useState<Mode>(t.pilot.mode);
   const go = (what: string, f: () => Promise<unknown>) => { setDoing(what); start(async () => { await f(); router.refresh(); setDoing(null); }); };
 
   // The money, with a trend each; the rest of the board (campaigns, customers, stock, the store's score) as one line of numbers.
   const empty = (v: string) => /^(\$0|0|0×|0%|—|–|-)$/.test(v.trim());
   const money = t.status.filter((x) => x.spark && !(t.quiet && empty(x.value)));
-  const state = t.status.filter((x) => !x.spark);
+  const state = t.status.filter((x) => !x.spark && x.kind !== "score"), score = t.status.find((x) => x.kind === "score") ?? null;
+  // What the agents finished, in one line until opened: who, how many, the latest.
+  const byWho = [...new Set(t.done.map((d) => d.who))];
   const list = [...t.actions, ...(more ? t.later : [])];
 
   return (
@@ -54,10 +55,6 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
               {t.pulse.delta && <span className="tnum" style={{ color: tone(t.pulse.delta), fontWeight: 600 }}> {arrow(t.pulse.delta)} {t.pulse.delta.text}</span>}</>}</span>
           </div>
           <div className="row g8" style={{ flexWrap: "wrap" }}>
-            <span className="row" aria-hidden>{(["analyst", "builder", "qa", "catalog"] as const).map((k, i) => <span key={k} style={{ marginLeft: i ? -7 : 0, borderRadius: 99, boxShadow: "0 0 0 2px var(--sheet, #fff)", display: "flex" }}><AgentFace kind={k} size={22} mood="happy" /></span>)}</span>
-            <Select variant="chip" label="What Autopilot may do alone" prefix="Autopilot ·" value={mode} disabled={busy}
-              onChange={(v) => { const m = v as Mode; setM(m); go("mode", () => setMode(slug, m)); }}
-              items={(Object.keys(MODES) as Mode[]).map((m) => ({ value: m, label: MODES[m].name }))} />
             <button type="button" className="btn sm" disabled={busy} onClick={() => go("check", () => checkNow(slug))} title={t.pilot.last ? `Checked ${t.pilot.last}` : "First check within the hour"}>
               <Icon name={doing === "check" ? "spinner" : "refresh"} size={12} className={doing === "check" ? "spin" : undefined} />Check now</button>
             {t.pilot.waiting > 0 && <Link href={`${base}/performance#autopilot`} className="btn dark sm">Decide {t.pilot.waiting}<Icon name="arrow-r" size={11} color="#fff" /></Link>}
@@ -85,10 +82,11 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
 
         {state.length > 0 && <div className="row" style={{ flexWrap: "wrap", rowGap: 6, marginTop: -4 }}>
           {state.map((x, i) => (
-            <Link key={x.label} href={x.href} title={[x.sub, x.hint].filter(Boolean).join(" · ") || undefined}
+            <Link key={x.label} href={x.href} title={x.hint}
               style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}>
-              <span className="tnum" style={{ fontSize: 15, fontWeight: 600, color: x.tone === "warn" ? "var(--amber)" : "var(--ink)" }}>{x.value}{x.kind === "score" ? <span className="xs i3">/100</span> : null}</span>
-              <span className="xs i3">{x.kind === "score" ? "store score" : x.label === "Campaigns" ? "campaigns" : x.unit ?? x.label.toLowerCase()}</span>
+              <span className="tnum" style={{ fontSize: 15, fontWeight: 600, color: x.tone === "warn" ? "var(--amber)" : "var(--ink)" }}>{x.value}</span>
+              <span className="xs i3">{x.label === "Campaigns" ? "campaigns" : x.unit ?? x.label.toLowerCase()}</span>
+              {x.sub && <span className="xs" style={{ color: x.tone === "warn" ? "var(--amber)" : "var(--ink-4)" }}>· {x.sub}</span>}
             </Link>))}
         </div>}
 
@@ -107,9 +105,16 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
 
         {/* ---- what the agents finished */}
         {t.done.length > 0 && <div className="card" style={{ overflow: "hidden" }}>
-          <div className="row g8" style={{ padding: "10px 16px", borderBottom: "1px solid var(--line)" }}><span className="sm w5">Done for you</span><span className="xs i3">last 7 days</span></div>
-          {t.done.map((d, i) => (
-            <Link key={`${d.at}-${i}`} href={d.href} className="row g12 today-done">
+          <button type="button" className="row g10 today-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen((v) => !v)}>
+            <span className="row" aria-hidden>{byWho.map((w, i) => <span key={w} style={{ marginLeft: i ? -6 : 0, borderRadius: 99, boxShadow: "0 0 0 2px #fff", display: "flex" }}><AgentFace kind={w} size={20} mood="happy" /></span>)}</span>
+            <span className="sm w5">Done for you</span>
+            <span className="xs i3 tnum">{t.done.length} in 7 days</span>
+            {!doneOpen && <span className="xs i3 ell fill" style={{ minWidth: 0 }}>· latest: {t.done[0].text} · {t.done[0].when}</span>}
+            {doneOpen && <span className="fill" />}
+            <Icon name="chev-d" size={13} color="var(--ink-3)" style={{ transform: doneOpen ? "rotate(180deg)" : undefined, transition: "transform .2s" }} />
+          </button>
+          {doneOpen && t.done.map((d, i) => (
+            <Link key={`${d.at}-${i}`} href={d.href} className="row g12 today-done" style={{ borderTop: "1px solid var(--line)" }}>
               <AgentFace kind={d.who} size={22} mood="happy" />
               <span className="col fill" style={{ minWidth: 0 }}><span className="sm i1 ell">{d.text}</span>{d.sub && <span className="xs i3 ell" title={d.sub}>{d.sub}</span>}</span>
               <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{d.when}</span><Icon name="chev-r" size={12} color="var(--ink-4)" />
@@ -117,9 +122,10 @@ export function TodayView({ slug, t, day }: { slug: string; t: Today; day: strin
         </div>}
 
         {/* ---- the month in the store */}
-        {(t.more.sellers.length > 0 || t.more.channels.length > 0 || t.more.week.length > 0 || t.more.rivals) && <div className="col g10">
-          <span className="sm w5">This month</span>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+        {(score || t.more.sellers.length > 0 || t.more.channels.length > 0 || t.more.week.length > 0 || t.more.rivals) && <div className="col g10">
+          <span className="sm w5">Your store this month</span>
+          <div className="today-store" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+            {score && <Score k={score} />}
             {t.more.sellers.length > 0 && <Block href={`${base}/shopify?tab=products`} title="Best sellers" icon="bag">
               {t.more.sellers.map((x) => (
                 <span key={x.title} className="row g10" style={{ minWidth: 0 }}>
