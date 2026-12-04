@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- the store's own product pictures */
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
@@ -54,8 +54,13 @@ export function TodayView({ slug, t, day, hello }: { slug: string; t: Today; day
             <span className="today-face"><AgentFace kind="analyst" size={40} mood="happy" /></span>
             <div className="col g2" style={{ minWidth: 0 }}>
               <h1 style={{ fontSize: 24, lineHeight: "30px", fontWeight: 600, letterSpacing: "-0.02em" }}>{hello}</h1>
-              <span className="sm i3">{day}{t.pulse && <> · yesterday <b className="i1 w5 tnum">{t.pulse.sales}</b> from {t.pulse.orders} order{t.pulse.orders === 1 ? "" : "s"}
-                {t.pulse.delta && <span className="tnum" style={{ color: tone(t.pulse.delta), fontWeight: 600 }}> {arrow(t.pulse.delta)} {t.pulse.delta.text}</span>}</>}</span>
+              <span className="row g6 sm i3" style={{ minWidth: 0 }}><span style={{ flexShrink: 0 }}>{day}</span><span aria-hidden>·</span>
+                <Rotate lines={[
+                  ...(t.more.note ? [<span key="note" className="i1">{t.more.note}</span>] : []),
+                  ...(t.pulse ? [<span key="pulse">Yesterday <b className="i1 w5 tnum">{t.pulse.sales}</b> from {t.pulse.orders} order{t.pulse.orders === 1 ? "" : "s"}
+                    {t.pulse.delta && <span className="tnum" style={{ color: tone(t.pulse.delta), fontWeight: 600 }}> {arrow(t.pulse.delta)} {t.pulse.delta.text}</span>}</span>] : []),
+                  ...(t.actions[0] ? [<span key="next">{t.actions.length + t.later.length} thing{t.actions.length + t.later.length === 1 ? " needs" : "s need"} you · first: <span className="i1">{t.actions[0].title}</span></span>] : []),
+                ]} /></span>
             </div>
           </div>
           <div className="row g8" style={{ flexWrap: "wrap" }}>
@@ -64,7 +69,6 @@ export function TodayView({ slug, t, day, hello }: { slug: string; t: Today; day
           </div>
         </div>
 
-        {t.more.note && <div className="today-say" title={t.more.note}><span className="xs w5" style={{ color: "#6A8FD6" }}>Iris</span><span className="sm i1">{t.more.note}</span></div>}
 
         {/* ---- the last 30 days */}
         {money.length > 0 && <div className="card" style={{ overflow: "hidden" }}>
@@ -164,6 +168,22 @@ export function TodayView({ slug, t, day, hello }: { slug: string; t: Today; day
 
       </div>
     </div>
+  );
+}
+
+/** One line at a time under the greeting — Iris's reading, yesterday, what needs you — changing every few seconds; still while pointed at. */
+function Rotate({ lines }: { lines: React.ReactNode[] }) {
+  const [i, setI] = useState(0), [hold, setHold] = useState(false);
+  useEffect(() => {
+    if (lines.length < 2 || hold || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setInterval(() => setI((x) => (x + 1) % lines.length), 5200);
+    return () => clearInterval(t);
+  }, [lines.length, hold]);
+  if (!lines.length) return null;
+  return (
+    <span className="rotate ell" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} aria-live="polite">
+      <span key={i % lines.length} className="rotate-in">{lines[i % lines.length]}</span>
+    </span>
   );
 }
 

@@ -482,5 +482,7 @@ html:has(.frame.dark), body:has(.frame.dark) { background: #0F0F0F; }
 .today-block:hover .deck-card { transform: translateX(calc(-50% + var(--d) * 40px)) rotate(calc(var(--d) * 9deg)) translateY(-8px); }
 /* Today's greeting: Iris's face, and her one line as a speech bubble pointing at her */
 .today-face { width: 52px; height: 52px; border-radius: 16px; background: #EEF2FB; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.today-say { position: relative; display: flex; flex-direction: column; gap: 2px; align-self: flex-start; max-width: min(760px, 100%); margin: -6px 0 0 66px; padding: 10px 14px; border-radius: 4px 14px 14px 14px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 4px 14px rgba(18,18,18,.04); }
-@media (max-width: 640px) { .today-say { margin-left: 0; } }
+.rotate { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rotate-in { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; animation: rotateIn .45s cubic-bezier(.22,1,.36,1) both; }
+@keyframes rotateIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .rotate-in { animation: none; } }
