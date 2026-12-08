@@ -163,7 +163,9 @@ function readSheetXml(sheet: string, strings: string[], pictures: Map<number, { 
       const type = attrs.match(/\bt="([^"]+)"/)?.[1];
       const v = body.match(/<v>([\s\S]*?)<\/v>/)?.[1];
       const vm = Number(attrs.match(/\bvm="(\d+)"/)?.[1] ?? 0), pic = vm ? inCell(vm) : null;
-      const value = pic ? `xlsx-image:${pic}` : type === "s" ? strings[Number(v)] ?? "" : type === "inlineStr" ? texts(body) : v == null ? "" : !type || type === "n" ? plainNumber(v) : unxml(v);
+      // Google Sheets' =IMAGE("https://…") keeps its link in the formula; the cell itself is empty.
+      const imageUrl = unxml(body.match(/<f>([\s\S]*?)<\/f>/)?.[1] ?? "").match(/^\s*IMAGE\(\s*"([^"]+)"/i)?.[1];
+      const value = pic ? `xlsx-image:${pic}` : imageUrl ? imageUrl : type === "s" ? strings[Number(v)] ?? "" : type === "inlineStr" ? texts(body) : v == null ? "" : !type || type === "n" ? plainNumber(v) : unxml(v);
       const i = ref ? colIndex(ref) : row.length;
       while (row.length < i) row.push("");
       row[i] = value.trim();

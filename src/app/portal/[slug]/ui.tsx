@@ -338,7 +338,7 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { 
   const [busy, start] = useTransition();
   const [file, setFile] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [read, setRead] = useState<{ fileId: string; file: string; table: Table; tab: string | null; tabs: string[] } | null>(null);
+  const [read, setRead] = useState<{ fileId: string; file: string; table: Table; tab: string | null; tabs: string[]; note?: string } | null>(null);
   const [mapping, setMapping] = useState<Mapping>([]);
   const [saved, setSaved] = useState<number | null>(null);
   const [over, setOver] = useState(false);
@@ -356,7 +356,7 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { 
     start(async () => {
       const r = await readSheet(slug, fd);
       if ("error" in r) { setErr(r.error); if (!tab) setFile(null); return; }
-      setRead({ fileId: r.fileId, file: r.file, table: r.table, tab: r.tab, tabs: r.tabs }); setMapping(r.mapping);
+      setRead({ fileId: r.fileId, file: r.file, table: r.table, tab: r.tab, tabs: r.tabs, note: r.note }); setMapping(r.mapping);
     });
   };
   const pick = (f: File | undefined) => f && run({ file: f });
@@ -401,6 +401,7 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { 
               {busy && <span className="spin" style={{ width: 14, height: 14 }} />}
             </div>
           )}
+          {read.note && <div className="notice amber">{read.note}</div>}
           <div className="col">
             <div className="pt-map" style={{ paddingTop: 0 }}><span className="xs i3">Your column</span><span /><span className="xs i3">Kaviar field</span></div>
             {read.table.columns.map((c, i) => (

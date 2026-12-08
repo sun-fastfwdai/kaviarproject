@@ -13,6 +13,7 @@ import { thumbOf } from "@/lib/portal/items";
 import { platformOf, shownHandle } from "@/lib/portal/socials";
 import { Costs, LineSheet, MaterialsRows, Socials, type PortalCtx } from "../../[slug]/ui";
 import { SocialMark } from "../../[slug]/social-mark";
+import { EditProduct } from "../../[slug]/product-edit";
 import { askIris, checkSite, finishSetup, importFound, keepPhotos, saveBasics, saveVoice } from "../../[slug]/actions";
 
 type Source = "shopify" | "website";
@@ -317,12 +318,13 @@ function SheetPanel(p: Props & { onSheet: () => void; onCosts: () => void }) {
     <span className="row between"><span className="sm w5 i1">{plural(products.total, "product")}</span><span className="xs i3">{(products.total - noCost.length).toLocaleString("en-US")} of {products.total.toLocaleString("en-US")} with a cost</span></span>
     <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
       {products.top.map((r, i) => (
-        <div key={r.key} className="row g10 sm" style={{ padding: "7px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}>
+        <div key={r.key} className="row g10 sm" style={{ padding: "5px 6px 5px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}>
           {r.image ? <img src={thumbOf(r.image, 56)} alt="" width={28} height={28} style={{ borderRadius: 6, objectFit: "cover", border: "1px solid var(--line)", flexShrink: 0 }} />
             : <span className="row center" style={{ width: 28, height: 28, borderRadius: 6, background: "var(--tray)", flexShrink: 0 }}><Icon name="box" size={13} color="var(--ink-4)" /></span>}
           <span className="i1 ell fill">{r.name}{r.variant ? <span className="i3"> · {r.variant}</span> : null}</span>
           <span className="tnum" style={{ width: 70, textAlign: "right", color: r.cost == null ? "var(--ink-4)" : undefined }}>{r.cost == null ? "No cost" : money(r.cost)}</span>
           <span className="i2 tnum" style={{ width: 70, textAlign: "right" }}>{money(r.retail)}</span>
+          <EditProduct slug={slug} currency={p.currency} row={r} />
         </div>
       ))}
       {products.total > products.top.length && <Link className="row g6 xs lnk" href={`/portal/${slug}/assets`} style={{ padding: "7px 12px", borderTop: "1px solid var(--line)" }}>See all {plural(products.total, "product")}<Icon name="arrow-r" size={11} /></Link>}

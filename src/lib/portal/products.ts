@@ -120,3 +120,42 @@ export async function saveCosts(brandId: string, memberId: string, costs: { ref:
   }));
   return own.length + await saveItems(brandId, memberId, items, "typed", null);
 }
+
+export type ProductEdit = { name: string; variant: string; sku: string; cost: number | null; wholesale: number | null; retail: number | null; stock: number | null };
+/**
+ * One product changed by the brand. Its own rows ("p:uuid") change in full; a Shopify product ("v:id") keeps Shopify's name, price and
+ * stock, and takes the brand's cost and wholesale price.
+ */
+export async function editProduct(brandId: string, memberId: string, ref: string, v: ProductEdit): Promise<boolean> {
+  if (ref.startsWith("p:")) {
+    const id = ref.slice(2);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
+    const r = await db.update(BP).set({ name: v.name, variant: v.variant || null, sku: v.sku || null, cost: v.cost, wholesale: v.wholesale, retail: v.retail, stock: v.stock, updatedBy: memberId, updatedAt: new Date() })
+      .where(and(eq(BP.brandId, brandId), eq(BP.id, id))).returning({ id: BP.id });
+    await matchVariants(brandId);
+    return r.length > 0;
+  }
+  const vid = Number(ref.slice(2));
+  if (!ref.startsWith("v:") || !Number.isSafeInteger(vid)) return false;
+  const [x] = await db.select({ id: schema.shopVariants.id, sku: schema.shopVariants.sku, title: schema.shopVariants.title, price: schema.shopVariants.price, product: schema.shopProducts.title })
+    .from(schema.shopVariants).innerJoin(schema.shopProducts, and(eq(schema.shopProducts.brandId, schema.shopVariants.brandId), eq(schema.shopProducts.id, schema.shopVariants.productId)))
+    .where(and(eq(schema.shopVariants.brandId, brandId), eq(schema.shopVariants.id, vid)));
+  if (!x) return false;
+  await saveItems(brandId, memberId, [{ sku: x.sku?.trim() || `v${x.id}`, name: x.product, variant: x.title && x.title !== "Default Title" ? x.title : null, barcode: null, cost: v.cost, wholesale: v.wholesale, retail: x.price, stock: null, variantId: x.id }], "typed", null);
+  if (v.cost != null) await db.update(schema.shopVariants).set({ unitCost: v.cost }).where(and(eq(schema.shopVariants.brandId, brandId), eq(schema.shopVariants.id, vid)));
+  return true;
+}
+
+/** The picture of one of the brand's own products. */
+export async function setProductImage(brandId: string, ref: string, image: string): Promise<boolean> {
+  const id = ref.slice(2);
+  if (!ref.startsWith("p:") || !/^[0-9a-f-]{36}$/i.test(id)) return false;
+  return (await db.update(BP).set({ image }).where(and(eq(BP.brandId, brandId), eq(BP.id, id))).returning({ id: BP.id })).length > 0;
+}
+
+/** Removes one of the brand's own products (Shopify products stay in Shopify). */
+export async function removeProduct(brandId: string, ref: string): Promise<boolean> {
+  const id = ref.slice(2);
+  if (!ref.startsWith("p:") || !/^[0-9a-f-]{36}$/i.test(id)) return false;
+  return (await db.delete(BP).where(and(eq(BP.brandId, brandId), eq(BP.id, id))).returning({ id: BP.id })).length > 0;
+}

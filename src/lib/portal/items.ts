@@ -22,7 +22,7 @@ export function num(s: string | null | undefined): number | null {
 /** The products a table gives under a mapping. Rows without a name or SKU, and total rows, are left out. */
 /** A picture in a line sheet: a web link to an image, or a picture placed inside the Excel file ("xlsx-image:" + its path in the file). */
 export const IMAGE_CELL = /^(xlsx-image:xl\/media\/[\w.-]+|https?:\/\/\S+)$/i;
-const imageOf = (v: string) => (IMAGE_CELL.test(v) ? v.slice(0, 300) : null);
+const imageOf = (v: string) => { const u = v.match(/^=?IMAGE\(\s*"([^"]+)"/i)?.[1] ?? v; return IMAGE_CELL.test(u) ? u.slice(0, 300) : null; };
 
 export function itemsOf(table: Table, mapping: Mapping): Item[] {
   const col = (f: Field) => mapping.indexOf(f);

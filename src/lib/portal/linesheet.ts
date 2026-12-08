@@ -6,7 +6,7 @@ import { fetchPublic } from "../ai/site";
 import { FIELDS, IMAGE_CELL, MAX_ROWS, type Field, type Mapping, type Table } from "./items";
 
 export { FIELDS, MAX_ROWS, itemsOf, num, type Field, type Item, type Mapping, type Table } from "./items";
-export type SheetRead = { table: Table; mapping: Mapping; tab: string | null; tabs: string[]; error?: never } | { error: string; table?: never; mapping?: never };
+export type SheetRead = { table: Table; mapping: Mapping; tab: string | null; tabs: string[]; note?: string; error?: never } | { error: string; table?: never; mapping?: never };
 const MAX_COLS = 40;
 
 // A brand's line sheet, in any format: CSV first, but Excel, JSON, text, PDF and photos too.
@@ -143,7 +143,10 @@ export async function readLineSheet(name: string, mime: string, buf: Buffer, opt
     const at = keep.findIndex((i) => { const vals = body.slice(0, 50).map((r) => r[i]?.trim() ?? "").filter(Boolean); return vals.length > 0 && vals.filter((v) => IMAGE_CELL.test(v)).length / vals.length >= 0.6 && /xlsx-image:|\.(png|jpe?g|webp|gif)(\?|$)|cdn\.shopify|\/files\//i.test(vals.join(" ")); });
     if (at >= 0 && !mapped[at]) mapped[at] = "image";
   }
-  return { table: { columns: columns.map((c, n) => mapped[n] === "image" && /^Column \d+$/.test(c) ? "Image" : c), rows }, mapping: mapped, tab, tabs };
+  // A CSV saved from Google Sheets or Excel drops pictures: the Image column arrives empty. Say so, and how to keep them.
+  const emptyImages = /\.(csv|tsv)$/i.test(name) && keep.some((i) => /\b(image|photo|picture|img)\b/i.test(head[i] ?? "") && !body.some((r) => r[i]?.trim()));
+  const note = emptyImages ? "This CSV has an Image column but no pictures — CSV files drop them. Upload the .xlsx or paste the Google Sheets link to bring pictures in." : undefined;
+  return { table: { columns: columns.map((c, n) => mapped[n] === "image" && /^Column \d+$/.test(c) ? "Image" : c), rows }, mapping: mapped, tab, tabs, ...(note ? { note } : {}) };
 }
 
 /** A Google Sheets link: read as Excel when the sheet is shared as "Anyone with the link". */

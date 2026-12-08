@@ -12,7 +12,7 @@ import { getBrand } from "@/lib/queries/brands";
 import { deleteAssets, readAssets, saveAsset } from "@/lib/assets/storage";
 import { imageSize } from "@/lib/assets/image";
 import { fetchGoogleSheet, FIELDS, itemsOf, MAX_ROWS, readLineSheet, type Item, type Mapping, type Table } from "@/lib/portal/linesheet";
-import { saveCosts, saveItems } from "@/lib/portal/products";
+import { editProduct, removeProduct, saveCosts, saveItems, setProductImage } from "@/lib/portal/products";
 import { readWebsite } from "@/lib/portal/website";
 import type { AssetKind } from "@/lib/db/schema";
 import { detect, type Social } from "@/lib/portal/socials";
@@ -32,7 +32,7 @@ const done = (slug: string) => revalidatePath(`/portal/${slug}`, "layout");
 
 // ---------------------------------------------------------------- Line sheet
 
-export type SheetPreview = { fileId: string; file: string; table: Table; mapping: Mapping; tab: string | null; tabs: string[] } | { error: string };
+export type SheetPreview = { fileId: string; file: string; table: Table; mapping: Mapping; tab: string | null; tabs: string[]; note?: string } | { error: string };
 
 /**
  * Reads a line sheet — an uploaded file or a Google Sheets link — and maps its columns. Nothing is saved to the products until the brand
@@ -59,7 +59,7 @@ export async function readSheet(slug: string, form: FormData): Promise<SheetPrev
     const [a] = await saveAsset({ brandId: brand.id, kind: "linesheet", name: name.slice(0, 120), mime, size, data: buf, meta: { pending: true }, createdBy: me.id });
     fileId = a.id;
   }
-  return { fileId, file: name, table: read.table, mapping: read.mapping, tab: read.tab, tabs: read.tabs };
+  return { fileId, file: name, table: read.table, mapping: read.mapping, tab: read.tab, tabs: read.tabs, ...(read.note ? { note: read.note } : {}) };
 }
 
 const SheetIn = z.object({
@@ -309,4 +309,41 @@ export async function finishSetup(slug: string): Promise<void> {
   await db.update(schema.brands).set({ portal: sql`coalesce(${schema.brands.portal}, '{}'::jsonb) || ${JSON.stringify({ onboarded: { at: new Date().toISOString(), by: me.name } })}::jsonb` }).where(eq(schema.brands.id, brand.id));
   done(slug);
   redirect(`/portal/${slug}`);
+}
+
+// ---------------------------------------------------------------- One product
+
+const ProductIn = z.object({
+  name: z.string().trim().min(1).max(200), variant: z.string().trim().max(120), sku: z.string().trim().max(80),
+  cost: z.number().min(0).max(1e7).nullable(), wholesale: z.number().min(0).max(1e7).nullable(), retail: z.number().min(0).max(1e7).nullable(), stock: z.number().int().min(-1e6).max(1e8).nullable(),
+});
+
+export async function saveProduct(slug: string, ref: string, v: z.input<typeof ProductIn>): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const p = ProductIn.safeParse(v);
+  if (!p.success) return { error: "Check the name and numbers" };
+  if (!(await editProduct(brand.id, me.id, ref, p.data))) return { error: "This product isn’t there anymore" };
+  done(slug);
+  return {};
+}
+
+export async function productPicture(slug: string, ref: string, form: FormData): Promise<{ image?: string; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const f = form.get("file");
+  if (!(f instanceof File) || !f.size) return { error: "Pick a picture" };
+  if (f.size > MAX_FILE) return { error: "Pictures up to 4 MB" };
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type)) return { error: "JPG, PNG or WebP" };
+  const data = Buffer.from(await f.arrayBuffer());
+  const [a] = await saveAsset({ brandId: brand.id, kind: "imagery", name: f.name.slice(0, 120), mime: f.type, size: data.length, data, meta: { ...imageSize(data), from: "entered" }, createdBy: me.id });
+  const image = `/api/assets/${a.id}`;
+  if (!(await setProductImage(brand.id, ref, image))) return { error: "This product isn’t there anymore" };
+  done(slug);
+  return { image };
+}
+
+export async function deleteProduct(slug: string, ref: string): Promise<{ error?: string }> {
+  const { brand } = await brandFor(slug);
+  if (!(await removeProduct(brand.id, ref))) return { error: "Only products from your line sheet or website can be removed here" };
+  done(slug);
+  return {};
 }

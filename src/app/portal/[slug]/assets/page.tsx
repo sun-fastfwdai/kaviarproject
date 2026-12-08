@@ -16,6 +16,7 @@ import { readInstagram } from "@/lib/meta/instagram";
 import "../../portal.css";
 import { SocialMark } from "../social-mark";
 import { thumbOf } from "@/lib/portal/items";
+import { EditProduct } from "../product-edit";
 
 export const metadata = { title: "Brand assets" };
 
@@ -94,7 +95,7 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
             {products.length ? (
               <div className="card" style={{ overflowX: "auto" }}>
                 <table className="sm" style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
-                  <thead><tr>{["Product", "SKU", "Cost", "Wholesale", "Price", "Stock", "From"].map((h, i) => <th key={h} className="xs i3" style={{ textAlign: i > 1 && i < 6 ? "right" : "left", fontWeight: 400, padding: "10px 14px", whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
+                  <thead><tr>{["Product", "SKU", "Cost", "Wholesale", "Price", "Stock", "From", ""].map((h, i) => <th key={h} className="xs i3" style={{ textAlign: i > 1 && i < 6 ? "right" : "left", fontWeight: 400, padding: "10px 14px", whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
                   <tbody>{products.map((p) => (
                     <tr key={p.key} style={{ borderTop: "1px solid var(--line)" }}>
                       <td style={{ padding: "8px 14px", maxWidth: 380 }}><div className="row g10">
@@ -109,6 +110,7 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
                       <td className="tnum i2" style={{ padding: "10px 14px", textAlign: "right" }}>{cell(p.retail)}</td>
                       <td className="tnum i2" style={{ padding: "10px 14px", textAlign: "right" }}>{p.stock == null ? <span className="i4">—</span> : p.stock.toLocaleString("en-US")}</td>
                       <td className="xs i3" style={{ padding: "10px 14px", whiteSpace: "nowrap" }}>{p.source}</td>
+                      <td style={{ padding: "6px 10px", textAlign: "right" }}><EditProduct slug={slug} currency={ctx.currency} row={p} /></td>
                     </tr>
                   ))}</tbody>
                 </table>
