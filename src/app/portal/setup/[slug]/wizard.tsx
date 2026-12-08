@@ -237,6 +237,44 @@ function ShopifyPanel({ slug, shopify, scan, host }: Props & { host: string | nu
   </>;
 }
 
+/** The website on the left, empty; a line sheet on the right with pictures, names and prices — where the products come from instead. */
+function SiteToSheetArt({ host }: { host: string | null }) {
+  const line = "#DAD6CF", soft = "#F1EFEB", mid = "#E4E0D8";
+  return (
+    <svg width="292" height="124" viewBox="0 0 292 124" fill="none" role="img" aria-label={`${host ?? "Website"}, then a line sheet`}>
+      <rect x="8.5" y="12.5" width="124" height="98" rx="10" fill="#fff" stroke={line} />
+      <path d="M8.5 32.5h124" stroke={line} />
+      {[20, 28, 36].map((x) => <circle key={x} cx={x} cy="22.5" r="2.5" fill={line} />)}
+      <rect x="46" y="18.5" width="76" height="8" rx="4" fill={soft} />
+      {[[20, 42], [74, 42], [20, 75], [74, 75]].map(([x, y]) => <rect key={`${x}${y}`} x={x + 0.5} y={y + 0.5} width="45" height="27" rx="6" stroke="#CFCBC4" strokeDasharray="3 3" />)}
+      <path d="M142 61.5h20m0 0-5-5m5 5-5 5" stroke="#A8A39B" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="171.5" y="12.5" width="112" height="98" rx="10" fill="#fff" stroke={line} />
+      <path d="M171.5 32.5h112" stroke={line} />
+      <rect x="181" y="19" width="22" height="7" rx="3.5" fill={mid} /><rect x="211" y="19" width="34" height="7" rx="3.5" fill={mid} /><rect x="257" y="19" width="18" height="7" rx="3.5" fill={mid} />
+      {[40, 58, 76, 94].map((y, i) => (
+        <g key={y}>
+          {i ? <path d={`M171.5 ${y - 3.5}h112`} stroke={soft} /> : null}
+          <rect x="181" y={y} width="12" height="12" rx="3" fill={i % 2 ? "#E9DCCB" : "#DCE6DA"} />
+          <rect x="201" y={y + 3.5} width={i % 2 ? 38 : 48} height="5" rx="2.5" fill={mid} />
+          <rect x="257" y={y + 3.5} width="18" height="5" rx="2.5" fill="#CFE3D6" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** A centred picture, a line or two, and the next step. */
+function Empty({ art, title, sub, children }: { art: React.ReactNode; title: string; sub?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="col g10" style={{ alignItems: "center", textAlign: "center", padding: "14px 8px 10px", margin: "auto 0" }}>
+      {art}
+      <span className="t w5 i1" style={{ marginTop: 6 }}>{title}</span>
+      {sub ? <span className="sm i3" style={{ maxWidth: 380 }}>{sub}</span> : null}
+      {children ? <div className="row g8" style={{ marginTop: 4, flexWrap: "wrap", justifyContent: "center" }}>{children}</div> : null}
+    </div>
+  );
+}
+
 function WebsitePanel(p: Props & { host: string | null }) {
   const { scan, host, slug } = p;
   const [site, setSite] = useState(p.website ?? "");
@@ -259,7 +297,7 @@ function WebsitePanel(p: Props & { host: string | null }) {
   </>;
   const pr = scan.products;
   return <>
-    {pr.status === "running" ? <Spin>Cleo is reading the products on {host}…</Spin>
+    {pr.status === "running" ? <Empty art={<SiteToSheetArt host={host} />} title={`Reading ${host}`} sub={<span className="row g6"><Icon name="spinner" size={13} className="spin" />Cleo is looking for products, prices and photos</span>} />
       : pr.imported ? <div className="notice green">{plural(pr.imported, "product")} imported from {host} · <Link className="lnk" href={`/portal/${slug}/assets`}>See products</Link></div>
       : pr.count ? <>
         <span className="sm w5 i1">{plural(pr.count, "product")} found on {host}</span>
@@ -275,11 +313,13 @@ function WebsitePanel(p: Props & { host: string | null }) {
         <div className="row g8">
           <button className="btn dark" disabled={busy} onClick={imp}>{busy ? "Importing…" : `Import ${plural(pr.count, "product")}`}</button>
         </div>
-      </> : <>
-        <span className="sm w5 i1">{pr.brands?.length ? `${host} lists ${plural(pr.brands.length, "brand")}, not products` : `No products found on ${host}`}</span>
-        {pr.brands?.length ? <div className="row g6" style={{ flexWrap: "wrap" }}>{pr.brands.slice(0, 12).map((b) => tag(b))}</div> : null}
-        <div className="row g8"><Link className="btn dark" href={`/portal/setup/${slug}?step=2`}><Icon name="rows" size={13} color="#fff" />Next: line sheet</Link></div>
-      </>}
+      </> : (
+        <Empty art={<SiteToSheetArt host={host} />}
+          title={pr.brands?.length ? `${host} lists ${plural(pr.brands.length, "brand")}, not products` : `No products on ${host}`}
+          sub={pr.brands?.length ? <span className="row g6" style={{ flexWrap: "wrap", justifyContent: "center" }}>{pr.brands.slice(0, 8).map((b) => tag(b))}</span> : "Your line sheet brings them in — pictures, costs and prices."}>
+          <Link className="btn dark" href={`/portal/setup/${slug}?step=2`}>Next: line sheet<Icon name="arrow-r" size={13} color="#fff" /></Link>
+        </Empty>
+      )}
     {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
   </>;
 }
@@ -306,14 +346,11 @@ function SheetStep(p: Props) {
 function SheetPanel(p: Props & { onSheet: () => void; onCosts: () => void }) {
   const { slug, products, noCost } = p;
   const money = (v: number | null) => v == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: p.currency, maximumFractionDigits: v % 1 ? 2 : 0 }).format(v);
-  if (!products.total) return <>
-    <div className="col g8" style={{ padding: 22, alignItems: "center", textAlign: "center", border: "1.5px dashed var(--line-2)", borderRadius: 12 }}>
-      <span className="row center" style={{ width: 40, height: 40, borderRadius: 10, background: "var(--tray)" }}><Icon name="rows" size={18} color="var(--ink-2)" /></span>
-      <span className="sm w5 i1">Your line sheet or price list</span>
-      <span className="xs i3">CSV, Excel, PDF or a photo</span>
-      <button className="btn dark" style={{ marginTop: 4 }} onClick={p.onSheet}><Icon name="upload" size={13} color="#fff" />Upload a line sheet</button>
-    </div>
-  </>;
+  if (!products.total) return (
+    <Empty art={<SiteToSheetArt host={null} />} title="Your line sheet or price list" sub="Excel, Google Sheets, CSV, PDF or a photo — pictures come with it">
+      <button className="btn dark" onClick={p.onSheet}><Icon name="upload" size={13} color="#fff" />Upload a line sheet</button>
+    </Empty>
+  );
   return <>
     <span className="row between"><span className="sm w5 i1">{plural(products.total, "product")}</span><span className="xs i3">{(products.total - noCost.length).toLocaleString("en-US")} of {products.total.toLocaleString("en-US")} with a cost</span></span>
     <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
