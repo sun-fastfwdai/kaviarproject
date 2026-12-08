@@ -8,7 +8,7 @@ import type { Field, Profile } from "../onboarding/types";
 import { db, schema } from "../db";
 import { pullImages, scanSite } from "../onboarding/iris";
 import { shopifyProducts } from "../ai/site";
-import { pickPhotos } from "./photos";
+import { findLogo, pickPhotos, saveLogo, savePhotos } from "./photos";
 import { readWebsite } from "./website";
 import { discoverSocials } from "./social-read";
 import type { Item } from "./items";
@@ -20,6 +20,7 @@ export type Scan = {
   info: { status: ScanStep; platform: string | null; category: string | null; currency: string | null; markets: string[] };
   products: { status: ScanStep; shopify: boolean; count: number; items: Item[]; imported?: number; brands?: string[] };
   photos: { status: ScanStep; urls: string[]; kept?: number };
+  logo?: { status: ScanStep; url: string | null; saved?: boolean };
   voice: { status: ScanStep }; // the profile itself lives in brands.onboarding.profile, shared with the admin
 };
 
@@ -28,17 +29,25 @@ export const freshScan = (site: string): Scan => ({
   info: { status: "running", platform: null, category: null, currency: null, markets: [] },
   products: { status: "running", shopify: false, count: 0, items: [] },
   photos: { status: "running", urls: [] },
+  logo: { status: "running", url: null },
   voice: { status: "running" },
 });
 
 /** Sets one part of the scan in place — the parts finish at different times, so each writes only its own key. */
-export async function setScanPart<K extends "info" | "products" | "photos" | "voice">(brandId: string, key: K, value: Scan[K]) {
+export async function setScanPart<K extends "info" | "products" | "photos" | "logo" | "voice">(brandId: string, key: K, value: Scan[K]) {
   await db.update(schema.brands)
     .set({ portal: sql`jsonb_set(coalesce(${schema.brands.portal}, '{}'::jsonb), ${`{scan,${key}}`}::text[], ${JSON.stringify(value)}::jsonb)` })
     .where(eq(schema.brands.id, brandId));
 }
 export async function startScan(brandId: string, site: string) {
   await db.update(schema.brands).set({ portal: sql`coalesce(${schema.brands.portal}, '{}'::jsonb) || ${JSON.stringify({ scan: freshScan(site) })}::jsonb` }).where(eq(schema.brands.id, brandId));
+}
+
+/** How many files of a kind the brand already has of its own (not made by Kaviar's AI, not finished ads). */
+async function owned(brandId: string, kind: "logo" | "imagery") {
+  const r = await db.execute(sql`select count(*)::int as n from brand_assets a where a.brand_id = ${brandId} and a.kind = ${kind}
+    and coalesce(a.meta->>'ai', 'false') <> 'true' and a.meta->>'finished' is null and a.meta->>'source' is null`);
+  return (r.rows[0] as { n: number }).n;
 }
 
 const products = (items: Item[]) => new Set(items.map((i) => i.name.toLowerCase())).size;
@@ -62,16 +71,23 @@ export async function runScan(brandId: string, brand: string, site: string, opts
       const items = (r?.items ?? []).slice(0, 300);
       await setScanPart(brandId, "products", { status: items.length ? "done" : "none", shopify: Boolean(shop), count: products(items), items, brands: (r?.brands ?? []).slice(0, 30) });
     })(),
+    // Photos and the logo go straight into the brand's files (marked "from website") when it has none yet; the brand removes or replaces them.
     (async () => {
       const urls = await pickPhotos(brand, await pullImages(site).catch(() => [])).catch(() => []);
-      await setScanPart(brandId, "photos", { status: urls.length ? "done" : "none", urls });
+      const kept = urls.length && !(await owned(brandId, "imagery")) ? await savePhotos(brandId, urls, null).catch(() => 0) : 0;
+      await setScanPart(brandId, "photos", { status: urls.length ? "done" : "none", urls, ...(kept ? { kept } : {}) });
+    })(),
+    (async () => {
+      const logo = await findLogo(site, brand).catch(() => null);
+      const saved = Boolean(logo && !(await owned(brandId, "logo")) && (await saveLogo(brandId, logo, null).then(() => true, () => false)));
+      await setScanPart(brandId, "logo", { status: logo ? "done" : "none", url: logo?.url ?? null, saved });
     })(),
     readVoice(brandId, brand, site).catch(async (e) => { console.error("voice", (e as Error).message); await setScanPart(brandId, "voice", { status: "none" }); }),
     discoverSocials(brandId, brand, site).catch((e) => console.error("socials", (e as Error).message)),
   ]);
 }
 
-export const scanRunning = (s: Scan | null | undefined) => Boolean(s && [s.info, s.products, s.photos, s.voice ?? { status: "done" }].some((p) => p.status === "running") && Date.now() - Date.parse(s.at) < 10 * 60_000);
+export const scanRunning = (s: Scan | null | undefined) => Boolean(s && [s.info, s.products, s.photos, s.logo ?? { status: "done" }, s.voice ?? { status: "done" }].some((p) => p.status === "running") && Date.now() - Date.parse(s.at) < 10 * 60_000);
 
 const F = z.object({ value: z.string(), note: z.string().describe("Where on the site it came from, e.g. 'home page hero'; empty if obvious") });
 const VoiceOut = z.object({ tagline: F, positioning: F, tone: F, audience: F, heroProducts: F });

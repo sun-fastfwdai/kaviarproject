@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { requireMember } from "@/lib/auth";
 import { getBrand, getConnections } from "@/lib/queries/brands";
 import { counts, steps, thisMonth } from "@/lib/portal/setup";
@@ -22,6 +23,8 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   const q = await searchParams;
   const me = await requireMember("/portal/login");
   const brand = await getBrand(slug);
+  // A brand that just signed up goes through its setup steps first (it can skip to Today any time).
+  if (me.brands && brand.portal?.signup && !brand.portal.onboarded) redirect(`/portal/setup/${slug}`);
   const conns = await getConnections(brand.id);
   const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected";
   const [c, month, ig] = await Promise.all([counts(brand.id), thisMonth(brand.id, brand.timezone, shopify, meta), meta ? readInstagram(brand.id).catch(() => null) : null]);
@@ -34,7 +37,7 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   const ctx: PortalCtx = {
     slug, brand: brand.name, currency: cur, website: brand.website, goals, noCost, socials,
     shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
-    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos },
+    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite },
     scan: brand.portal?.scan ?? null, voice: voiceOf(brand.onboarding?.profile),
   };
   const scan = brand.portal?.scan ?? null;
@@ -80,7 +83,7 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
                 <path d="M0 150 C 80 140, 140 120, 210 112 S 330 80, 400 66 S 520 30, 600 18" fill="none" stroke="#E7E5E1" strokeWidth="2" strokeDasharray="5 4" />
               </svg>
               <span className="sm w5 i1">Sales, orders and ad spend show here once your store is connected</span>
-              {(shopifySite || !scan || scan.products.status === "running") && <OpenButton {...ctx} what="shopify" label="Connect Shopify" dark />}
+              {shopifySite && <OpenButton {...ctx} what="shopify" label="Connect Shopify" dark />}
             </div>
           </div>
         </>}

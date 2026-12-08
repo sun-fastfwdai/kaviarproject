@@ -15,7 +15,7 @@ import { compact, detect, platformOf, type Social, shownHandle } from "@/lib/por
 
 type Way = "shopify" | "sheet" | "site";
 export type Shop = { connected: boolean; shop: string | null; products: number };
-export type Files = { logos: number; books: number; photos: number; videos: number };
+export type Files = { logos: number; books: number; photos: number; videos: number; logo?: string | null; logoFrom?: string | null; photosFromSite?: number };
 type Ctx = { slug: string; brand: string; currency: string; website: string | null; shopify: Shop; noCost: NoCost[]; files: Files; goals: BrandGoals | null; socials: Social[]; scan: Scan | null; voice: Voice | null };
 
 const fmt = (v: number | null | undefined, currency: string) => v == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: v % 1 ? 2 : 0 }).format(v);
@@ -84,6 +84,7 @@ export function Setup({ steps, ...ctx }: Ctx & { steps: Step[] }) {
           </div>
           {running ? <span className="row g6 xs i3"><Icon name="spinner" size={13} className="spin" />Checking</span>
             : <button className="btn quiet sm" disabled={busy} onClick={() => run("check", () => checkSite(ctx.slug))}><Icon name="refresh" size={13} />Check again</button>}
+          <Link className="btn sm" href={`/portal/setup/${ctx.slug}`}>Step by step</Link>
         </div>
       )}
       {steps.map((s) => {
@@ -186,7 +187,7 @@ const WAYS: { key: Way; icon: IconName; title: string; sub: string }[] = [
   { key: "site", icon: "globe", title: "Website", sub: "Read from your site" },
 ];
 
-function AddProducts({ start, onClose, ...ctx }: Ctx & { start?: Way; onClose: () => void }) {
+export function AddProducts({ start, onClose, ...ctx }: Ctx & { start?: Way; onClose: () => void }) {
   const [view, setView] = useState<Way | null>(start ?? null);
   const [handed, setHanded] = useState<File | null>(null);
   const back = start ? undefined : () => { setView(null); setHanded(null); };
@@ -217,7 +218,7 @@ const CHAT_ACCEPT = ".csv,.tsv,.txt,.xlsx,.pdf,image/png,image/jpeg,image/webp";
 type Say = { who: "cleo" | "you"; text: string; file?: string };
 
 /** Cleo, in the Add products modal: her words stream in as she writes them, and a brand can hand her a file. */
-function Cleo({ slug, onWay }: { slug: string; onWay: (w: Way, file: File | null) => void }) {
+export function Cleo({ slug, onWay }: { slug: string; onWay: (w: Way, file: File | null) => void }) {
   const [turns, setTurns] = useState<Say[]>([]);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -332,7 +333,7 @@ function ShopifyConnect({ slug, shopify, onBack, onClose }: Ctx & { onBack?: () 
 const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("SKU,Product,Variant,Barcode,Cost,Wholesale,Retail price,Stock\n")}`;
 const FIELD_ITEMS = [{ value: "skip", label: "Not used" }, ...FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f] }))];
 
-function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { initial?: File | null; onBack?: () => void; onClose: () => void }) {
+export function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { initial?: File | null; onBack?: () => void; onClose: () => void }) {
   const [busy, start] = useTransition();
   const [file, setFile] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -503,7 +504,7 @@ function Website({ slug, currency, website, onBack, onClose }: Ctx & { onBack?: 
 
 // ---------------------------------------------------------------- Costs
 
-function Costs({ slug, currency, noCost, onSheet, onClose }: Ctx & { onSheet: () => void; onClose: () => void }) {
+export function Costs({ slug, currency, noCost, onSheet, onClose }: Ctx & { onSheet: () => void; onClose: () => void }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
@@ -538,14 +539,14 @@ function Costs({ slug, currency, noCost, onSheet, onClose }: Ctx & { onSheet: ()
 
 // ---------------------------------------------------------------- Materials
 
-const KINDS: { kind: "logo" | "guidelines" | "imagery" | "video"; title: string; icon: IconName; accept: string; key: keyof Files }[] = [
+const KINDS: { kind: "logo" | "guidelines" | "imagery" | "video"; title: string; icon: IconName; accept: string; key: "logos" | "books" | "photos" | "videos" }[] = [
   { kind: "logo", title: "Logo", icon: "palette", accept: "image/*,.svg,.pdf", key: "logos" },
   { kind: "guidelines", title: "Brand book", icon: "file", accept: ".pdf,image/*", key: "books" },
   { kind: "imagery", title: "Photos", icon: "image", accept: "image/*", key: "photos" },
   { kind: "video", title: "Videos", icon: "video", accept: "video/*", key: "videos" },
 ];
 
-function Materials({ slug, files, onClose }: Ctx & { onClose: () => void }) {
+export function Materials({ slug, files, onClose }: Ctx & { onClose: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
@@ -561,6 +562,13 @@ function Materials({ slug, files, onClose }: Ctx & { onClose: () => void }) {
       if (r.saved) setAdded((a) => ({ ...a, [kind]: (a[kind] ?? 0) + r.saved! }));
     });
   };
+  // What Cleo brought in from the website says so; the brand's own uploads just count.
+  const fromSite = (kind: string, n: number) => {
+    if (!n) return "—";
+    if (kind === "logo" && files.logoFrom === "website" && !added.logo) return "From your website";
+    if (kind === "imagery" && files.photosFromSite && !added.imagery) return files.photosFromSite === n ? `${plural(n, "photo")} from your website` : `${plural(n, "file")} · ${files.photosFromSite} from your website`;
+    return plural(n, "file");
+  };
   return (
     <Modal icon={<Icon name="image" size={17} />} title="Brand materials" onClose={onClose}
       footer={<><span className="fill" /><Link href={`/portal/${slug}/assets?tab=files`} className="btn" onClick={onClose}>All files</Link><button className="btn dark" onClick={onClose}>Done</button></>}>
@@ -569,12 +577,16 @@ function Materials({ slug, files, onClose }: Ctx & { onClose: () => void }) {
           const n = files[k.key] + (added[k.kind] ?? 0);
           return (
             <div key={k.kind} className="row g12" style={{ padding: "10px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
-              <span className="row center" style={{ width: 32, height: 32, borderRadius: 8, background: "var(--tray)" }}><Icon name={k.icon} size={16} color="var(--ink-2)" /></span>
-              <span className="col g2 fill"><span className="sm w5 i1">{k.title}</span><span className="xs i3">{n ? plural(n, "file") : "—"}</span></span>
+              {k.kind === "logo" && files.logo && !added.logo
+                ? <span className="row center" style={{ width: 32, height: 32, borderRadius: 8, border: "1px solid var(--line)", background: "#fff", overflow: "hidden" }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={`/api/assets/${files.logo}`} alt="" style={{ width: 26, height: 26, objectFit: "contain" }} /></span>
+                : <span className="row center" style={{ width: 32, height: 32, borderRadius: 8, background: "var(--tray)" }}><Icon name={k.icon} size={16} color="var(--ink-2)" /></span>}
+              <span className="col g2 fill"><span className="sm w5 i1">{k.title}</span><span className="xs i3">{fromSite(k.kind, n)}</span></span>
               {n > 0 && <Icon name="check-circle" size={16} weight="fill" color="var(--green)" />}
               <label className="btn sm" style={{ cursor: "pointer" }}>
                 <input type="file" multiple={k.kind !== "logo"} accept={k.accept} hidden onChange={(e) => upload(k.kind, e.target.files)} disabled={Boolean(busy)} />
-                {busy === k.kind ? <><span className="spin" style={{ width: 12, height: 12 }} />Uploading</> : <><Icon name="upload" size={13} />Upload</>}
+                {busy === k.kind ? <><span className="spin" style={{ width: 12, height: 12 }} />Uploading</> : <><Icon name="upload" size={13} />{k.kind === "logo" && n ? "Replace" : "Upload"}</>}
               </label>
             </div>
           );
@@ -624,7 +636,7 @@ function SocialRow({ s, slug, brand, first }: { s: Social; slug: string; brand: 
   );
 }
 
-function Socials({ slug, brand, socials, onClose }: Ctx & { onClose: () => void }) {
+export function Socials({ slug, brand, socials, onClose }: Ctx & { onClose: () => void }) {
   const [link, setLink] = useState("");
   const [busy, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);

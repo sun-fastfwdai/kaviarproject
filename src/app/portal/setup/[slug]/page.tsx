@@ -1,0 +1,52 @@
+import { Suspense } from "react";
+import { requireMember } from "@/lib/auth";
+import { getBrand, getConnections } from "@/lib/queries/brands";
+import { counts, steps } from "@/lib/portal/setup";
+import { missingCosts } from "@/lib/portal/products";
+import { scanRunning, voiceOf } from "@/lib/portal/scan";
+import { env } from "@/lib/env";
+import { RefreshWhile, ScanOnce } from "../../[slug]/refresh";
+import type { PortalCtx } from "../../[slug]/ui";
+import { SetupWizard } from "./wizard";
+import "../../portal.css";
+
+export const metadata = { title: "Set up" };
+
+/** A new brand's setup, step by step (like the team's New brand onboarding): source, basics, assets, voice, review. */
+async function Setup({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { slug } = await params;
+  const q = await searchParams;
+  await requireMember("/portal/login");
+  const brand = await getBrand(slug); // a brand login reaches its own brand only
+  const conns = await getConnections(brand.id);
+  const shopify = conns.shopify?.status === "connected";
+  const c = await counts(brand.id);
+  const noCost = await missingCosts(brand.id, shopify && c.shopVariants > 0);
+  const socials = brand.portal?.socials ?? [];
+  const scan = brand.portal?.scan ?? null;
+  const ctx: PortalCtx = {
+    slug, brand: brand.name, currency: brand.currency || "USD", website: brand.website, goals: brand.portal?.goals ?? null, noCost, socials,
+    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
+    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite },
+    scan, voice: voiceOf(brand.onboarding?.profile),
+  };
+  const step = Math.min(5, Math.max(1, Number(q.step) || 1));
+  return (
+    <>
+      <RefreshWhile on={scanRunning(scan) || socials.some((x) => x.status === "reading")} />
+      {brand.website && !scan && <ScanOnce slug={slug} />}
+      <SetupWizard {...ctx} step={step} list={steps(brand, c)} category={brand.category} shopifyScopes={env.shopifyConfigured() ? env.shopify().scopes : ["read_orders", "read_products", "read_inventory"]}
+        notice={q.connected === "shopify" ? "connected" : typeof q.error === "string" ? "error" : null} />
+    </>
+  );
+}
+
+export default function SetupPage({ params, searchParams }: PageProps<"/portal/setup/[slug]">) {
+  return (
+    <div className="frame" style={{ padding: 8 }}>
+      <Suspense fallback={<div className="sheet" style={{ margin: 0 }}><div className="skel" style={{ margin: 40, height: 320 }} /></div>}>
+        <Setup params={params} searchParams={searchParams} />
+      </Suspense>
+    </div>
+  );
+}

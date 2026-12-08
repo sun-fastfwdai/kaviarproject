@@ -73,6 +73,7 @@ export type BrandPortal = {
   site?: { shopify: boolean }; // the brand's website runs on Shopify
   signup?: { at: string; by: string; invited: boolean }; // the brand created itself in the brand portal
   scan?: import("../portal/scan").Scan; // what Cleo found on the website when the brand joined
+  onboarded?: { at: string; by: string }; // finished or skipped the setup steps
 };
 export type Provider = "shopify" | "meta" | "google"; // google: Search Console, read-only
 export type ConnectionStatus = "connected" | "choose_account" | "needs_reauth" | "disconnected" | "sample";

@@ -40,7 +40,7 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
   const ig = tab === "socials" && conns.meta?.status === "connected" ? await readInstagram(brand.id).catch(() => null) : null;
   const ctx = { slug, brand: brand.name, currency: cur, website: brand.website, goals: brand.portal?.goals ?? null, noCost, socials,
     shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
-    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos }, scan: brand.portal?.scan ?? null, voice: voiceOf(brand.onboarding?.profile) };
+    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite }, scan: brand.portal?.scan ?? null, voice: voiceOf(brand.onboarding?.profile) };
   const base = `/portal/${slug}/assets`;
   const cell = (v: number | null) => (v == null ? <span className="i4">—</span> : money(v, cur, v % 1 !== 0));
 
@@ -126,8 +126,8 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
               const img = f.mime.startsWith("image/");
               return (
                 <div key={f.id} className="pt-file">
-                  <a className="pic" href={`/api/assets/${f.id}`} target="_blank" rel="noreferrer" style={f.kind === "logo" ? { padding: 16 } : undefined}>
-                    {img ? <img src={`/api/assets/${f.id}${f.mime === "image/svg+xml" ? "" : "?w=360"}`} alt={f.name} loading="lazy" style={f.kind === "logo" ? { objectFit: "contain" } : undefined} /> : <Icon name={icon} size={24} />}
+                  <a className="pic" href={`/api/assets/${f.id}`} target="_blank" rel="noreferrer">
+                    {img ? <img src={`/api/assets/${f.id}${f.mime === "image/svg+xml" ? "" : "?w=360"}`} alt={f.name} loading="lazy" style={f.kind === "logo" ? { objectFit: "contain", padding: 16 } : undefined} /> : <Icon name={icon} size={24} />}
                   </a>
                   <div className="col g2" style={{ padding: "8px 10px" }}>
                     <span className="xs w5 i1 ell">{f.name}</span>

@@ -1,6 +1,8 @@
 "use server";
+import { savePhotos } from "@/lib/portal/photos";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { redirect } from "next/navigation";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
@@ -15,7 +17,7 @@ import type { AssetKind } from "@/lib/db/schema";
 import { detect, type Social } from "@/lib/portal/socials";
 import { readSocial } from "@/lib/portal/social-read";
 import { draftVoice, runScan, scanRunning, setScanPart, startScan, VOICE_KEYS, type Voice } from "@/lib/portal/scan";
-import { fetchPublic } from "@/lib/ai/site";
+import { toUrl } from "@/lib/ai/site";
 import type { Field, Profile } from "@/lib/onboarding/types";
 
 const MAX_FILE = 4 * 1024 * 1024;
@@ -245,17 +247,7 @@ export async function keepPhotos(slug: string): Promise<{ saved?: number; error?
   const scan = brand.portal?.scan;
   const urls = (scan?.photos.urls ?? []).slice(0, 12);
   if (!scan || !urls.length) return { error: "No photos found" };
-  let saved = 0;
-  await Promise.all(urls.map(async (u, i) => {
-    const res = await fetchPublic(u, 12_000, "image/*").catch(() => null);
-    const mime = res?.headers.get("content-type")?.split(";")[0] ?? "";
-    if (!res?.ok || !/^image\/(jpeg|png|webp)$/.test(mime)) return;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > 8 * 1024 * 1024) return;
-    const name = (decodeURIComponent(new URL(u).pathname.split("/").pop() ?? "") || `photo-${i + 1}`).slice(0, 120);
-    await saveAsset({ brandId: brand.id, kind: "imagery", name, mime, size: buf.length, data: buf, meta: { ...imageSize(buf), from: "website" }, createdBy: me.id });
-    saved++;
-  }));
+  const saved = await savePhotos(brand.id, urls, me.id);
   await setScanPart(brand.id, "photos", { ...scan.photos, kept: saved });
   done(slug);
   return saved ? { saved } : { error: "Couldn’t download the photos — upload them instead" };
@@ -280,4 +272,27 @@ export async function askIris(slug: string): Promise<{ voice?: Voice; from?: str
   const { brand } = await brandFor(slug);
   const d = await draftVoice({ id: brand.id, name: brand.name, website: brand.website, socials: brand.portal?.socials });
   return d ?? { error: "Add your website, products or a brand book first, so Iris has something to read" };
+}
+
+// ---------------------------------------------------------------- Setup steps
+
+/** Brand basics from the setup steps: name, category, website and currency (prices and charts use it). */
+export async function saveBasics(slug: string, v: { name: string; category: string; website: string; currency: string }): Promise<{ error?: string }> {
+  const { brand } = await brandFor(slug);
+  const name = v.name.trim().slice(0, 60), category = v.category.trim().slice(0, 80) || null, currency = v.currency.trim().toUpperCase();
+  if (!name) return { error: "Add the brand’s name" };
+  if (!/^[A-Z]{3}$/.test(currency)) return { error: "Currency is a 3-letter code, like USD or KRW" };
+  const site = v.website.trim() ? toUrl(v.website.trim()) : null;
+  if (v.website.trim() && !site) return { error: "Check the website, like brand.com" };
+  await db.update(schema.brands).set({ name, category, currency, website: site?.origin ?? null }).where(eq(schema.brands.id, brand.id));
+  done(slug);
+  return {};
+}
+
+/** The brand finished (or skipped) its setup steps; from now on it lands on Today. */
+export async function finishSetup(slug: string): Promise<void> {
+  const { me, brand } = await brandFor(slug);
+  await db.update(schema.brands).set({ portal: sql`coalesce(${schema.brands.portal}, '{}'::jsonb) || ${JSON.stringify({ onboarded: { at: new Date().toISOString(), by: me.name } })}::jsonb` }).where(eq(schema.brands.id, brand.id));
+  done(slug);
+  redirect(`/portal/${slug}`);
 }

@@ -14,10 +14,10 @@ type ShopInfo = { shop: { name: string; myshopifyDomain: string; currencyCode: s
 
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
-  const st = await finishOAuth<{ brandId: string | null; shop: string; memberId: string; portal?: boolean }>("kv_shopify_oauth", q.get("state"));
+  const st = await finishOAuth<{ brandId: string | null; shop: string; memberId: string; portal?: boolean; setup?: boolean }>("kv_shopify_oauth", q.get("state"));
   const portalPath = async (id: string) => {
     const [b] = await db.select({ slug: schema.brands.slug }).from(schema.brands).where(eq(schema.brands.id, id));
-    return b ? `/portal/${b.slug}` : "/portal";
+    return b ? `/portal/${st?.setup ? "setup/" : ""}${b.slug}` : "/portal";
   };
   const brandPath = async (id: string | null) => {
     if (!id) return "/brands";

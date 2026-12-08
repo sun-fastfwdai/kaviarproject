@@ -36,7 +36,9 @@ const Join = z.object({
 });
 
 async function freeSlug(name: string) {
-  const base = slugify(name).slice(0, 40) || "brand";
+  const base0 = slugify(name).slice(0, 40) || "brand";
+  // Words the portal uses as pages can't be a brand's address.
+  const base = ["login", "join", "setup", "start", "api"].includes(base0) ? `${base0}-brand` : base0;
   for (let n = 1; n < 100; n++) {
     const slug = n === 1 ? base : `${base}-${n}`;
     const [hit] = await db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.slug, slug)).limit(1);
@@ -59,7 +61,7 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
   if (taken) return { ...keep, error: "There’s already an account with this email. Sign in instead." };
 
   const I = schema.invites, code = p.data.code || null;
-  let brandId: string | null = null;
+  let brandId: string | null = null, setup: string | null = null;
   if (code) {
     // Claim one use of the invite atomically, so a link can’t be used more times than allowed.
     const [invite] = await db.update(I).set({ uses: sql`${I.uses} + 1` })
@@ -77,14 +79,14 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
   const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: "brand", passwordHash: await hashPassword(p.data.password) }).returning({ id: schema.members.id });
   if (!brandId) {
     const portal: BrandPortal = { signup: { at: new Date().toISOString(), by: p.data.name, invited: Boolean(code) }, ...(site ? { scan: freshScan(site.origin) } : {}) };
-    const [b] = await db.insert(schema.brands).values({ slug: await freeSlug(p.data.brand!), name: p.data.brand!, website: site?.origin ?? null, createdBy: m.id, portal }).returning({ id: schema.brands.id });
-    brandId = b.id;
+    const [b] = await db.insert(schema.brands).values({ slug: await freeSlug(p.data.brand!), name: p.data.brand!, website: site?.origin ?? null, createdBy: m.id, portal }).returning({ id: schema.brands.id, slug: schema.brands.slug });
+    brandId = b.id; setup = b.slug;
     // After the account is made, Cleo checks the website: what the brand is, its products (Shopify or not), photos, voice and socials.
     if (site) { const id = b.id, name = p.data.brand!, origin = site.origin; after(() => runScan(id, name, origin, { setCurrency: true }).catch((e) => console.error("scan", (e as Error).message))); }
   }
   await db.insert(schema.memberBrands).values({ memberId: m.id, brandId });
   await createSession(m.id);
-  redirect("/portal");
+  redirect(setup ? `/portal/setup/${setup}` : "/portal"); // a new brand starts on its setup steps
 }
 
 export async function portalSignOut() {

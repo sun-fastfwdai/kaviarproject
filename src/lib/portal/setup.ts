@@ -8,7 +8,7 @@ export type StepKey = "products" | "costs" | "voice" | "materials" | "socials" |
 export type Step = { key: StepKey; title: string; done: boolean; status: string };
 export type Counts = {
   shopify: boolean; shopProducts: number; shopVariants: number; shopWithCost: number;
-  sheet: number; sheetWithCost: number; logos: number; books: number; photos: number; videos: number;
+  sheet: number; sheetWithCost: number; logos: number; books: number; photos: number; videos: number; logo: string | null; logoFrom: string | null; photosFromSite: number;
 };
 
 /** What the brand has given Kaviar so far — every setup tick comes from these numbers, never from a box someone ticked. */
@@ -24,7 +24,10 @@ export async function counts(brandId: string): Promise<Counts> {
       (select count(*) from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind = 'logo')::int as logos,
       (select count(*) from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind in ('guidelines', 'deck'))::int as books,
       (select count(*) from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind = 'imagery')::int as photos,
-      (select count(*) from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind = 'video')::int as videos`)).rows as Counts[];
+      (select count(*) from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind = 'video')::int as videos,
+      (select count(*) from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind = 'imagery' and a.meta->>'from' = 'website')::int as "photosFromSite",
+      (select a.id::text from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind = 'logo' order by a.created_at desc limit 1) as logo,
+      (select a.meta->>'from' from brand_assets a where a.brand_id = ${brandId} and ${OWN} and a.kind = 'logo' order by a.created_at desc limit 1) as "logoFrom"`)).rows as Counts[];
   return r;
 }
 /** The brand's own files: not made by Kaviar's AI and not a finished ad. */

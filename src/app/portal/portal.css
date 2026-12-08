@@ -12,8 +12,8 @@
 .pt-map + .pt-map { border-top: 1px solid var(--line); }
 .pt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .pt-file { position: relative; display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); background: #fff; overflow: hidden; }
-.pt-file .pic { aspect-ratio: 4 / 3; background: var(--tray); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
-.pt-file .pic img { width: 100%; height: 100%; object-fit: cover; }
+.pt-file .pic { position: relative; aspect-ratio: 4 / 3; overflow: hidden; flex-shrink: 0; background: var(--tray); display: flex; align-items: center; justify-content: center; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.pt-file .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pt-file .rm { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity .15s; background: #fff; }
 .pt-file:hover .rm { opacity: 1; }
 .pt-cost { display: grid; grid-template-columns: minmax(0, 1fr) 72px 120px; align-items: center; gap: 12px; padding: 8px 0; }
