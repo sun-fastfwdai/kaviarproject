@@ -10,11 +10,13 @@ import { storeWaiting } from "@/lib/seo/run";
 import { BrandThumb, MemberFoot, Wordmark } from "./parts";
 import { RailLink, SideSwitch } from "./side-switch";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { KaviarMark } from "../logo";
 
 export async function BrandSide({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const member = await requireMember();
+  if (member.brands) redirect(`/portal/${slug}`); // brands use the brand portal, never the admin
   const brand = await getBrand(slug);
   const [thumb, all, wait, store] = await Promise.all([brand.imageUrl ?? brandThumb(brand.id), brandIndex(), waiting(brand.id).catch(() => ({ review: 0, changes: 0 })), storeWaiting(brand.id).catch(() => null)]);
   const builder = Boolean(brand.features?.storeBuilder); // switched on per brand by the Kaviar team, from the Brands list
@@ -82,6 +84,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/integrations`} label="Integrations" />
           {!member.brands && <NavLink href={`${base}/sync`} label="Data sync" />}
           {builder && <NavLink href={`${base}/store`} also={[`${base}/launch`]} label="Store builder" />}
+          <NavLink href={`/portal/${slug}`} label="Brand portal" />
         </NavGroup>
         <div className="nav-h">Workspace</div>
         <NavLink href="/team" icon={<Icon name="users" />} label={member.brands ? "Account" : "Team"} />

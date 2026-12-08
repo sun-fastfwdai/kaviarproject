@@ -60,11 +60,19 @@ export const brands = pgTable("brands", {
   integrations: jsonb("integrations").$type<Record<string, { status: "requested" | "connected"; at: string; by?: string }>>().notNull().default({}),
   // What the Kaviar team has switched on for this brand (set from the Brands list, not by the brand). Store builder is off unless switched on.
   features: jsonb("features").$type<BrandFeatures>().notNull().default({}),
+  // What the brand itself set in the brand portal (goals); read by the team too.
+  portal: jsonb("portal").$type<BrandPortal>().notNull().default({}),
   createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
   createdAt: tz("created_at").notNull().defaultNow(),
 });
 
 export type BrandFeatures = { storeBuilder?: boolean };
+export type BrandGoals = { revenue: number | null; budget: number | null; date: string | null; dateLabel: string | null; at: string; by: string | null };
+export type BrandPortal = {
+  goals?: BrandGoals; socials?: import("../portal/socials").Social[];
+  site?: { shopify: boolean }; // the brand's website runs on Shopify
+  signup?: { at: string; by: string; invited: boolean }; // the brand created itself in the brand portal
+};
 export type Provider = "shopify" | "meta" | "google"; // google: Search Console, read-only
 export type ConnectionStatus = "connected" | "choose_account" | "needs_reauth" | "disconnected" | "sample";
 
@@ -370,9 +378,33 @@ export const invites = pgTable(
   (t) => [index("invites_created").on(t.createdAt)],
 );
 
+// ---------------------------------------------------------------- The brand's own product list (line sheet, website, typed costs): one row per SKU
+export const brandProducts = pgTable(
+  "brand_products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    key: text("key").notNull(), // lower-case SKU, or the name + variant when there is no SKU
+    sku: text("sku"),
+    name: text("name").notNull(),
+    variant: text("variant"),
+    barcode: text("barcode"),
+    cost: money("cost"),
+    wholesale: money("wholesale"),
+    retail: money("retail"),
+    stock: integer("stock"),
+    variantId: gid("variant_id"), // the Shopify variant with the same SKU, when there is one
+    source: text("source").notNull(), // line sheet | website | typed
+    file: text("file"),
+    updatedBy: uuid("updated_by").references(() => members.id, { onDelete: "set null" }),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("brand_products_key").on(t.brandId, t.key)],
+);
+
 // ---------------------------------------------------------------- Brand assets uploaded during onboarding (deck, logos, imagery…)
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
-export type AssetKind = "deck" | "logo" | "imagery" | "video" | "guidelines" | "voice" | "character" | "competitor";
+export type AssetKind = "deck" | "logo" | "imagery" | "video" | "guidelines" | "voice" | "character" | "competitor" | "linesheet";
 export const brandAssets = pgTable(
   "brand_assets",
   {
@@ -385,7 +417,8 @@ export const brandAssets = pgTable(
     data: bytea("data").notNull(),
     thumb: bytea("thumb"), // a small JPEG (480 px) for lists, made once
     meta: jsonb("meta").$type<{ width?: number; height?: number; pages?: number; ai?: boolean; finished?: boolean; look?: string; prompt?: string; product?: string; seconds?: number; edit?: string; cost?: number; engine?: string; sound?: boolean; consent?: { by: string; at: string }; voice?: string; job?: string; character?: { description: string; uploaded?: boolean }; competitor?: string; note?: string; plan?: string; ref?: boolean; from?: string; scene?: string; libId?: string; format?: string; n?: number; source?: "adlib" | "shot"; tile?: number; stored?: string; check?: AdCheck; concept?: { angle: string; headline: string; sub: string; callouts: string[]; facts: string[] }; ad?: string; template?: boolean; preset?: { id: string; name: string };
-      ig?: { id: string; permalink: string; likes: number | null; comments: number | null; at: string; kind: string } }>().notNull().default({}),
+      ig?: { id: string; permalink: string; likes: number | null; comments: number | null; at: string; kind: string };
+      pending?: boolean; rows?: number; mapping?: Record<string, string> }>().notNull().default({}),
     createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: tz("created_at").notNull().defaultNow(),
   },

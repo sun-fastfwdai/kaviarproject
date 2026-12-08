@@ -10,25 +10,27 @@ const Key = () => <svg width="17" height="17" viewBox="0 0 256 256" fill="curren
 const Trash = () => <svg width="17" height="17" viewBox="0 0 256 256" fill="currentColor"><path d="M216 48h-40v-8a24 24 0 0 0-24-24h-48a24 24 0 0 0-24 24v8H40a8 8 0 0 0 0 16h8v144a16 16 0 0 0 16 16h128a16 16 0 0 0 16-16V64h8a8 8 0 0 0 0-16M96 40a8 8 0 0 1 8-8h48a8 8 0 0 1 8 8v8H96Zm96 168H64V64h128Zm-80-104v64a8 8 0 0 1-16 0v-64a8 8 0 0 1 16 0m48 0v64a8 8 0 0 1-16 0v-64a8 8 0 0 1 16 0" /></svg>;
 
 export type BrandPick = { id: string; name: string };
-type Role = "operator" | "owner" | "brand";
+type Role = "operator" | "owner" | "brand" | "new-brand";
 const ROLES: [Role, string, string][] = [
   ["operator", "Operator", "Works on every brand: data, signals, ads and stores."],
   ["owner", "Owner", "Everything operators do, plus managing the team."],
-  ["brand", "Brand login", "Sees one brand only. No other brands, no team."],
+  ["brand", "Brand login", "Brand portal for one brand."],
 ];
+const LINK_ROLES: [Role, string, string][] = [...ROLES, ["new-brand", "New brand", "Sets up their own brand in the brand portal."]];
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="col g6"><span className="label">{label}</span>{children}</label>;
 }
 
-function OneTime({ c }: { c: { name: string; email: string; password: string } }) {
+function OneTime({ c }: { c: { name: string; email: string; password: string; portal?: boolean } }) {
   return (
     <div className="col g10">
       <div className="notice green"><span><b className="w5">{c.name}</b> can now sign in with <b className="w5">{c.email}</b>.</span></div>
       <Field label="One-time password">
         <div className="row g8"><div className="input fill" style={{ background: "var(--tray)" }}><span className="mono i1">{c.password}</span></div><CopyButton text={c.password} /></div>
       </Field>
-      <span className="xs i3">It won’t be shown again. Share it privately — they can change it from Team after signing in.</span>
+      {c.portal && <span className="xs i2">Signs in at <span className="mono">/portal/login</span></span>}
+      <span className="xs i3">It won’t be shown again. Share it privately — they can change it after signing in.</span>
     </div>
   );
 }
@@ -201,7 +203,7 @@ function InviteLinkModal({ me, brands, onClose }: { me: { initials: string; role
         <input type="hidden" name="role" value={role} />
         <input type="hidden" name="brand" value={role === "brand" ? brand : ""} />
         <span className="label">They join as</span>
-        {ROLES.map(([v, t, d]) => (
+        {LINK_ROLES.map(([v, t, d]) => (
           <button key={v} type="button" onClick={() => setRole(v)} className="row g10" style={{ padding: "10px 12px", borderRadius: 10, textAlign: "left", border: `1px solid ${role === v ? "var(--ink)" : "var(--line)"}`, boxShadow: role === v ? "0 0 0 1px var(--ink)" : undefined, background: "#fff" }}>
             <span className={`radio${role === v ? " on" : ""}`} />
             <span className="col fill"><span className="sm w5 i1">{t}</span><span className="xs i3">{d}</span></span>

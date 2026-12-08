@@ -1,4 +1,5 @@
 import "server-only";
+import { applyCosts } from "../portal/products";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ShopifyAuthError } from "../shopify/oauth";
@@ -98,6 +99,8 @@ export async function runBrandSync(brandId: string, trigger: SyncTrigger, only?:
         // Shopify's own reports (order costs, page funnel, return reasons) when the brand allowed them. Never fails the sync.
         const costed = await syncReports(conn).catch((e) => { console.error("shopify reports", (e as Error).message.slice(0, 200)); return 0; });
         if (costed) detail.costs = costed;
+        // Costs the brand gave in the brand portal fill new variants that have none.
+        await applyCosts(brandId).catch((e) => console.error("brand costs", (e as Error).message.slice(0, 200)));
       } else {
         Object.assign(detail, await syncMeta(conn, cur.insights ?? null));
         for (const resource of ["campaigns", "ads", "insights"]) await saveCursor(brandId, provider, resource, metaCursorFor(conn));

@@ -1,0 +1,49 @@
+import { Suspense } from "react";
+import { requireMember } from "@/lib/auth";
+import { brandThumb, getBrand } from "@/lib/queries/brands";
+import { BrandThumb, SideSkeleton, Wordmark } from "@/components/shell/parts";
+import { NavLink } from "@/components/shell/nav-link";
+import { Icon } from "@/components/icon";
+import { portalSignOut } from "../actions";
+
+const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
+
+async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const me = await requireMember("/portal/login");
+  const brand = await getBrand(slug);
+  const thumb = brand.imageUrl ?? (await brandThumb(brand.id));
+  const base = `/portal/${slug}`;
+  return (
+    <aside className="side">
+      <div className="row between" style={{ paddingRight: 8 }}><Wordmark href={base} /><span className="pill" style={{ height: 20, fontSize: 11 }}>Brand portal</span></div>
+      <div className="switcher boxed" style={{ width: "100%" }}>
+        <BrandThumb name={brand.name} imageUrl={thumb} size={28} />
+        <div className="col fill" style={{ minWidth: 0 }}><span className="nm ell">{brand.name}</span><span className="sb ell">{brand.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") ?? "Brand"}</span></div>
+      </div>
+      <nav className="nav">
+        <NavLink href={base} exact icon={<Icon name="lightning" />} label="Today" />
+        <NavLink href={`${base}/assets`} icon={<Icon name="swatches" />} label="Brand assets" />
+        <NavLink href={`${base}/account`} icon={<Icon name="user" />} label="Account" />
+      </nav>
+      <div className="side-foot">
+        <div className="av l k">{initials(me.name)}</div>
+        <div className="col fill" style={{ minWidth: 0 }}>
+          <span className="sm w5 i1 ell">{me.name}</span>
+          <span className="xs i3 ell">{me.brands ? brand.name : "Kaviar team"}</span>
+        </div>
+        <form action={portalSignOut}><button className="btn quiet sm ic" title="Sign out" aria-label="Sign out"><Icon name="signout" size={15} color="#8B8883" /></button></form>
+      </div>
+    </aside>
+  );
+}
+
+/** The brand portal: what a brand sees. Its own sign-in (/portal/login), its own brand only; the Kaviar team can open it from the admin. */
+export default function PortalLayout({ children, params }: LayoutProps<"/portal/[slug]">) {
+  return (
+    <div className="frame dark">
+      <Suspense fallback={<SideSkeleton />}><PortalSide params={params} /></Suspense>
+      <main className="sheet">{children}</main>
+    </div>
+  );
+}

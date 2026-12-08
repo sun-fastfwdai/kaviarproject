@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { excludedSet } from "../db/upsert";
 import { env } from "../env";
@@ -15,7 +15,8 @@ const T = schema;
 const orderSet = excludedSet(T.shopOrders, ["brandId", "id"]);
 const lineSet = excludedSet(T.shopOrderLines, ["brandId", "id"]);
 const productSet = excludedSet(T.shopProducts, ["brandId", "id"]);
-const variantSet = excludedSet(T.shopVariants, ["brandId", "id"]);
+// A cost the brand gave Kaviar (line sheet, typed) stays until Shopify has one of its own.
+const variantSet = { ...excludedSet(T.shopVariants, ["brandId", "id"]), unitCost: sql`coalesce(excluded."unit_cost", ${T.shopVariants.unitCost})` };
 const customerSet = excludedSet(T.shopCustomers, ["brandId", "id"]);
 
 /** Search filter: incremental runs re-read anything updated since the cursor; first runs look back N days. */

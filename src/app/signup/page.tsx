@@ -15,16 +15,19 @@ export const metadata = { title: "Create account" };
 
 async function Form({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  if (await getMember()) redirect("/brands");
+  const me = await getMember();
+  if (me) redirect(me.brands ? "/portal" : "/brands");
   const code = String((await searchParams).code ?? "").trim();
   let invite: { role: string; by: string | null } | null = null;
   if (code) {
     const [row] = await db
-      .select({ role: schema.invites.role, uses: schema.invites.uses, maxUses: schema.invites.maxUses, by: schema.members.name })
+      .select({ role: schema.invites.role, brandId: schema.invites.brandId, uses: schema.invites.uses, maxUses: schema.invites.maxUses, by: schema.members.name })
       .from(schema.invites)
       .leftJoin(schema.members, eq(schema.members.id, schema.invites.createdBy))
       .where(and(eq(schema.invites.codeHash, sha256(code)), isNull(schema.invites.revokedAt), gt(schema.invites.expiresAt, sql`now()`)))
       .limit(1);
+    // A brand's invite opens the brand portal's own join page.
+    if (row && (row.brandId || row.role === "brand" || row.role === "new-brand")) redirect(`/portal/join?code=${encodeURIComponent(code)}`);
     if (row && row.uses < row.maxUses) invite = { role: row.role, by: row.by };
     else {
       return (
@@ -51,7 +54,7 @@ export default function SignupPage({ searchParams }: PageProps<"/signup">) {
           <Suspense fallback={<div className="skel" style={{ height: 420 }} />}>
             <Form searchParams={searchParams} />
           </Suspense>
-          <p className="xs i3">Accounts are for the Kaviar team. Brands never need one — we handle their store for them.</p>
+          <p className="xs i3">Kaviar team only. Brand? <Link className="lnk i1 w5" href="/portal/login">Brand sign-in →</Link></p>
         </div>
         <span className="xs i4">© 2026 Kaviar</span>
       </div>

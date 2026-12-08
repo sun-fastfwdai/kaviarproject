@@ -125,3 +125,21 @@ export async function searchWeb(opts: { system: string; prompt: string; maxUses?
   const urls = [...cited, ...[...pool.keys()].filter((u) => !cited.includes(u))].slice(0, 40);
   return text ? { text, sources: urls.map((u) => ({ url: u, title: (pool.get(u) ?? u).slice(0, 140) })) } : null;
 }
+
+/**
+ * Streams an agent's plain-text reply as it is written — for chat, where the words should appear as they come.
+ * Yields text pieces; ends quietly (nothing more) when the API fails, so the caller shows its own fallback.
+ */
+export async function* streamText(agent: Agent, opts: { system: string; messages: Anthropic.Beta.BetaMessageParam[]; maxTokens?: number }): AsyncGenerator<string> {
+  if (!aiReady()) return;
+  const cfg = AGENTS[agent];
+  try {
+    const stream = api().beta.messages.stream({
+      model: cfg.model, max_tokens: opts.maxTokens ?? 1000, system: opts.system, messages: opts.messages, output_config: { effort: cfg.effort },
+      ...(cfg.model === "claude-haiku-5-5" ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+    });
+    for await (const ev of stream) if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
+  } catch (e) {
+    console.error(`[ai:${agent}] stream`, e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : e);
+  }
+}

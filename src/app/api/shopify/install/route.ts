@@ -18,11 +18,12 @@ import { REPORTS_SCOPE } from "@/lib/shopify/reports";
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   const member = await getMember();
-  if (!member) return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`, req.url));
+  const portal = q.get("portal") === "1"; // started from the brand portal: come back there
+  if (!member) return NextResponse.redirect(new URL(`${portal ? "/portal/login" : "/login"}?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`, req.url));
   if (!env.shopifyConfigured()) return NextResponse.json({ error: "Shopify app keys are not configured" }, { status: 500 });
 
   const slug = q.get("brand");
-  const back = (error: string) => NextResponse.redirect(new URL(slug ? `/brands/${slug}/integrations?error=${error}` : `/brands?error=${error}`, req.url));
+  const back = (error: string) => NextResponse.redirect(new URL(slug ? (portal ? `/portal/${slug}?error=${error}` : `/brands/${slug}/integrations?error=${error}`) : `/brands?error=${error}`, req.url));
   // Shopify's own install requests always send x.myshopify.com; people may type the store's real domain.
   const shop = q.has("hmac") ? normalizeShop(q.get("shop")) : await resolveShopDomain(q.get("shop"));
   if (!shop) return back(q.get("shop")?.includes(".") && !q.get("shop")?.includes("myshopify") ? "shop_lookup" : "shop");
@@ -46,6 +47,6 @@ export async function GET(req: NextRequest) {
     const [had] = await db.select({ scopes: schema.connections.scopes }).from(schema.connections).where(and(eq(schema.connections.brandId, brandId), eq(schema.connections.provider, "shopify"))).limit(1);
     for (const sc of [WRITE_SCOPE, STOCK_SCOPE, REPORTS_SCOPE]) if (had?.scopes.includes(sc)) extra.add(sc);
   }
-  const state = await startOAuth("kv_shopify_oauth", { brandId, shop, memberId: member.id });
+  const state = await startOAuth("kv_shopify_oauth", { brandId, shop, memberId: member.id, portal });
   return NextResponse.redirect(authorizeUrl(shop, state, [...extra]));
 }

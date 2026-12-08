@@ -14,7 +14,8 @@ export const metadata = { title: "Sign in" };
 
 async function Form() {
   await connection(); // first-run check must happen per request, never at build time
-  if (await getMember()) redirect("/brands");
+  const me = await getMember();
+  if (me) redirect(me.brands ? "/portal" : "/brands");
   const [{ n }] = await db.select({ n: count() }).from(schema.members);
   return <LoginForm firstRun={n === 0} />;
 }
@@ -40,7 +41,7 @@ export default function LoginPage() {
           <Suspense fallback={<FormSkeleton />}>
             <Form />
           </Suspense>
-          <p className="xs i3">For the Kaviar team. Brands never need an account — we handle their store for them.</p>
+          <p className="xs i3">Kaviar team only. Brand? <Link className="lnk i1 w5" href="/portal/login">Brand sign-in →</Link></p>
         </div>
         <span className="xs i4">© 2026 Kaviar</span>
       </div>

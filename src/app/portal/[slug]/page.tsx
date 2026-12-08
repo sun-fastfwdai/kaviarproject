@@ -1,0 +1,82 @@
+import { Suspense } from "react";
+import { requireMember } from "@/lib/auth";
+import { getBrand, getConnections } from "@/lib/queries/brands";
+import { counts, steps, thisMonth } from "@/lib/portal/setup";
+import { missingCosts } from "@/lib/portal/products";
+import { daysUntil } from "@/lib/format";
+import { OpenButton, Setup, type PortalCtx } from "./ui";
+import { MonthChart } from "./month";
+import { RefreshWhile } from "./refresh";
+import { Audience } from "./audience";
+import { readInstagram } from "@/lib/meta/instagram";
+import "../portal.css";
+
+export const metadata = { title: "Today" };
+
+const first = (name: string) => name.split(/\s+/)[0];
+
+async function Today({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { slug } = await params;
+  const q = await searchParams;
+  const me = await requireMember("/portal/login");
+  const brand = await getBrand(slug);
+  const conns = await getConnections(brand.id);
+  const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected";
+  const [c, month, ig] = await Promise.all([counts(brand.id), thisMonth(brand.id, brand.timezone, shopify, meta), meta ? readInstagram(brand.id).catch(() => null) : null]);
+  const socials = brand.portal?.socials ?? [];
+  const noCost = await missingCosts(brand.id, shopify && c.shopVariants > 0);
+  const list = steps(brand, c);
+  const goals = brand.portal?.goals ?? null;
+  const cur = brand.currency || "USD";
+  const left = list.filter((s) => !s.done).length;
+  const ctx: PortalCtx = {
+    slug, brand: brand.name, currency: cur, website: brand.website, goals, noCost, socials,
+    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
+    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos },
+  };
+  const reading = socials.some((x) => x.status === "reading");
+
+  return (
+    <div className="scroll">
+      <div className="col g24" style={{ padding: "32px 32px 48px" }}>
+        <div className="col g4">
+          <h1 className="h1">{me.brands ? `Hi ${first(me.name)}` : brand.name}</h1>
+          <p className="lead">{left ? `${left} ${left === 1 ? "step" : "steps"} left to set up ${brand.name}` : `${brand.name} is set up`}</p>
+        </div>
+
+        <RefreshWhile on={reading} />
+        {q.connected === "shopify" && <div className="notice green">Shopify connected · products are coming in</div>}
+        {typeof q.error === "string" && <div className="notice red">Shopify didn’t connect. Try again.</div>}
+
+        <div className="col g10">
+          <span className="h3">This month</span>
+          {month ? (
+            <MonthChart {...month} currency={cur} goal={goals?.revenue ?? null} budget={goals?.budget ?? null}
+              keyDate={goals?.date ? { label: goals.dateLabel || "Key date", date: goals.date, days: Math.max(0, daysUntil(`${goals.date}T00:00:00`)) } : null} />
+          ) : (
+            <div className="card pt-empty-chart">
+              <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden>
+                {[40, 80, 120].map((y) => <line key={y} x1="0" x2="600" y1={y} y2={y} stroke="#EFEEEB" />)}
+                <path d="M0 150 C 80 140, 140 120, 210 112 S 330 80, 400 66 S 520 30, 600 18" fill="none" stroke="#E7E5E1" strokeWidth="2" strokeDasharray="5 4" />
+              </svg>
+              <span className="sm w5 i1">Sales, orders and ad spend show here</span>
+              <OpenButton {...ctx} what="shopify" label="Connect Shopify" dark />
+            </div>
+          )}
+        </div>
+
+        <Audience socials={socials} ig={ig} />
+
+        <div className="col g10">
+          <span className="h3">Set up</span>
+          <Setup {...ctx} steps={list} />
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+export default function PortalToday({ params, searchParams }: PageProps<"/portal/[slug]">) {
+  return <Suspense fallback={<div className="scroll"><div className="col g16" style={{ padding: 32 }}><div className="skel" style={{ height: 40, width: 240 }} /><div className="skel" style={{ height: 260 }} /></div></div>}><Today params={params} searchParams={searchParams} /></Suspense>;
+}

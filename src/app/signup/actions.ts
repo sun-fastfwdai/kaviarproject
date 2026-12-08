@@ -33,6 +33,7 @@ export async function signup(_: SignupState, form: FormData): Promise<SignupStat
       isNull(schema.invites.revokedAt),
       gt(schema.invites.expiresAt, sql`now()`),
       lt(schema.invites.uses, schema.invites.maxUses),
+      sql`${schema.invites.role} <> 'new-brand'`, // brands join at /portal/join
     ))
     .returning({ role: schema.invites.role, brandId: schema.invites.brandId });
   if (!invite) return { ...keep, error: "This invite isn’t valid anymore. Ask an owner for a new link." };

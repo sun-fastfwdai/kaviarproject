@@ -14,13 +14,18 @@ type ShopInfo = { shop: { name: string; myshopifyDomain: string; currencyCode: s
 
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
-  const st = await finishOAuth<{ brandId: string | null; shop: string; memberId: string }>("kv_shopify_oauth", q.get("state"));
+  const st = await finishOAuth<{ brandId: string | null; shop: string; memberId: string; portal?: boolean }>("kv_shopify_oauth", q.get("state"));
+  const portalPath = async (id: string) => {
+    const [b] = await db.select({ slug: schema.brands.slug }).from(schema.brands).where(eq(schema.brands.id, id));
+    return b ? `/portal/${b.slug}` : "/portal";
+  };
   const brandPath = async (id: string | null) => {
     if (!id) return "/brands";
     const [b] = await db.select({ slug: schema.brands.slug }).from(schema.brands).where(eq(schema.brands.id, id));
     return b ? `/brands/${b.slug}` : "/brands";
   };
   const fail = async (error: string) => {
+    if (st?.portal && st.brandId) return NextResponse.redirect(new URL(`${await portalPath(st.brandId)}?error=${error}`, req.url));
     const path = await brandPath(st?.brandId ?? null);
     if (st?.brandId) {
       const [d] = await db.select({ step: schema.brands.onboardingStep }).from(schema.brands).where(eq(schema.brands.id, st.brandId));
@@ -94,6 +99,7 @@ export async function GET(req: NextRequest) {
     if (hooks.errors.length) console.warn("webhook registration", hooks.errors);
     await runBrandSync(id, "connect", ["shopify"]);
   });
+  if (st.portal) return NextResponse.redirect(new URL(`${await portalPath(brandId)}?connected=shopify`, req.url));
   // A brand still in onboarding goes back to its Source step, now showing the connected store.
   const [draft] = await db.select({ step: schema.brands.onboardingStep }).from(schema.brands).where(eq(schema.brands.id, brandId));
   if (draft?.step != null) return NextResponse.redirect(new URL(`/brands/new/${brandId}/source?connected=shopify`, req.url));

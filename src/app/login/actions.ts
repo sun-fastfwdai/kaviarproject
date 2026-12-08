@@ -6,7 +6,7 @@ import { db, schema } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession } from "@/lib/auth";
 
-export type FormState = { error?: string; email?: string; name?: string; at?: number } | undefined;
+export type FormState = { error?: string; email?: string; name?: string; at?: number; other?: boolean } | undefined;
 
 const Login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) });
 const Setup = z.object({
@@ -21,6 +21,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const [m] = await db.select().from(schema.members).where(eq(schema.members.email, p.data.email)).limit(1);
   // Same message either way, so the form doesn't reveal which emails exist.
   if (!m || !(await verifyPassword(p.data.password, m.passwordHash))) return { at: Date.now(), error: "That email and password don’t match.", email: p.data.email };
+  if (m.role === "brand") return { at: Date.now(), error: "This sign-in is for the Kaviar team.", email: p.data.email, other: true };
   await createSession(m.id);
   redirect("/brands");
 }

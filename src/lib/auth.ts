@@ -52,16 +52,16 @@ export const getMember = cache(async (): Promise<Member | null> => {
   return { ...row, brands: own.map((x) => x.id) };
 });
 
-/** Every page, action and route handler that touches brand data calls this first. */
-export async function requireMember(): Promise<Member> {
+/** Every page, action and route handler that touches brand data calls this first. Brands sign in at /portal/login, the team at /login. */
+export async function requireMember(login = "/login"): Promise<Member> {
   const m = await getMember();
-  if (!m) redirect("/login");
+  if (!m) redirect(login);
   return m;
 }
 
-/** For the workspace itself — every brand, the team, new brands, leads. A brand login is sent back to its own brand. */
+/** For the workspace itself — every brand, the team, new brands, leads. A brand login is sent to its brand portal. */
 export async function requireTeam(): Promise<Member> {
   const m = await requireMember();
-  if (m.brands) redirect("/brands");
+  if (m.brands) redirect("/portal");
   return m;
 }

@@ -169,6 +169,13 @@
       "when": 1796064212504,
       "tag": "0023_pretty_ink",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796751106719,
+      "tag": "0024_brand_portal",
+      "breakpoints": true
     }
   ]
 }

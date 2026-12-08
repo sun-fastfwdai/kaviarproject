@@ -1,0 +1,210 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "@/lib/db";
+import { requireMember } from "@/lib/auth";
+import { getBrand } from "@/lib/queries/brands";
+import { deleteAssets, saveAsset } from "@/lib/assets/storage";
+import { imageSize } from "@/lib/assets/image";
+import { fetchGoogleSheet, FIELDS, itemsOf, MAX_ROWS, readLineSheet, type Item, type Mapping, type Table } from "@/lib/portal/linesheet";
+import { saveCosts, saveItems } from "@/lib/portal/products";
+import { readWebsite } from "@/lib/portal/website";
+import type { AssetKind } from "@/lib/db/schema";
+import { detect, type Social } from "@/lib/portal/socials";
+import { readSocial } from "@/lib/portal/social-read";
+
+const MAX_FILE = 4 * 1024 * 1024;
+
+async function brandFor(slug: string) {
+  const me = await requireMember("/portal/login");
+  const brand = await getBrand(slug); // a brand login sees its own brand only
+  return { me, brand };
+}
+const done = (slug: string) => revalidatePath(`/portal/${slug}`, "layout");
+
+// ---------------------------------------------------------------- Line sheet
+
+export type SheetPreview = { fileId: string; file: string; table: Table; mapping: Mapping; tab: string | null; tabs: string[] } | { error: string };
+
+/**
+ * Reads a line sheet — an uploaded file or a Google Sheets link — and maps its columns. Nothing is saved to the products until the brand
+ * checks the mapping. `tab` reads another tab of the same workbook; `fileId` is the file already kept from the first read.
+ */
+export async function readSheet(slug: string, form: FormData): Promise<SheetPreview> {
+  const { me, brand } = await brandFor(slug);
+  const f = form.get("file"), link = String(form.get("link") ?? "").trim(), tab = String(form.get("tab") ?? "") || null;
+  let buf: Buffer, name: string, mime: string, size: number;
+  if (link) {
+    const got = await fetchGoogleSheet(link);
+    if ("error" in got) return { error: got.error };
+    buf = got.buf; name = got.name; mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; size = got.buf.length;
+  } else {
+    if (!(f instanceof File) || !f.size) return { error: "Pick a file" };
+    if (f.size > MAX_FILE) return { error: "Files up to 4 MB" };
+    buf = Buffer.from(await f.arrayBuffer()); name = f.name; mime = f.type || "application/octet-stream"; size = f.size;
+  }
+  const read = await readLineSheet(name, mime, buf, { currency: brand.currency || "USD", tab });
+  if (!read.table) return { error: read.error ?? "Couldn’t read this file" };
+  // The file itself is kept with the brand's files; it shows once the products are saved.
+  let fileId = String(form.get("fileId") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(fileId)) {
+    const [a] = await saveAsset({ brandId: brand.id, kind: "linesheet", name: name.slice(0, 120), mime, size, data: buf, meta: { pending: true }, createdBy: me.id });
+    fileId = a.id;
+  }
+  return { fileId, file: name, table: read.table, mapping: read.mapping, tab: read.tab, tabs: read.tabs };
+}
+
+const SheetIn = z.object({
+  fileId: z.string().uuid().nullable(),
+  file: z.string().max(160),
+  columns: z.array(z.string().max(80)).max(40),
+  rows: z.array(z.array(z.string().max(300)).max(40)).max(MAX_ROWS),
+  mapping: z.array(z.enum(FIELDS).nullable()).max(40),
+});
+
+export async function saveSheet(slug: string, input: z.input<typeof SheetIn>): Promise<{ saved?: number; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const p = SheetIn.safeParse(input);
+  if (!p.success) return { error: "Something in the sheet couldn’t be read" };
+  const { fileId, file, columns, rows, mapping } = p.data;
+  if (!mapping.includes("name") && !mapping.includes("sku")) return { error: "Pick the product or SKU column" };
+  const used = mapping.filter(Boolean);
+  if (new Set(used).size !== used.length) return { error: "Each field can be used once" };
+  const items = itemsOf({ columns, rows }, mapping);
+  if (!items.length) return { error: "No product rows found" };
+  const saved = await saveItems(brand.id, me.id, items, "line sheet", file);
+  if (fileId) await db.update(schema.brandAssets).set({ meta: sql`(${schema.brandAssets.meta} - 'pending') || ${JSON.stringify({ rows: saved, mapping: Object.fromEntries(columns.map((c, i) => [c, mapping[i]]).filter(([, f]) => f)) })}::jsonb` })
+    .where(and(eq(schema.brandAssets.id, fileId), eq(schema.brandAssets.brandId, brand.id)));
+  done(slug);
+  return { saved };
+}
+
+// ---------------------------------------------------------------- Website
+
+export async function readSite(slug: string, url: string): Promise<{ items?: Item[]; site?: string; error?: string }> {
+  await brandFor(slug);
+  const r = await readWebsite(url);
+  return r.error ? { error: r.error } : { items: r.items.slice(0, 500), site: r.origin ?? url };
+}
+
+const ItemIn = z.object({
+  sku: z.string().max(80).nullable(), name: z.string().min(1).max(200), variant: z.string().max(120).nullable(), barcode: z.string().max(40).nullable(),
+  cost: z.number().nonnegative().nullable(), wholesale: z.number().nonnegative().nullable(), retail: z.number().nonnegative().nullable(), stock: z.number().int().nullable(),
+});
+
+export async function saveSite(slug: string, site: string, items: Item[]): Promise<{ saved?: number; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const p = z.array(ItemIn).max(500).safeParse(items);
+  if (!p.success || !p.data.length) return { error: "Nothing to save" };
+  const saved = await saveItems(brand.id, me.id, p.data, "website", site.slice(0, 160));
+  if (!brand.website) await db.update(schema.brands).set({ website: site.slice(0, 200) }).where(eq(schema.brands.id, brand.id));
+  done(slug);
+  return { saved };
+}
+
+// ---------------------------------------------------------------- Costs
+
+export async function saveCostList(slug: string, costs: { ref: string; cost: number }[]): Promise<{ saved?: number; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const p = z.array(z.object({ ref: z.string().max(60), cost: z.number().positive().max(1e7) })).max(300).safeParse(costs);
+  if (!p.success) return { error: "Check the costs" };
+  if (!p.data.length) return { error: "Add at least one cost" };
+  const saved = await saveCosts(brand.id, me.id, p.data);
+  done(slug);
+  return { saved };
+}
+
+// ---------------------------------------------------------------- Materials
+
+const KINDS = ["logo", "guidelines", "imagery", "video"] as const;
+function sortKind(name: string, mime: string): AssetKind {
+  const n = name.toLowerCase();
+  if (mime === "application/pdf") return /guide|brand ?book|visual|identity/.test(n) ? "guidelines" : "deck";
+  if (mime.startsWith("video/")) return "video";
+  if (/logo|wordmark|symbol/.test(n) || mime === "image/svg+xml") return "logo";
+  return "imagery";
+}
+
+export async function uploadMaterials(slug: string, kind: (typeof KINDS)[number] | "auto", form: FormData): Promise<{ saved?: number; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  if (!files.length) return { error: "Pick a file" };
+  let saved = 0;
+  const skipped: string[] = [];
+  for (const f of files.slice(0, 20)) {
+    if (f.size > MAX_FILE) { skipped.push(`${f.name} is over 4 MB`); continue; }
+    const mime = f.type || "application/octet-stream";
+    if (!/^(image\/|video\/|application\/pdf)/.test(mime)) { skipped.push(`${f.name} isn’t an image, video or PDF`); continue; }
+    const buf = Buffer.from(await f.arrayBuffer());
+    const meta = mime.startsWith("image/") ? imageSize(buf) : mime === "application/pdf" ? { pages: (buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length || undefined } : {};
+    await saveAsset({ brandId: brand.id, kind: kind === "auto" ? sortKind(f.name, mime) : kind, name: f.name.slice(0, 120), mime, size: f.size, data: buf, meta, createdBy: me.id });
+    saved++;
+  }
+  done(slug);
+  return skipped.length ? { saved, error: `${skipped.length} skipped — ${skipped[0]}` } : { saved };
+}
+
+/** The brand removes a file it gave. Files made by Kaviar stay. */
+export async function removeMaterial(slug: string, id: string): Promise<{ error?: string }> {
+  const { brand } = await brandFor(slug);
+  const own = sql`coalesce(${schema.brandAssets.meta}->>'ai', 'false') <> 'true' and ${schema.brandAssets.meta}->>'finished' is null`;
+  await deleteAssets(and(eq(schema.brandAssets.id, id), eq(schema.brandAssets.brandId, brand.id), inArray(schema.brandAssets.kind, [...KINDS, "deck", "linesheet"]), own)!);
+  done(slug);
+  return {};
+}
+
+// ---------------------------------------------------------------- Goals
+
+const GoalsIn = z.object({ revenue: z.number().positive().max(1e9).nullable(), budget: z.number().positive().max(1e9).nullable(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), dateLabel: z.string().max(60).nullable() });
+
+export async function saveGoals(slug: string, input: z.input<typeof GoalsIn>): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const p = GoalsIn.safeParse(input);
+  if (!p.success) return { error: "Check the numbers" };
+  if (!p.data.revenue && !p.data.budget) return { error: "Add a sales goal or an ad budget" };
+  const goals = { ...p.data, at: new Date().toISOString(), by: me.name };
+  await db.update(schema.brands).set({ portal: sql`${schema.brands.portal} || ${JSON.stringify({ goals })}::jsonb` }).where(eq(schema.brands.id, brand.id));
+  done(slug);
+  return {};
+}
+
+// ---------------------------------------------------------------- Socials
+
+async function setSocials(brandId: string, fn: (list: Social[]) => Social[]) {
+  const [b] = await db.select({ portal: schema.brands.portal }).from(schema.brands).where(eq(schema.brands.id, brandId));
+  const socials = fn(b?.portal?.socials ?? []).slice(0, 20);
+  await db.update(schema.brands).set({ portal: sql`${schema.brands.portal} || ${JSON.stringify({ socials })}::jsonb` }).where(eq(schema.brands.id, brandId));
+  return socials;
+}
+
+/** Adds a social profile: the platform from the link, then Kaviar AI reads the public profile — followers, what they post, who follows. */
+export async function addSocial(slug: string, link: string): Promise<{ social?: Social; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const d = detect(link);
+  if (!d) return { error: "Paste a link, like instagram.com/yourbrand" };
+  if ((brand.portal?.socials ?? []).some((s) => s.url === d.url)) return { error: "Already added" };
+  const r = await readSocial(d.url, d.platform, brand.name);
+  const social: Social = { ...d, at: new Date().toISOString(), by: me.name, status: r.status, read: r.read };
+  await setSocials(brand.id, (list) => [...list.filter((s) => s.url !== d.url), social]);
+  done(slug);
+  return { social };
+}
+
+export async function readSocialAgain(slug: string, url: string): Promise<{ social?: Social; error?: string }> {
+  const { brand } = await brandFor(slug);
+  const s = (brand.portal?.socials ?? []).find((x) => x.url === url);
+  if (!s) return { error: "Not found" };
+  const r = await readSocial(s.url, s.platform, brand.name);
+  const social: Social = { ...s, status: r.status, read: r.status === "read" ? r.read : null };
+  await setSocials(brand.id, (list) => list.map((x) => (x.url === url ? social : x)));
+  done(slug);
+  return { social };
+}
+
+export async function removeSocial(slug: string, url: string): Promise<{ error?: string }> {
+  const { brand } = await brandFor(slug);
+  await setSocials(brand.id, (list) => list.filter((s) => s.url !== url));
+  done(slug);
+  return {};
+}

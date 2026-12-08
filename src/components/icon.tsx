@@ -8,6 +8,7 @@ import {
   Cursor, Hand, ChatCircle, ArrowCounterClockwise, ArrowClockwise, Monitor, DeviceTablet, DeviceMobile, Columns, Play, Pause, Minus,
   MusicNotes, PenNib, SquaresFour, DotsThree, Trash, Star, ArrowUpRight, PaintBrush,
   FacebookLogo, InstagramLogo, MessengerLogo, ThreadsLogo, WhatsappLogo, IdentificationCard,
+  TiktokLogo, YoutubeLogo, PinterestLogo, XLogo, LinkedinLogo, SnapchatLogo, AmazonLogo, RedditLogo, DiscordLogo, TwitchLogo, SpotifyLogo,
 } from "@phosphor-icons/react/ssr";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
@@ -26,6 +27,7 @@ const ICONS = {
   split: Columns, play: Play, pause: Pause, minus: Minus, music: MusicNotes, pen: PenNib, squares: SquaresFour, more: DotsThree, trash: Trash, star: Star, "arrow-ur": ArrowUpRight, brush: PaintBrush,
   warning: Warning, "warning-circle": WarningCircle, webhook: WebhooksLogo, x: X,
   facebook: FacebookLogo, instagram: InstagramLogo, messenger: MessengerLogo, threads: ThreadsLogo, whatsapp: WhatsappLogo, id: IdentificationCard,
+  tiktok: TiktokLogo, youtube: YoutubeLogo, pinterest: PinterestLogo, "x-logo": XLogo, linkedin: LinkedinLogo, snapchat: SnapchatLogo, amazon: AmazonLogo, reddit: RedditLogo, discord: DiscordLogo, twitch: TwitchLogo, spotify: SpotifyLogo,
 } satisfies Record<string, PhosphorIcon>;
 
 export type IconName = keyof typeof ICONS;

@@ -39,7 +39,7 @@ function attention(b: BrandRow): { title: string; sub: string; cta: string; href
 
 export default async function BrandsPage() {
   const me = await requireMember();
-  if (me.brands) { const mine = await listBrands(); if (mine.length === 1) redirect(`/brands/${mine[0].slug}/today`); }
+  if (me.brands) redirect("/portal"); // brands use the brand portal
   const [brands, team, drafts] = await Promise.all([
     listBrands(),
     db.select({ name: schema.members.name }).from(schema.members).orderBy(asc(schema.members.createdAt)),

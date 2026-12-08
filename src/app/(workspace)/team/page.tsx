@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/auth";
@@ -22,6 +23,7 @@ const AGENTS: { kind: "builder" | "catalog" | "qa" | "analyst"; name: string; ro
 
 export default async function TeamPage() {
   const me = await requireMember();
+  if (me.brands) redirect("/portal"); // a brand's account lives in the brand portal
   const owner = me.role === "owner";
   // A brand login sees only itself here — never the team or the other brands.
   const people = ((await db.execute(sql`
