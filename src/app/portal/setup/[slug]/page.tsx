@@ -30,8 +30,8 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
     files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite },
     scan, voice: voiceOf(brand.onboarding?.profile),
   };
-  const step = Math.min(5, Math.max(1, Number(q.step) || 1));
-  const all = step === 1 ? await listProducts(brand.id) : [];
+  const step = Math.min(6, Math.max(1, Number(q.step) || 1));
+  const all = step === 2 ? await listProducts(brand.id) : [];
   return (
     <>
       <RefreshWhile on={scanRunning(scan) || socials.some((x) => x.status === "reading")} />
