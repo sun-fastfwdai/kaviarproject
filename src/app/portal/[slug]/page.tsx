@@ -6,6 +6,8 @@ import { missingCosts } from "@/lib/portal/products";
 import { daysUntil } from "@/lib/format";
 import { OpenButton, Setup, type PortalCtx } from "./ui";
 import { MonthChart } from "./month";
+import { scanRunning, voiceOf } from "@/lib/portal/scan";
+import { ScanOnce } from "./refresh";
 import { RefreshWhile } from "./refresh";
 import { Audience } from "./audience";
 import { readInstagram } from "@/lib/meta/instagram";
@@ -33,8 +35,18 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
     slug, brand: brand.name, currency: cur, website: brand.website, goals, noCost, socials,
     shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
     files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos },
+    scan: brand.portal?.scan ?? null, voice: voiceOf(brand.onboarding?.profile),
   };
-  const reading = socials.some((x) => x.status === "reading");
+  const scan = brand.portal?.scan ?? null;
+  const reading = socials.some((x) => x.status === "reading") || scanRunning(scan);
+  const setup = (
+    <div className="col g10">
+      <span className="h3">Set up</span>
+      <Setup {...ctx} steps={list} />
+    </div>
+  );
+  // Sales only come from a connected store; until then the agent's setup leads the page.
+  const shopifySite = Boolean(scan?.products.shopify || /shopify/i.test(scan?.info.platform ?? ""));
 
   return (
     <div className="scroll">
@@ -45,32 +57,33 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
         </div>
 
         <RefreshWhile on={reading} />
+        {brand.website && !scan && <ScanOnce slug={slug} />}
         {q.connected === "shopify" && <div className="notice green">Shopify connected · products are coming in</div>}
         {typeof q.error === "string" && <div className="notice red">Shopify didn’t connect. Try again.</div>}
 
-        <div className="col g10">
-          <span className="h3">This month</span>
-          {month ? (
+        {month ? <>
+          <div className="col g10">
+            <span className="h3">This month</span>
             <MonthChart {...month} currency={cur} goal={goals?.revenue ?? null} budget={goals?.budget ?? null}
               keyDate={goals?.date ? { label: goals.dateLabel || "Key date", date: goals.date, days: Math.max(0, daysUntil(`${goals.date}T00:00:00`)) } : null} />
-          ) : (
+          </div>
+          <Audience socials={socials} ig={ig} />
+          {setup}
+        </> : <>
+          {setup}
+          <Audience socials={socials} ig={ig} />
+          <div className="col g10">
+            <span className="h3">This month</span>
             <div className="card pt-empty-chart">
               <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden>
                 {[40, 80, 120].map((y) => <line key={y} x1="0" x2="600" y1={y} y2={y} stroke="#EFEEEB" />)}
                 <path d="M0 150 C 80 140, 140 120, 210 112 S 330 80, 400 66 S 520 30, 600 18" fill="none" stroke="#E7E5E1" strokeWidth="2" strokeDasharray="5 4" />
               </svg>
-              <span className="sm w5 i1">Sales, orders and ad spend show here</span>
-              <OpenButton {...ctx} what="shopify" label="Connect Shopify" dark />
+              <span className="sm w5 i1">Sales, orders and ad spend show here once your store is connected</span>
+              {(shopifySite || !scan || scan.products.status === "running") && <OpenButton {...ctx} what="shopify" label="Connect Shopify" dark />}
             </div>
-          )}
-        </div>
-
-        <Audience socials={socials} ig={ig} />
-
-        <div className="col g10">
-          <span className="h3">Set up</span>
-          <Setup {...ctx} steps={list} />
-        </div>
+          </div>
+        </>}
 
       </div>
     </div>

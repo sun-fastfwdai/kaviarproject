@@ -35,8 +35,11 @@ export function detect(input: string): { platform: Platform; url: string; handle
   const seg = u.pathname.split("/").filter(Boolean);
   const skip = /^(channel|c|user|in|company|pages|stores|r|u|user|profile|people|artist|show)$/i;
   const first = seg.find((s) => !skip.test(s)) ?? null;
-  const handle = p && first ? `@${decodeURIComponent(first).replace(/^@/, "")}` : null;
-  u.hash = ""; if (p) u.search = "";
+  // facebook.com/profile.php?id=… and youtube.com/channel/UC… have no readable handle; the id stays in the link.
+  const fbId = /facebook/.test(host) && /^\/profile\.php$/i.test(u.pathname) ? u.searchParams.get("id") : null;
+  const channel = seg[0]?.toLowerCase() === "channel";
+  const handle = p && first && !fbId && !channel && !/\.php$/i.test(first) ? `@${decodeURIComponent(first).replace(/^@/, "")}` : null;
+  u.hash = ""; if (p) u.search = fbId ? `?id=${encodeURIComponent(fbId)}` : "";
   return { platform: p?.key ?? "other", url: `https://${host}${u.pathname.replace(/\/$/, "")}${u.search}`, handle };
 }
 

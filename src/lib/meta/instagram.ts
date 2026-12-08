@@ -158,3 +158,43 @@ export async function keepInstagramPost(brandId: string, memberId: string | null
   });
   return { id: row.id };
 }
+
+export type IgProfile = {
+  username: string; name: string | null; bio: string | null; website: string | null;
+  followers: number | null; posts: number | null; own: boolean;
+  recent: { caption: string; likes: number | null; comments: number | null; type: string | null; at: string | null }[];
+};
+type Discovered = {
+  username?: string; name?: string; biography?: string; website?: string; followers_count?: number; media_count?: number;
+  media?: { data?: { caption?: string; like_count?: number; comments_count?: number; media_type?: string; timestamp?: string }[] };
+};
+
+/**
+ * Any Instagram business or creator profile, read through the brand's own Meta login with Meta's Business Discovery — the official,
+ * free way to see another professional account's followers, post count, bio and latest posts. Null when the brand has no Meta login
+ * with an Instagram account; "personal" when the profile isn't a business or creator account (Meta only shows those).
+ */
+export async function igProfile(brandId: string, handle: string): Promise<IgProfile | "personal" | null> {
+  const user = handle.replace(/^@/, "").toLowerCase();
+  if (!/^[a-z0-9._]{1,30}$/.test(user)) return null;
+  const c = await metaConn(brandId);
+  if (!c) return null;
+  const acct = await account(c.token, c.account).catch(() => null);
+  if (!acct) return null;
+  const fields = `business_discovery.username(${user}){username,name,biography,website,followers_count,media_count,media.limit(12){caption,like_count,comments_count,media_type,timestamp}}`;
+  try {
+    const r = await metaGet<{ business_discovery?: Discovered }>(acct.id, { fields }, c.token);
+    const d = r.business_discovery;
+    if (!d) return "personal";
+    return {
+      username: d.username ?? user, name: d.name ?? null, bio: d.biography ?? null, website: d.website ?? null,
+      followers: d.followers_count ?? null, posts: d.media_count ?? null, own: acct.username.toLowerCase() === user,
+      recent: (d.media?.data ?? []).map((m) => ({ caption: (m.caption ?? "").slice(0, 400), likes: m.like_count ?? null, comments: m.comments_count ?? null, type: m.media_type ?? null, at: m.timestamp ?? null })),
+    };
+  } catch (e) {
+    // Meta answers "cannot find user" for personal accounts and for handles that don't exist.
+    if (/\(#110\)|cannot be found|cannot find|invalid user/i.test((e as Error).message)) return "personal";
+    console.error("[ig] business discovery", (e as Error).message.slice(0, 200));
+    return null;
+  }
+}

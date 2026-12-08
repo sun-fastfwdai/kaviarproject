@@ -9,40 +9,99 @@ import { FIELDS, FIELD_LABEL, itemsOf, type Field, type Item, type Mapping, type
 import type { Step, StepKey } from "@/lib/portal/setup";
 import type { NoCost } from "@/lib/portal/products";
 import type { BrandGoals } from "@/lib/db/schema";
-import { addSocial, readSheet, readSite, readSocialAgain, removeMaterial, removeSocial, saveCostList, saveGoals, saveSheet, saveSite, uploadMaterials } from "./actions";
+import type { Scan, Voice } from "@/lib/portal/scan";
+import { addSocial, checkSite, importFound, keepPhotos, saveVoice, readSheet, readSite, readSocialAgain, removeMaterial, removeSocial, saveCostList, saveGoals, saveSheet, saveSite, uploadMaterials } from "./actions";
 import { compact, detect, platformOf, type Social } from "@/lib/portal/socials";
 
 type Way = "shopify" | "sheet" | "site";
 export type Shop = { connected: boolean; shop: string | null; products: number };
 export type Files = { logos: number; books: number; photos: number; videos: number };
-type Ctx = { slug: string; brand: string; currency: string; website: string | null; shopify: Shop; noCost: NoCost[]; files: Files; goals: BrandGoals | null; socials: Social[] };
+type Ctx = { slug: string; brand: string; currency: string; website: string | null; shopify: Shop; noCost: NoCost[]; files: Files; goals: BrandGoals | null; socials: Social[]; scan: Scan | null; voice: Voice | null };
 
 const fmt = (v: number | null | undefined, currency: string) => v == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: v % 1 ? 2 : 0 }).format(v);
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 // ---------------------------------------------------------------- Today: setup
 
-const STEP_ICON: Record<StepKey, IconName> = { products: "box", costs: "receipt", materials: "image", socials: "users", goals: "target" };
+const STEP_ICON: Record<StepKey, IconName> = { products: "box", costs: "receipt", voice: "msg", materials: "image", socials: "users", goals: "target" };
 
 export type PortalCtx = Ctx;
 export function Setup({ steps, ...ctx }: Ctx & { steps: Step[] }) {
   const [open, setOpen] = useState<StepKey | Way | null>(null);
+  const [busy, start] = useTransition();
+  const [doing, setDoing] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const done = steps.filter((s) => s.done).length;
   const products = steps.find((s) => s.key === "products")?.done;
+  const { scan } = ctx;
+  const host = scan ? new URL(scan.site).hostname.replace(/^www\./, "") : null;
+  const running = Boolean(scan && [scan.info, scan.products, scan.photos, scan.voice].some((p) => p?.status === "running"));
+  const facts = scan ? [scan.info.category, scan.info.markets.join(", "), scan.info.currency, scan.products.shopify ? "Shopify store" : scan.info.platform].filter(Boolean) : [];
+  const run = (key: string, fn: () => Promise<{ error?: string }>) => { setErr(null); setDoing(key); start(async () => { const r = await fn(); if (r.error) setErr(r.error); setDoing(null); }); };
+  const spin = (text: string) => <span className="row g6"><Icon name="spinner" size={12} className="spin" />{text}</span>;
+  const assets = `/portal/${ctx.slug}/assets`;
+  const reading = ctx.socials.filter((x) => x.status === "reading");
+
+  // What Cleo found changes a step's line and its buttons: the suggested way first.
+  const row = (s: Step): { status: React.ReactNode; actions: React.ReactNode } | null => {
+    if (!scan) return null;
+    if (s.key === "products" && !s.done) {
+      const p = scan.products;
+      if (p.status === "running") return { status: spin(`Looking for products on ${host}`), actions: null };
+      if (p.status === "done" && p.shopify) return { status: `Shopify store · ${plural(p.count, "product")} on ${host}`, actions: <>
+        <button className="btn sm" disabled={busy} onClick={() => run("import", () => importFound(ctx.slug))}>{doing === "import" ? "Importing…" : "Import from website"}</button>
+        <button className="btn sm dark" onClick={() => setOpen("shopify")}><Icon name="bag" size={13} />Connect Shopify</button>
+      </> };
+      if (p.status === "done") return { status: `${plural(p.count, "product")} found on ${host}`, actions: <>
+        <button className="btn sm" onClick={() => setOpen("products")}>Other ways</button>
+        <button className="btn sm dark" disabled={busy} onClick={() => run("import", () => importFound(ctx.slug))}>{doing === "import" ? "Importing…" : `Import ${plural(p.count, "product")}`}</button>
+      </> };
+      return { status: `No products found on ${host} · Shopify, line sheet or website`, actions: null };
+    }
+    if (s.key === "products" && s.done && scan.products.imported) return { status: <>{s.status} · <Link className="lnk" href={assets}>See products</Link></>, actions: null };
+    if (s.key === "voice" && !s.done && scan.voice?.status === "running") return { status: spin(`Iris is reading ${host}`), actions: null };
+    if (s.key === "materials" && !ctx.files.photos && scan.photos.urls.length && !scan.photos.kept) return { status: `${plural(scan.photos.urls.length, "product photo")} found on ${host}`, actions: <>
+      <button className="btn sm" onClick={() => setOpen("materials")}>Upload</button>
+      <button className="btn sm dark" disabled={busy} onClick={() => run("photos", () => keepPhotos(ctx.slug))}>{doing === "photos" ? "Saving…" : `Keep ${scan.photos.urls.length} photos`}</button>
+    </> };
+    if (s.key === "materials" && scan.photos.kept) return { status: <>{s.status} · <Link className="lnk" href={`${assets}?tab=files`}>See files</Link></>, actions: null };
+    if (s.key === "socials" && reading.length) return { status: spin(`Reading ${reading.map((x) => x.handle || platformOf(x.platform).name).join(", ")}`), actions: null };
+    return null;
+  };
+
   return (
     <div className="card">
-      {steps.map((s) => (
-        <div key={s.key} className="today-row" style={{ gridTemplateColumns: "28px minmax(0, 1fr) auto" }}>
-          {s.done ? <Icon name="check-circle" size={22} weight="fill" color="var(--green)" /> : <span className="row center" style={{ width: 22, height: 22, borderRadius: 99, border: "1.5px solid var(--line-2)" }}><Icon name={STEP_ICON[s.key]} size={12} color="var(--ink-3)" /></span>}
-          <div className="col g2" style={{ minWidth: 0 }}>
-            <span className="sm w5 i1">{s.title}</span>
-            <span className="xs i3 ell">{s.status}</span>
+      {scan && (
+        <div className="row g12" style={{ padding: "14px 16px", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
+          <AgentFace kind="catalog" size={28} />
+          <div className="col g2 fill" style={{ minWidth: 0 }}>
+            <span className="sm w5 i1">{running ? `Cleo is checking ${host}` : `Cleo checked ${host}`}</span>
+            <span className="xs i3 ell">{facts.join(" · ") || (running ? "Products, photos, voice and socials" : "Pick a way for each step below")}</span>
           </div>
-          <button className={`btn sm${s.done ? "" : " dark"}`} disabled={s.key === "costs" && !products} onClick={() => setOpen(s.key)}>
-            {s.done ? (s.key === "goals" ? "Edit" : "Add more") : s.key === "products" ? "Add products" : "Add"}
-          </button>
+          {running ? <span className="row g6 xs i3"><Icon name="spinner" size={13} className="spin" />Checking</span>
+            : <button className="btn quiet sm" disabled={busy} onClick={() => run("check", () => checkSite(ctx.slug))}><Icon name="refresh" size={13} />Check again</button>}
         </div>
-      ))}
+      )}
+      {steps.map((s) => {
+        const r = row(s);
+        return (
+          <div key={s.key} className="today-row" style={{ gridTemplateColumns: "28px minmax(0, 1fr) auto" }}>
+            {s.done ? <Icon name="check-circle" size={22} weight="fill" color="var(--green)" /> : <span className="row center" style={{ width: 22, height: 22, borderRadius: 99, border: "1.5px solid var(--line-2)" }}><Icon name={STEP_ICON[s.key]} size={12} color="var(--ink-3)" /></span>}
+            <div className="col g2" style={{ minWidth: 0 }}>
+              <span className="sm w5 i1">{s.title}</span>
+              <span className="xs i3 ell">{r?.status ?? s.status}</span>
+            </div>
+            <div className="row g8">
+              {r?.actions ?? (
+                <button className={`btn sm${s.done ? "" : " dark"}`} disabled={s.key === "costs" && !products} onClick={() => setOpen(s.key)}>
+                  {s.done ? (s.key === "goals" || s.key === "voice" ? "Edit" : "Add more") : s.key === "products" ? "Add products" : s.key === "voice" ? "Review" : "Add"}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {err && <div className="xs" style={{ padding: "8px 16px", color: "var(--red)", borderTop: "1px solid var(--line)" }}>{err}</div>}
       <div className="row between" style={{ padding: "10px 16px", borderTop: "1px solid var(--line)" }}>
         <span className="xs i3">{done === steps.length ? "Set up" : `${done} of ${steps.length}`}</span>
         <div className="steps" style={{ width: 120 }}>{steps.map((s) => <span key={s.key} className={`s${s.done ? " done" : ""}`} />)}</div>
@@ -50,10 +109,40 @@ export function Setup({ steps, ...ctx }: Ctx & { steps: Step[] }) {
       {open === "products" && <AddProducts {...ctx} onClose={() => setOpen(null)} />}
       {(open === "shopify" || open === "sheet" || open === "site") && <AddProducts {...ctx} start={open} onClose={() => setOpen(null)} />}
       {open === "costs" && <Costs {...ctx} onSheet={() => setOpen("sheet")} onClose={() => setOpen(null)} />}
+      {open === "voice" && <VoiceModal {...ctx} onClose={() => setOpen(null)} />}
       {open === "materials" && <Materials {...ctx} onClose={() => setOpen(null)} />}
       {open === "socials" && <Socials {...ctx} onClose={() => setOpen(null)} />}
       {open === "goals" && <Goals {...ctx} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Brand voice: Iris's read of the website, the brand edits it
+
+const VOICE_FIELDS: { key: keyof Voice; label: string; rows: number }[] = [
+  { key: "tone", label: "Tone of voice", rows: 2 }, { key: "audience", label: "Audience", rows: 2 }, { key: "positioning", label: "Positioning", rows: 2 },
+  { key: "tagline", label: "Tagline", rows: 1 }, { key: "heroProducts", label: "Hero products", rows: 1 },
+];
+
+function VoiceModal({ slug, voice, onClose }: Ctx & { onClose: () => void }) {
+  const [v, setV] = useState<Voice>(voice ?? { tone: "", audience: "", positioning: "", tagline: "", heroProducts: "" });
+  const [busy, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  const save = () => start(async () => { const r = await saveVoice(slug, v); if (r.error) setErr(r.error); else onClose(); });
+  return (
+    <Modal icon={<Icon name="msg" size={17} />} title="Brand voice" onClose={onClose} width={560}
+      footer={<><span className="fill" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn dark" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></>}>
+      <div className="col g14">
+        {voice && <div className="row g8 xs i3"><AgentFace kind="catalog" size={16} />Read from your website by Iris · edit anything</div>}
+        {VOICE_FIELDS.map((f) => (
+          <label key={f.key} className="col g6">
+            <span className="label">{f.label}</span>
+            <textarea className="input" rows={f.rows} value={v[f.key]} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} style={{ height: "auto", padding: "8px 10px", resize: "vertical", lineHeight: "20px" }} />
+          </label>
+        ))}
+        {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
+      </div>
+    </Modal>
   );
 }
 

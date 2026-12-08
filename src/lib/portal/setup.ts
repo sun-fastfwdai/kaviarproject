@@ -4,7 +4,7 @@ import { db } from "../db";
 import type { Brand } from "../queries/brands";
 import { platformOf } from "./socials";
 
-export type StepKey = "products" | "costs" | "materials" | "socials" | "goals";
+export type StepKey = "products" | "costs" | "voice" | "materials" | "socials" | "goals";
 export type Step = { key: StepKey; title: string; done: boolean; status: string };
 export type Counts = {
   shopify: boolean; shopProducts: number; shopVariants: number; shopWithCost: number;
@@ -33,7 +33,7 @@ const OWN = sql`coalesce(a.meta->>'ai', 'false') <> 'true' and a.meta->>'finishe
 const n = (v: number, one: string, many = `${one}s`) => `${v.toLocaleString("en-US")} ${v === 1 ? one : many}`;
 
 export function steps(brand: Brand, c: Counts): Step[] {
-  const goals = brand.portal?.goals, socials = brand.portal?.socials ?? [];
+  const goals = brand.portal?.goals, socials = brand.portal?.socials ?? [], tone = brand.onboarding?.profile?.tone?.value;
   const total = c.shopify && c.shopVariants ? c.shopVariants : c.sheet;
   const withCost = c.shopify && c.shopVariants ? c.shopWithCost : c.sheetWithCost;
   const cur = (v: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: brand.currency || "USD", maximumFractionDigits: 0 }).format(v);
@@ -42,6 +42,7 @@ export function steps(brand: Brand, c: Counts): Step[] {
     { key: "products", title: "Your products", done: c.shopProducts > 0 || c.sheet > 0,
       status: [c.shopProducts ? `${n(c.shopProducts, "product")} · Shopify` : null, c.sheet ? n(c.sheet, "SKU") : null].filter(Boolean).join(" · ") || "Shopify, line sheet or website" },
     { key: "costs", title: "Product costs", done: total > 0 && withCost >= total, status: total ? `${withCost} of ${total} have a cost` : "After your products" },
+    { key: "voice", title: "Brand voice", done: Boolean(tone), status: tone || "Tone, audience, positioning" },
     { key: "materials", title: "Brand materials", done: c.logos > 0 && c.books + c.photos > 0, status: files.join(" · ") || "Logo, brand book, photos" },
     { key: "socials", title: "Socials", done: socials.length > 0,
       status: socials.length ? socials.map((x) => platformOf(x.platform).name).filter((v, i, all) => all.indexOf(v) === i).join(" · ") : "Instagram, TikTok, YouTube…" },

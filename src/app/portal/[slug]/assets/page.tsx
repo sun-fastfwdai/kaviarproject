@@ -6,6 +6,7 @@ import { requireMember } from "@/lib/auth";
 import { getBrand, getConnections } from "@/lib/queries/brands";
 import { counts } from "@/lib/portal/setup";
 import { lastSheet, listProducts, missingCosts } from "@/lib/portal/products";
+import { voiceOf } from "@/lib/portal/scan";
 import { ago, money } from "@/lib/format";
 import { Icon, type IconName } from "@/components/icon";
 import { OpenButton, RemoveFile } from "../ui";
@@ -39,7 +40,7 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
   const ig = tab === "socials" && conns.meta?.status === "connected" ? await readInstagram(brand.id).catch(() => null) : null;
   const ctx = { slug, brand: brand.name, currency: cur, website: brand.website, goals: brand.portal?.goals ?? null, noCost, socials,
     shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
-    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos } };
+    files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos }, scan: brand.portal?.scan ?? null, voice: voiceOf(brand.onboarding?.profile) };
   const base = `/portal/${slug}/assets`;
   const cell = (v: number | null) => (v == null ? <span className="i4">—</span> : money(v, cur, v % 1 !== 0));
 

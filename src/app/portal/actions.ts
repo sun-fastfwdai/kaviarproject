@@ -8,7 +8,7 @@ import { hashPassword, sha256, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession } from "@/lib/auth";
 import { slugify } from "@/lib/format";
 import { toUrl } from "@/lib/ai/site";
-import { discoverSocials } from "@/lib/portal/social-read";
+import { freshScan, runScan } from "@/lib/portal/scan";
 import type { BrandPortal } from "@/lib/db/schema";
 
 export type PortalState = { error?: string; email?: string; name?: string; brand?: string; website?: string; other?: boolean; at?: number } | undefined;
@@ -76,11 +76,11 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
 
   const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: "brand", passwordHash: await hashPassword(p.data.password) }).returning({ id: schema.members.id });
   if (!brandId) {
-    const portal: BrandPortal = { signup: { at: new Date().toISOString(), by: p.data.name, invited: Boolean(code) } };
+    const portal: BrandPortal = { signup: { at: new Date().toISOString(), by: p.data.name, invited: Boolean(code) }, ...(site ? { scan: freshScan(site.origin) } : {}) };
     const [b] = await db.insert(schema.brands).values({ slug: await freeSlug(p.data.brand!), name: p.data.brand!, website: site?.origin ?? null, createdBy: m.id, portal }).returning({ id: schema.brands.id });
     brandId = b.id;
-    // After the account is made: find the social profiles the website links to, and read each one.
-    if (site) { const id = b.id, name = p.data.brand!, origin = site.origin; after(() => discoverSocials(id, name, origin).catch((e) => console.error("socials", (e as Error).message))); }
+    // After the account is made, Cleo checks the website: what the brand is, its products (Shopify or not), photos, voice and socials.
+    if (site) { const id = b.id, name = p.data.brand!, origin = site.origin; after(() => runScan(id, name, origin, { setCurrency: true }).catch((e) => console.error("scan", (e as Error).message))); }
   }
   await db.insert(schema.memberBrands).values({ memberId: m.id, brandId });
   await createSession(m.id);

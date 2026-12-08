@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
@@ -13,6 +14,9 @@ import { readWebsite } from "@/lib/portal/website";
 import type { AssetKind } from "@/lib/db/schema";
 import { detect, type Social } from "@/lib/portal/socials";
 import { readSocial } from "@/lib/portal/social-read";
+import { runScan, scanRunning, setScanPart, startScan, VOICE_KEYS, type Voice } from "@/lib/portal/scan";
+import { fetchPublic } from "@/lib/ai/site";
+import type { Field, Profile } from "@/lib/onboarding/types";
 
 const MAX_FILE = 4 * 1024 * 1024;
 
@@ -184,7 +188,7 @@ export async function addSocial(slug: string, link: string): Promise<{ social?: 
   const d = detect(link);
   if (!d) return { error: "Paste a link, like instagram.com/yourbrand" };
   if ((brand.portal?.socials ?? []).some((s) => s.url === d.url)) return { error: "Already added" };
-  const r = await readSocial(d.url, d.platform, brand.name);
+  const r = await readSocial(d.url, d.platform, brand.name, brand.id);
   const social: Social = { ...d, at: new Date().toISOString(), by: me.name, status: r.status, read: r.read };
   await setSocials(brand.id, (list) => [...list.filter((s) => s.url !== d.url), social]);
   done(slug);
@@ -195,7 +199,7 @@ export async function readSocialAgain(slug: string, url: string): Promise<{ soci
   const { brand } = await brandFor(slug);
   const s = (brand.portal?.socials ?? []).find((x) => x.url === url);
   if (!s) return { error: "Not found" };
-  const r = await readSocial(s.url, s.platform, brand.name);
+  const r = await readSocial(s.url, s.platform, brand.name, brand.id);
   const social: Social = { ...s, status: r.status, read: r.status === "read" ? r.read : null };
   await setSocials(brand.id, (list) => list.map((x) => (x.url === url ? social : x)));
   done(slug);
@@ -205,6 +209,68 @@ export async function readSocialAgain(slug: string, url: string): Promise<{ soci
 export async function removeSocial(slug: string, url: string): Promise<{ error?: string }> {
   const { brand } = await brandFor(slug);
   await setSocials(brand.id, (list) => list.filter((s) => s.url !== url));
+  done(slug);
+  return {};
+}
+
+// ---------------------------------------------------------------- Cleo checks the website
+
+/** Starts (or restarts) Cleo's check of the brand's website; the parts appear on Today as they finish. */
+export async function checkSite(slug: string): Promise<{ error?: string }> {
+  const { brand } = await brandFor(slug);
+  if (!brand.website) return { error: "Add your website first" };
+  if (scanRunning(brand.portal?.scan)) return {};
+  await startScan(brand.id, brand.website);
+  const id = brand.id, name = brand.name, site = brand.website;
+  after(() => runScan(id, name, site).catch((e) => console.error("scan", (e as Error).message)));
+  done(slug);
+  return {};
+}
+
+/** Saves the products Cleo found on the website. */
+export async function importFound(slug: string): Promise<{ saved?: number; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const scan = brand.portal?.scan;
+  const items = scan?.products.items ?? [];
+  if (!scan || !items.length) return { error: "Nothing found to import" };
+  const saved = await saveItems(brand.id, me.id, items, "website", new URL(scan.site).hostname);
+  await setScanPart(brand.id, "products", { ...scan.products, imported: saved });
+  done(slug);
+  return { saved };
+}
+
+/** Keeps the product photos Cleo found on the website, as the brand's imagery. */
+export async function keepPhotos(slug: string): Promise<{ saved?: number; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const scan = brand.portal?.scan;
+  const urls = (scan?.photos.urls ?? []).slice(0, 12);
+  if (!scan || !urls.length) return { error: "No photos found" };
+  let saved = 0;
+  await Promise.all(urls.map(async (u, i) => {
+    const res = await fetchPublic(u, 12_000, "image/*").catch(() => null);
+    const mime = res?.headers.get("content-type")?.split(";")[0] ?? "";
+    if (!res?.ok || !/^image\/(jpeg|png|webp)$/.test(mime)) return;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 8 * 1024 * 1024) return;
+    const name = (decodeURIComponent(new URL(u).pathname.split("/").pop() ?? "") || `photo-${i + 1}`).slice(0, 120);
+    await saveAsset({ brandId: brand.id, kind: "imagery", name, mime, size: buf.length, data: buf, meta: { ...imageSize(buf), from: "website" }, createdBy: me.id });
+    saved++;
+  }));
+  await setScanPart(brand.id, "photos", { ...scan.photos, kept: saved });
+  done(slug);
+  return saved ? { saved } : { error: "Couldn’t download the photos — upload them instead" };
+}
+
+/** The brand's own edits to its voice. Saved as typed by the brand, so a later read of the website never overwrites them. */
+export async function saveVoice(slug: string, v: Voice): Promise<{ error?: string }> {
+  const { brand } = await brandFor(slug);
+  const prev: Profile = brand.onboarding?.profile ?? {};
+  const merged: Profile = { ...prev };
+  for (const k of VOICE_KEYS) {
+    const value = String(v[k] ?? "").trim().slice(0, 400);
+    if (value && value !== prev[k]?.value) merged[k] = { value, from: "entered", note: "Edited by the brand" } as Field;
+  }
+  await db.update(schema.brands).set({ onboarding: sql`${schema.brands.onboarding} || ${JSON.stringify({ profile: merged })}::jsonb` }).where(eq(schema.brands.id, brand.id));
   done(slug);
   return {};
 }

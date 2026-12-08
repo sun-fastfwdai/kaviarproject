@@ -5,32 +5,53 @@ import { eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { readPage, shopifyProducts } from "../ai/site";
 import { detect, platformOf, type Platform, type Social, type SocialRead } from "./socials";
+import { igProfile } from "../meta/instagram";
 
-/**
- * Reads a brand's public social profile: what the page itself shows (name, followers, posts, bio) and Kaviar AI's read of what the brand
- * posts and who follows it. Follower numbers are copied from the page, never estimated; when a platform hides the profile behind a login,
- * the profile is "blocked" and the Kaviar team reads it instead (or Instagram comes in through the brand's Meta login).
- */
-export async function readSocial(url: string, platform: Platform, brand: string): Promise<{ read: SocialRead | null; status: "read" | "blocked" | "other" }> {
-  const page = await readPage(url).catch(() => null);
-  if (!page) return { read: null, status: "blocked" };
-  const text = [page.title, page.description, page.siteName, page.text.slice(0, 12_000)].filter(Boolean).join("\n");
-  const got = await ask("kaviar", {
-    system: `You read a brand's public ${platformOf(platform).name} profile page.
-Copy what the page shows: the display name, the follower (or subscriber) count and the number of posts or videos — as plain numbers ("12.3K" is 12300) and only when the page shows them; otherwise null. Copy the bio.
-Then, from the posts, captions and comments on the page: up to 4 short themes they post about (2–4 words each), and who follows — "who" is one short phrase like "Women 25–34 into skincare routines", plus up to 4 interests. Keep it plain; if the page doesn't show enough to tell, audience is null.
-If the page is a login wall, a cookie wall or doesn't show this profile, set blocked to true.
+const Read = z.object({
+  blocked: z.boolean(), otherOwner: z.boolean(), name: z.string().nullable(), followers: z.number().int().nonnegative().nullable(), posts: z.number().int().nonnegative().nullable(),
+  bio: z.string().nullable(), themes: z.array(z.string()).max(4), audience: z.object({ who: z.string(), interests: z.array(z.string()).max(4) }).nullable(),
+});
+type Result = { read: SocialRead | null; status: "read" | "blocked" | "other" };
+
+/** Kaviar AI's read of a profile: themes and who follows, from what the profile shows. Counts are copied, never estimated. */
+async function judge(platform: Platform, brand: string, url: string, text: string) {
+  return ask("kaviar", {
+    system: `You read a brand's public ${platformOf(platform).name} profile.
+Copy what it shows: the display name, the follower (or subscriber) count and the number of posts or videos — as plain numbers ("12.3K" is 12300) and only when shown; otherwise null. Copy the bio.
+Then, from the posts, captions and comments: up to 4 short themes they post about (2–4 words each), and who follows — "who" is one short phrase like "Women 25–34 into skincare routines", plus up to 4 interests. Keep it plain; if there isn't enough to tell, audience is null.
+If it is a login wall, a cookie wall or doesn't show this profile, set blocked to true.
 The brand is ${brand}. If the profile clearly belongs to someone else (another person or business, not ${brand} or its founder), set otherOwner to true.`,
     content: `${url}\n\n${text}`,
-    schema: z.object({
-      blocked: z.boolean(), otherOwner: z.boolean(), name: z.string().nullable(), followers: z.number().int().nonnegative().nullable(), posts: z.number().int().nonnegative().nullable(),
-      bio: z.string().nullable(), themes: z.array(z.string()).max(4), audience: z.object({ who: z.string(), interests: z.array(z.string()).max(4) }).nullable(),
-    }),
+    schema: Read,
   });
-  if (!got || got.blocked) return { read: null, status: "blocked" };
-  if (got.otherOwner) return { read: null, status: "other" };
-  const { name, followers, posts, bio, themes, audience } = got;
-  return { read: { name, followers, posts, bio: bio?.slice(0, 300) ?? null, themes, audience, at: new Date().toISOString() }, status: "read" };
+}
+
+const done = (r: z.infer<typeof Read> | null, exact?: { name: string | null; followers: number | null; posts: number | null; bio: string | null }): Result => {
+  if (!exact && (!r || r.blocked)) return { read: null, status: "blocked" };
+  if (r?.otherOwner) return { read: null, status: "other" };
+  const v = { name: r?.name ?? null, followers: r?.followers ?? null, posts: r?.posts ?? null, bio: r?.bio ?? null, ...(exact ?? {}) };
+  return { read: { ...v, bio: v.bio?.slice(0, 300) ?? null, themes: r?.themes ?? [], audience: r?.audience ?? null, at: new Date().toISOString() }, status: "read" };
+};
+
+/**
+ * Reads a brand's social profile: name, followers, posts and bio, and Kaviar AI's read of what it posts and who follows.
+ * Instagram comes through Meta's official Business Discovery when the brand has given Kaviar its Meta login (Instagram shows
+ * a login wall to servers); everything else is read from the public page. When neither works the profile is "blocked".
+ */
+export async function readSocial(url: string, platform: Platform, brand: string, brandId?: string): Promise<Result> {
+  if (platform === "instagram" && brandId) {
+    const handle = detect(url)?.handle;
+    const p = handle ? await igProfile(brandId, handle).catch(() => null) : null;
+    if (p && p !== "personal") {
+      const posts = p.recent.map((m) => `- ${m.type ?? "post"}${m.at ? ` ${m.at.slice(0, 10)}` : ""} · ${m.likes ?? "?"} likes · ${m.comments ?? "?"} comments: ${m.caption.replace(/\s+/g, " ")}`).join("\n");
+      const text = `@${p.username} · ${p.name ?? ""}\nFollowers: ${p.followers ?? "?"} · Posts: ${p.posts ?? "?"}\nBio: ${p.bio ?? ""}\nWebsite: ${p.website ?? ""}\nLatest posts:\n${posts}`;
+      const r = await judge(platform, brand, url, text);
+      return done(r && p.own ? { ...r, otherOwner: false } : r, { name: p.name, followers: p.followers, posts: p.posts, bio: p.bio });
+    }
+  }
+  const page = await readPage(url).catch(() => null);
+  if (!page) return { read: null, status: "blocked" };
+  return done(await judge(platform, brand, url, [page.title, page.description, page.siteName, page.text.slice(0, 12_000)].filter(Boolean).join("\n")));
 }
 
 // Links on a website that point at a post, a share box or a search, not at the brand's own profile.
@@ -42,7 +63,7 @@ export async function findSocials(origin: string): Promise<{ socials: Social[]; 
   const seen = new Set<Platform>(), socials: Social[] = [];
   for (const l of home?.links ?? []) {
     const d = detect(l.href);
-    if (!d || d.platform === "other" || !d.handle || seen.has(d.platform) || NOT_PROFILE.test(l.href)) continue;
+    if (!d || d.platform === "other" || seen.has(d.platform) || NOT_PROFILE.test(l.href) || new URL(d.url).pathname.length < 2) continue;
     seen.add(d.platform);
     socials.push({ ...d, at: new Date().toISOString(), by: "Website", status: "reading", read: null });
     if (socials.length >= 6) break;
@@ -54,7 +75,7 @@ export async function findSocials(origin: string): Promise<{ socials: Social[]; 
 export async function readFoundSocials(brandId: string, brand: string) {
   const [b] = await db.select({ portal: schema.brands.portal }).from(schema.brands).where(eq(schema.brands.id, brandId));
   for (const s of (b?.portal?.socials ?? []).filter((x) => x.status === "reading")) {
-    const r = await readSocial(s.url, s.platform, brand).catch(() => ({ read: null, status: "blocked" as const }));
+    const r = await readSocial(s.url, s.platform, brand, brandId).catch(() => ({ read: null, status: "blocked" as const }));
     const [now] = await db.select({ portal: schema.brands.portal }).from(schema.brands).where(eq(schema.brands.id, brandId));
     const socials = (now?.portal?.socials ?? []).map((x) => (x.url === s.url ? { ...x, status: r.status, read: r.read } : x));
     await db.update(schema.brands).set({ portal: sql`${schema.brands.portal} || ${JSON.stringify({ socials })}::jsonb` }).where(eq(schema.brands.id, brandId));
