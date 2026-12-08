@@ -386,7 +386,7 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { 
   );
 
   if (read) {
-    const sample = (i: number) => read.table.rows.map((r) => r[i]).filter(Boolean).slice(0, 2).join(" · ");
+    const sample = (i: number) => { const v = read.table.rows.map((r) => r[i]).filter(Boolean); const pics = v.filter((x) => x.startsWith("xlsx-image:")).length; return pics ? plural(pics, "picture") : v.slice(0, 2).join(" · "); };
     const shown = FIELDS.filter((f) => mapping.includes(f));
     const ok = mapping.includes("name") || mapping.includes("sku");
     return (
@@ -421,6 +421,9 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { 
                   <tbody>{items.slice(0, 4).map((it, n) => (
                     <tr key={n} style={{ borderTop: "1px solid var(--line)" }}>{shown.map((f) => {
                       const v = it[f as keyof Item];
+                      if (f === "image") return <td key={f} style={{ padding: "6px 12px" }}>{typeof v !== "string" ? "—" : v.startsWith("xlsx-image:")
+                        ? <span className="row g6 xs i2"><Icon name="image" size={14} color="var(--ink-3)" />Picture</span>
+                        : /* eslint-disable-next-line @next/next/no-img-element */ <img src={v} alt="" width={28} height={28} style={{ borderRadius: 6, objectFit: "cover", border: "1px solid var(--line)" }} />}</td>;
                       return <td key={f} className="i1" style={{ padding: "8px 12px", whiteSpace: "nowrap", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{v == null ? "—" : ["cost", "wholesale", "retail"].includes(f) ? fmt(v as number, currency) : String(v)}</td>;
                     })}</tr>
                   ))}</tbody>

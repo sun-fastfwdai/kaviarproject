@@ -9,6 +9,7 @@ import { Icon } from "@/components/icon";
 import type { Step } from "@/lib/portal/setup";
 import type { Voice } from "@/lib/portal/scan";
 import type { ProductRow } from "@/lib/portal/products";
+import { thumbOf } from "@/lib/portal/items";
 import { platformOf, shownHandle } from "@/lib/portal/socials";
 import { Costs, LineSheet, MaterialsRows, Socials, type PortalCtx } from "../../[slug]/ui";
 import { SocialMark } from "../../[slug]/social-mark";
@@ -118,7 +119,7 @@ export function SetupWizard(p: Props) {
             <div className="row g8"><AgentFace kind="catalog" size={18} /><span className="sm w5">Cleo</span><span className="xs i3">· sets up your brand</span></div>
             <span className="xs i2" style={{ lineHeight: "17px" }}>{checking ? `I’m checking ${host} — products, logo, photos, voice and socials.` : host ? `I checked ${host} and filled in what I could. Skip anything you don't have — it stays on Today.` : "Everything is saved as you go. Skip anything you don't have — it stays on Today."}</span>
             {host && (checking ? <span className="row g6 xs i3"><Icon name="spinner" size={12} className="spin" />Checking</span>
-              : <button className="lnk xs i2 row g6" disabled={rechecking} onClick={() => recheck(async () => { await checkSite(slug); router.refresh(); })}><Icon name="refresh" size={12} />Check {host} again</button>)}
+              : <button className="lnk xs i2 row g6" style={{ alignSelf: "flex-start", textAlign: "left", marginTop: 2 }} disabled={rechecking} onClick={() => recheck(async () => { await checkSite(slug); router.refresh(); })}><Icon name="refresh" size={12} />Check again</button>)}
           </div>
         </aside>
         <section className="scroll" style={{ background: "var(--sheet)" }}>
@@ -317,6 +318,8 @@ function SheetPanel(p: Props & { onSheet: () => void; onCosts: () => void }) {
     <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
       {products.top.map((r, i) => (
         <div key={r.key} className="row g10 sm" style={{ padding: "7px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}>
+          {r.image ? <img src={thumbOf(r.image, 56)} alt="" width={28} height={28} style={{ borderRadius: 6, objectFit: "cover", border: "1px solid var(--line)", flexShrink: 0 }} />
+            : <span className="row center" style={{ width: 28, height: 28, borderRadius: 6, background: "var(--tray)", flexShrink: 0 }}><Icon name="box" size={13} color="var(--ink-4)" /></span>}
           <span className="i1 ell fill">{r.name}{r.variant ? <span className="i3"> · {r.variant}</span> : null}</span>
           <span className="tnum" style={{ width: 70, textAlign: "right", color: r.cost == null ? "var(--ink-4)" : undefined }}>{r.cost == null ? "No cost" : money(r.cost)}</span>
           <span className="i2 tnum" style={{ width: 70, textAlign: "right" }}>{money(r.retail)}</span>

@@ -15,6 +15,7 @@ import { compact, platformOf, shownHandle } from "@/lib/portal/socials";
 import { readInstagram } from "@/lib/meta/instagram";
 import "../../portal.css";
 import { SocialMark } from "../social-mark";
+import { thumbOf } from "@/lib/portal/items";
 
 export const metadata = { title: "Brand assets" };
 
@@ -98,7 +99,7 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
                     <tr key={p.key} style={{ borderTop: "1px solid var(--line)" }}>
                       <td style={{ padding: "8px 14px", maxWidth: 380 }}><div className="row g10">
                         <span className="thumb" style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                          {p.image ? <img src={`${p.image}${p.image.includes("?") ? "&" : "?"}width=96`} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon name="box" size={15} color="var(--ink-4)" />}
+                          {p.image ? <img src={thumbOf(p.image)} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon name="box" size={15} color="var(--ink-4)" />}
                         </span>
                         <div className="col g2" style={{ minWidth: 0 }}><span className="i1 ell">{p.name}</span>{p.variant && <span className="xs i3 ell">{p.variant}</span>}</div>
                       </div></td>

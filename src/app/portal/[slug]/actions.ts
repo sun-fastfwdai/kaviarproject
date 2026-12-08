@@ -1,5 +1,6 @@
 "use server";
 import { savePhotos } from "@/lib/portal/photos";
+import { xlsxImages } from "@/lib/portal/sheet";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
@@ -8,7 +9,7 @@ import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
-import { deleteAssets, saveAsset } from "@/lib/assets/storage";
+import { deleteAssets, readAssets, saveAsset } from "@/lib/assets/storage";
 import { imageSize } from "@/lib/assets/image";
 import { fetchGoogleSheet, FIELDS, itemsOf, MAX_ROWS, readLineSheet, type Item, type Mapping, type Table } from "@/lib/portal/linesheet";
 import { saveCosts, saveItems } from "@/lib/portal/products";
@@ -79,6 +80,19 @@ export async function saveSheet(slug: string, input: z.input<typeof SheetIn>): P
   if (new Set(used).size !== used.length) return { error: "Each field can be used once" };
   const items = itemsOf({ columns, rows }, mapping);
   if (!items.length) return { error: "No product rows found" };
+  // Pictures inside the file are saved as the brand's photos, and each product points at its own.
+  const inFile = [...new Set(items.map((i) => i.image).filter((v): v is string => Boolean(v?.startsWith("xlsx-image:"))))].slice(0, 300);
+  if (inFile.length) {
+    const [f] = fileId ? await readAssets(and(eq(schema.brandAssets.id, fileId), eq(schema.brandAssets.brandId, brand.id)), 1) : [];
+    const pics = f ? xlsxImages(f.data, inFile.map((x) => x.slice("xlsx-image:".length))) : new Map<string, { data: Buffer; mime: string }>();
+    const ids = new Map<string, string>();
+    for (const [path, pic] of pics) {
+      if (pic.data.length > 8 * 1024 * 1024) continue;
+      const [a] = await saveAsset({ brandId: brand.id, kind: "imagery", name: `${file.replace(/\.[^.]+$/, "")} · ${path.split("/").pop()}`.slice(0, 120), mime: pic.mime, size: pic.data.length, data: pic.data, meta: { ...imageSize(pic.data), from: "line sheet" }, createdBy: me.id });
+      ids.set(`xlsx-image:${path}`, `/api/assets/${a.id}`);
+    }
+    for (const i of items) if (i.image?.startsWith("xlsx-image:")) i.image = ids.get(i.image) ?? null;
+  }
   const saved = await saveItems(brand.id, me.id, items, "line sheet", file);
   if (fileId) await db.update(schema.brandAssets).set({ meta: sql`(${schema.brandAssets.meta} - 'pending') || ${JSON.stringify({ rows: saved, mapping: Object.fromEntries(columns.map((c, i) => [c, mapping[i]]).filter(([, f]) => f)) })}::jsonb` })
     .where(and(eq(schema.brandAssets.id, fileId), eq(schema.brandAssets.brandId, brand.id)));

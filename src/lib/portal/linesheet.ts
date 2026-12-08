@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ask, type Block } from "../ai/client";
 import { readCsv, readXlsx, type Grid, type Tab } from "./sheet";
 import { fetchPublic } from "../ai/site";
-import { FIELDS, MAX_ROWS, type Field, type Mapping, type Table } from "./items";
+import { FIELDS, IMAGE_CELL, MAX_ROWS, type Field, type Mapping, type Table } from "./items";
 
 export { FIELDS, MAX_ROWS, itemsOf, num, type Field, type Item, type Mapping, type Table } from "./items";
 export type SheetRead = { table: Table; mapping: Mapping; tab: string | null; tabs: string[]; error?: never } | { error: string; table?: never; mapping?: never };
@@ -21,6 +21,7 @@ const NAMES: [Field, RegExp][] = [
   ["retail", /\b(retail|msrp|rrp|srp|suggested|price)\b/i],
   ["stock", /\b(stock|qty|quantity|inventory|on\s*hand|available|units|soh)\b/i],
   ["variant", /\b(variant|size|shade|colou?r|option|volume|capacity)\b/i],
+  ["image", /\b(image|img|photo|picture|thumbnail|image\s*src)\b/i],
   ["name", /\b(product|name|description|item|title|style)\b/i],
 ];
 
@@ -38,7 +39,7 @@ async function mapGrid(grid: Grid, headerKnown: boolean, currency: string): Prom
   const sample = grid.slice(0, 16).map((r, i) => `${i}: ${r.slice(0, MAX_COLS).map((c) => c.slice(0, 40)).join(" | ")}`).join("\n");
   const got = await ask("kaviar", {
     system: `You map a brand's line sheet (its product list for stores and buyers) to Kaviar's product fields.
-Fields: sku (style or item code), name (product name), variant (size, shade, colour, volume), barcode (UPC/EAN), cost (what the product costs the brand to make or buy), wholesale (price to stores), retail (price to shoppers, MSRP), stock (units on hand).
+Fields: sku (style or item code), name (product name), variant (size, shade, colour, volume), barcode (UPC/EAN), image (a picture link, like Shopify's "Image Src", or "xlsx-image:" cells — pictures inside the file), cost (what the product costs the brand to make or buy), wholesale (price to stores), retail (price to shoppers, MSRP), stock (units on hand).
 Find the row that holds the column names${headerKnown ? " (it is row 0)" : ""}. Then give, for every column from left to right, the field it holds or null. Read the values under each name, not only the name. Each field at most once. When a column could be two fields, pick the closer one; never guess a field the sheet doesn't have.
 The brand sells in ${currency}. When a price or cost is given in more than one currency, pick the column in ${currency}; when there are two candidates, pick the one with values over an empty one. A "No" or row-number column is not a SKU.`,
     content: sample,
@@ -136,7 +137,13 @@ export async function readLineSheet(name: string, mime: string, buf: Buffer, opt
   const keep = Array.from({ length: width }, (_, i) => i).filter((i) => head[i]?.trim() || body.some((r) => r[i]?.trim())).slice(0, MAX_COLS);
   const columns = keep.map((i, n) => head[i]?.trim().slice(0, 60) || `Column ${n + 1}`);
   const rows = body.map((r) => keep.map((i) => (r[i] ?? "").trim().slice(0, 300)));
-  return { table: { columns, rows }, mapping: keep.map((i) => mapping[i] ?? null), tab, tabs };
+  // A column that is mostly picture links (or pictures inside the file) is the image, whatever its name.
+  const mapped = keep.map((i) => mapping[i] ?? null);
+  if (!mapped.includes("image")) {
+    const at = keep.findIndex((i) => { const vals = body.slice(0, 50).map((r) => r[i]?.trim() ?? "").filter(Boolean); return vals.length > 0 && vals.filter((v) => IMAGE_CELL.test(v)).length / vals.length >= 0.6 && /xlsx-image:|\.(png|jpe?g|webp|gif)(\?|$)|cdn\.shopify|\/files\//i.test(vals.join(" ")); });
+    if (at >= 0 && !mapped[at]) mapped[at] = "image";
+  }
+  return { table: { columns: columns.map((c, n) => mapped[n] === "image" && /^Column \d+$/.test(c) ? "Image" : c), rows }, mapping: mapped, tab, tabs };
 }
 
 /** A Google Sheets link: read as Excel when the sheet is shared as "Anyone with the link". */

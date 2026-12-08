@@ -391,6 +391,7 @@ export const brandProducts = pgTable(
     name: text("name").notNull(),
     variant: text("variant"),
     barcode: text("barcode"),
+    image: text("image"), // a picture URL from the sheet, or /api/assets/<id> for a picture inside the file
     cost: money("cost"),
     wholesale: money("wholesale"),
     retail: money("retail"),

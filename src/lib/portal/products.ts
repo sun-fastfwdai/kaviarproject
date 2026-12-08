@@ -23,14 +23,14 @@ export async function saveItems(brandId: string, memberId: string, list: SaveIte
   if (!keys.length) return 0;
   const old = await db.select({ key: BP.key, cost: BP.cost }).from(BP).where(and(eq(BP.brandId, brandId), inArray(BP.key, keys)));
   const rows = [...byKey].map(([key, i]) => ({
-    brandId, key, sku: i.sku?.trim() || null, name: i.name.trim(), variant: i.variant, barcode: i.barcode, cost: i.cost, wholesale: i.wholesale,
+    brandId, key, sku: i.sku?.trim() || null, name: i.name.trim(), variant: i.variant, barcode: i.barcode, image: i.image ?? null, cost: i.cost, wholesale: i.wholesale,
     retail: i.retail, stock: i.stock, variantId: i.variantId ?? null, source, file, updatedBy: memberId, updatedAt: new Date(),
   }));
   const keep = (c: string) => sql.raw(`coalesce(excluded."${c}", "brand_products"."${c}")`);
   for (let n = 0; n < rows.length; n += 200) {
     await db.insert(BP).values(rows.slice(n, n + 200)).onConflictDoUpdate({
       target: [BP.brandId, BP.key],
-      set: { sku: keep("sku"), name: sql.raw(`excluded."name"`), variant: keep("variant"), barcode: keep("barcode"), cost: keep("cost"), wholesale: keep("wholesale"),
+      set: { sku: keep("sku"), name: sql.raw(`excluded."name"`), variant: keep("variant"), barcode: keep("barcode"), image: keep("image"), cost: keep("cost"), wholesale: keep("wholesale"),
         retail: keep("retail"), stock: keep("stock"), variantId: keep("variant_id"), source: sql.raw(`excluded."source"`), file: keep("file"),
         updatedBy: sql.raw(`excluded."updated_by"`), updatedAt: sql`now()` },
     });
@@ -70,13 +70,13 @@ export type ProductRow = { key: string; image: string | null; name: string; vari
 export async function listProducts(brandId: string): Promise<ProductRow[]> {
   return (await db.execute(sql`
     select * from (
-      select 'v:' || v.id as key, p.image_url as image, p.title as name, nullif(v.title, 'Default Title') as variant, nullif(v.sku, '') as sku,
+      select 'v:' || v.id as key, coalesce(p.image_url, bp.image) as image, p.title as name, nullif(v.title, 'Default Title') as variant, nullif(v.sku, '') as sku,
         coalesce(nullif(v.unit_cost, 0), bp.cost)::float8 as cost, bp.wholesale::float8 as wholesale, v.price::float8 as retail, v.inventory_quantity as stock, 'Shopify' as source
       from shop_variants v join shop_products p on p.brand_id = v.brand_id and p.id = v.product_id
         left join brand_products bp on bp.brand_id = v.brand_id and bp.variant_id = v.id
       where v.brand_id = ${brandId} and p.status = 'ACTIVE'
       union all
-      select 'p:' || bp.id, null, bp.name, bp.variant, bp.sku, bp.cost::float8, bp.wholesale::float8, bp.retail::float8, bp.stock,
+      select 'p:' || bp.id, bp.image, bp.name, bp.variant, bp.sku, bp.cost::float8, bp.wholesale::float8, bp.retail::float8, bp.stock,
         case bp.source when 'line sheet' then 'Line sheet' when 'website' then 'Website' else 'Added' end
       from brand_products bp where bp.brand_id = ${brandId} and bp.variant_id is null
     ) x order by name, variant nulls first limit 2000`)).rows as ProductRow[];
