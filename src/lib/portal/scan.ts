@@ -1,7 +1,8 @@
 import "server-only";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { ask } from "../ai/client";
+import { ask, type Block } from "../ai/client";
+import { readAssets } from "../assets/storage";
 import { readPage } from "../ai/site";
 import type { Field, Profile } from "../onboarding/types";
 import { db, schema } from "../db";
@@ -80,27 +81,56 @@ export type Voice = Record<(typeof VOICE_KEYS)[number], string>;
 export const voiceOf = (profile: Profile | undefined): Voice | null =>
   profile && VOICE_KEYS.some((k) => profile[k]?.value) ? Object.fromEntries(VOICE_KEYS.map((k) => [k, profile[k]?.value ?? ""])) as Voice : null;
 
+type Src = { id: string; name: string; website: string | null; socials?: import("./socials").Social[] };
+
 /**
- * Iris reads the brand's website for its voice: tagline, positioning, tone of voice, audience and hero products, in the brand's own
- * words where it can. Saved to the same brand profile the Kaviar team and the agents use, filling only what's still blank.
+ * Everything Kaviar already has that says how the brand speaks: its website, its Shopify products, its social profiles
+ * (bios, themes, who follows) and its latest brand book. Each source is named, so Iris can say where a value came from.
  */
-async function readVoice(brandId: string, brand: string, site: string) {
-  const page = await readPage(site).catch(() => null);
-  const out = page ? await ask("iris", {
+async function voiceSources(b: Src): Promise<{ blocks: Block[]; from: string[] }> {
+  const parts: string[] = [], from: string[] = [], blocks: Block[] = [];
+  const [page, products, book] = await Promise.all([
+    b.website ? readPage(b.website).catch(() => null) : null,
+    db.execute(sql`select title, product_type as type from shop_products where brand_id = ${b.id} and status = 'ACTIVE' order by updated_at desc nulls last limit 40`).then((r) => r.rows as { title: string; type: string | null }[]).catch(() => []),
+    readAssets(and(eq(schema.brandAssets.brandId, b.id), inArray(schema.brandAssets.kind, ["guidelines", "deck"]), eq(schema.brandAssets.mime, "application/pdf")), 1).catch(() => []),
+  ]);
+  if (page) { from.push("website"); parts.push(`WEBSITE ${page.url}\nTitle: ${page.title ?? ""}\nDescription: ${page.description ?? ""}\n${page.text.slice(0, 12_000)}`); }
+  if (products.length) { from.push("products"); parts.push(`SHOPIFY PRODUCTS\n${products.map((p) => `- ${p.title}${p.type ? ` (${p.type})` : ""}`).join("\n")}`); }
+  const social = (b.socials ?? []).filter((x) => x.read);
+  if (social.length) { from.push("socials"); parts.push(`SOCIAL PROFILES\n${social.map((x) => `- ${x.platform} ${x.handle ?? ""}: ${x.read!.bio ?? ""} · themes: ${x.read!.themes.join(", ")} · followers: ${x.read!.audience?.who ?? ""}`).join("\n")}`); }
+  const pdf = book[0];
+  if (pdf && pdf.data.length < 8 * 1024 * 1024) { from.push("brand book"); blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(pdf.data).toString("base64") } }); }
+  if (parts.length) blocks.push({ type: "text", text: parts.join("\n\n") });
+  return { blocks, from };
+}
+
+/** Iris drafts the brand voice from those sources. Null when Kaviar has nothing to read yet. */
+export async function draftVoice(b: Src): Promise<{ voice: Voice; from: string[] } | null> {
+  const { blocks, from } = await voiceSources(b);
+  if (!blocks.length) return null;
+  const out = await ask("iris", {
     effort: "low",
-    system: `You are Iris, Kaviar's brand analyst. From ${brand}'s own website, write a short brand profile. Prefer the brand's own words. Each value under 25 words, plain, no hype.
+    system: `You are Iris, Kaviar's brand analyst. From what ${b.name} publishes (website, products, social profiles, brand book), write a short brand profile. Prefer the brand's own words. Each value under 25 words, plain, no hype.
 tone: 3–5 adjectives, then a short line on how it speaks (e.g. "Calm, clinical, warm — explains like a dermatologist friend").
-audience: who buys, in one phrase. heroProducts: up to 3 product names, comma separated.`,
-    content: [`Website: ${page.url}`, `Title: ${page.title ?? ""}`, `Description: ${page.description ?? ""}`, page.text.slice(0, 15_000)].join("\n"),
+audience: who buys, in one phrase. heroProducts: up to 3 product names, comma separated.
+Tone, audience and positioning may be inferred from the products and categories when nothing else says. The tagline must be the brand's own words — leave it empty if no source has one.`,
+    content: blocks,
     schema: VoiceOut,
-  }) : null;
-  if (out) {
-    const [b] = await db.select({ o: schema.brands.onboarding }).from(schema.brands).where(eq(schema.brands.id, brandId));
+  });
+  if (!out) return null;
+  return { voice: Object.fromEntries(VOICE_KEYS.map((k) => [k, out[k].value.trim()])) as Voice, from };
+}
+
+/** The scan's voice part: Iris's draft fills only blank fields of the brand profile the Kaviar team and the agents use. */
+async function readVoice(brandId: string, brand: string, site: string) {
+  const [b] = await db.select({ o: schema.brands.onboarding, portal: schema.brands.portal }).from(schema.brands).where(eq(schema.brands.id, brandId));
+  const d = await draftVoice({ id: brandId, name: brand, website: site, socials: b?.portal?.socials });
+  if (d) {
     const prev: Profile = b?.o?.profile ?? {};
     const merged: Profile = { ...prev };
     // Only blanks are filled: a profile the team confirmed, or the brand edited, is never replaced.
-    for (const k of VOICE_KEYS) if (!prev[k]?.value?.trim() && out[k].value.trim()) merged[k] = { value: out[k].value.trim(), from: "website", note: out[k].note || null } as Field;
+    for (const k of VOICE_KEYS) if (!prev[k]?.value?.trim() && d.voice[k]) merged[k] = { value: d.voice[k], from: "website", note: `Iris, from the ${d.from.join(", ")}` } as Field;
     await db.update(schema.brands).set({ onboarding: sql`${schema.brands.onboarding} || ${JSON.stringify({ profile: merged })}::jsonb` }).where(eq(schema.brands.id, brandId));
   }
-  await setScanPart(brandId, "voice", { status: out ? "done" : "none" });
+  await setScanPart(brandId, "voice", { status: d ? "done" : "none" });
 }

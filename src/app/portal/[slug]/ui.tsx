@@ -10,7 +10,7 @@ import type { Step, StepKey } from "@/lib/portal/setup";
 import type { NoCost } from "@/lib/portal/products";
 import type { BrandGoals } from "@/lib/db/schema";
 import type { Scan, Voice } from "@/lib/portal/scan";
-import { addSocial, checkSite, importFound, keepPhotos, saveVoice, readSheet, readSite, readSocialAgain, removeMaterial, removeSocial, saveCostList, saveGoals, saveSheet, saveSite, uploadMaterials } from "./actions";
+import { addSocial, askIris, checkSite, importFound, keepPhotos, saveVoice, readSheet, readSite, readSocialAgain, removeMaterial, removeSocial, saveCostList, saveGoals, saveSheet, saveSite, uploadMaterials } from "./actions";
 import { compact, detect, platformOf, type Social } from "@/lib/portal/socials";
 
 type Way = "shopify" | "sheet" | "site";
@@ -124,20 +124,34 @@ const VOICE_FIELDS: { key: keyof Voice; label: string; rows: number }[] = [
   { key: "tagline", label: "Tagline", rows: 1 }, { key: "heroProducts", label: "Hero products", rows: 1 },
 ];
 
+const EMPTY_VOICE: Voice = { tone: "", audience: "", positioning: "", tagline: "", heroProducts: "" };
+
+/** The brand's voice. Opened empty, Iris drafts it straight away from what Kaviar already has; the brand edits and saves. */
 function VoiceModal({ slug, voice, onClose }: Ctx & { onClose: () => void }) {
-  const [v, setV] = useState<Voice>(voice ?? { tone: "", audience: "", positioning: "", tagline: "", heroProducts: "" });
+  const [v, setV] = useState<Voice>(voice ?? EMPTY_VOICE);
   const [busy, start] = useTransition();
+  const [drafting, setDrafting] = useState(!voice);
+  const [from, setFrom] = useState<string[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const draft = () => { setErr(null); setDrafting(true); void askIris(slug).then((r) => { if (r.voice) { setV(r.voice); setFrom(r.from ?? []); } else setErr(r.error ?? "Iris couldn’t read it. Try again."); setDrafting(false); }); };
+  const asked = useRef(false);
+  useEffect(() => { if (!voice && !asked.current) { asked.current = true; draft(); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const save = () => start(async () => { const r = await saveVoice(slug, v); if (r.error) setErr(r.error); else onClose(); });
   return (
     <Modal icon={<Icon name="msg" size={17} />} title="Brand voice" onClose={onClose} width={560}
-      footer={<><span className="fill" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn dark" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></>}>
+      footer={<>
+        <button className="btn" disabled={drafting || busy} onClick={draft}><Icon name={drafting ? "spinner" : "sparkle"} size={13} className={drafting ? "spin" : undefined} />{drafting ? "Iris is reading…" : "Ask Iris again"}</button>
+        <span className="fill" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn dark" disabled={busy || drafting} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+      </>}>
       <div className="col g14">
-        {voice && <div className="row g8 xs i3"><AgentFace kind="catalog" size={16} />Read from your website by Iris · edit anything</div>}
+        <div className="row g8 xs i3"><AgentFace kind="catalog" size={16} />
+          {drafting ? "Iris is reading your website, products, socials and brand book" : from ? `Drafted by Iris from your ${from.join(", ")} · edit anything` : voice ? "Your brand voice · edit anything" : "Write it, or ask Iris"}
+        </div>
         {VOICE_FIELDS.map((f) => (
           <label key={f.key} className="col g6">
             <span className="label">{f.label}</span>
-            <textarea className="input" rows={f.rows} value={v[f.key]} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} style={{ height: "auto", padding: "8px 10px", resize: "vertical", lineHeight: "20px" }} />
+            {drafting && !v[f.key] ? <div className="skel" style={{ height: f.rows > 1 ? 58 : 38, borderRadius: 8 }} />
+              : <textarea className="input" rows={f.rows} value={v[f.key]} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} style={{ height: "auto", padding: "8px 10px", resize: "vertical", lineHeight: "20px" }} />}
           </label>
         ))}
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}

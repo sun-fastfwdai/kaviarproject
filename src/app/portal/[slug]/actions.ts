@@ -14,7 +14,7 @@ import { readWebsite } from "@/lib/portal/website";
 import type { AssetKind } from "@/lib/db/schema";
 import { detect, type Social } from "@/lib/portal/socials";
 import { readSocial } from "@/lib/portal/social-read";
-import { runScan, scanRunning, setScanPart, startScan, VOICE_KEYS, type Voice } from "@/lib/portal/scan";
+import { draftVoice, runScan, scanRunning, setScanPart, startScan, VOICE_KEYS, type Voice } from "@/lib/portal/scan";
 import { fetchPublic } from "@/lib/ai/site";
 import type { Field, Profile } from "@/lib/onboarding/types";
 
@@ -273,4 +273,11 @@ export async function saveVoice(slug: string, v: Voice): Promise<{ error?: strin
   await db.update(schema.brands).set({ onboarding: sql`${schema.brands.onboarding} || ${JSON.stringify({ profile: merged })}::jsonb` }).where(eq(schema.brands.id, brand.id));
   done(slug);
   return {};
+}
+
+/** Iris drafts the voice from the brand's website, products, socials and brand book — for the brand to check before saving. */
+export async function askIris(slug: string): Promise<{ voice?: Voice; from?: string[]; error?: string }> {
+  const { brand } = await brandFor(slug);
+  const d = await draftVoice({ id: brand.id, name: brand.name, website: brand.website, socials: brand.portal?.socials });
+  return d ?? { error: "Add your website, products or a brand book first, so Iris has something to read" };
 }
