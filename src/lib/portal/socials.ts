@@ -51,3 +51,6 @@ export type SocialRead = {
 export type Social = { platform: Platform; url: string; handle: string | null; at: string; by: string | null; status: "reading" | "read" | "blocked" | "other"; read: SocialRead | null };
 
 export const compact = (n: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+
+/** A handle worth showing: a YouTube channel id or Facebook's profile.php isn't a name, so the platform's name shows instead. */
+export const shownHandle = (h: string | null) => (h && !/^@(UC[\w-]{20,}|profile\.php)$/i.test(h) ? h : null);

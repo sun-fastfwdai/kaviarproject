@@ -11,7 +11,7 @@ import type { NoCost } from "@/lib/portal/products";
 import type { BrandGoals } from "@/lib/db/schema";
 import type { Scan, Voice } from "@/lib/portal/scan";
 import { addSocial, askIris, checkSite, importFound, keepPhotos, saveVoice, readSheet, readSite, readSocialAgain, removeMaterial, removeSocial, saveCostList, saveGoals, saveSheet, saveSite, uploadMaterials } from "./actions";
-import { compact, detect, platformOf, type Social } from "@/lib/portal/socials";
+import { compact, detect, platformOf, type Social, shownHandle } from "@/lib/portal/socials";
 
 type Way = "shopify" | "sheet" | "site";
 export type Shop = { connected: boolean; shop: string | null; products: number };
@@ -56,6 +56,10 @@ export function Setup({ steps, ...ctx }: Ctx & { steps: Step[] }) {
         <button className="btn sm" onClick={() => setOpen("products")}>Other ways</button>
         <button className="btn sm dark" disabled={busy} onClick={() => run("import", () => importFound(ctx.slug))}>{doing === "import" ? "Importing…" : `Import ${plural(p.count, "product")}`}</button>
       </> };
+      if (p.brands?.length) return { status: `${host} lists ${plural(p.brands.length, "brand")} (${p.brands.slice(0, 3).join(", ")}${p.brands.length > 3 ? "…" : ""}), not products`, actions: <>
+        <button className="btn sm" onClick={() => setOpen("products")}>Other ways</button>
+        <button className="btn sm dark" onClick={() => setOpen("sheet")}><Icon name="rows" size={13} />Upload a line sheet</button>
+      </> };
       return { status: `No products found on ${host} · Shopify, line sheet or website`, actions: null };
     }
     if (s.key === "products" && s.done && scan.products.imported) return { status: <>{s.status} · <Link className="lnk" href={assets}>See products</Link></>, actions: null };
@@ -65,7 +69,7 @@ export function Setup({ steps, ...ctx }: Ctx & { steps: Step[] }) {
       <button className="btn sm dark" disabled={busy} onClick={() => run("photos", () => keepPhotos(ctx.slug))}>{doing === "photos" ? "Saving…" : `Keep ${scan.photos.urls.length} photos`}</button>
     </> };
     if (s.key === "materials" && scan.photos.kept) return { status: <>{s.status} · <Link className="lnk" href={`${assets}?tab=files`}>See files</Link></>, actions: null };
-    if (s.key === "socials" && reading.length) return { status: spin(`Reading ${reading.map((x) => x.handle || platformOf(x.platform).name).join(", ")}`), actions: null };
+    if (s.key === "socials" && reading.length) return { status: spin(`Reading ${reading.map((x) => shownHandle(x.handle) || platformOf(x.platform).name).join(", ")}`), actions: null };
     return null;
   };
 
@@ -608,7 +612,7 @@ function SocialRow({ s, slug, brand, first }: { s: Social; slug: string; brand: 
     <div className="row g12" style={{ padding: "10px 0", borderTop: first ? undefined : "1px solid var(--line)", alignItems: "flex-start" }}>
       <span className="row center" style={{ width: 32, height: 32, borderRadius: 8, background: "var(--tray)", flexShrink: 0 }}><Icon name={p.icon} size={17} color="var(--ink)" /></span>
       <div className="col g2 fill" style={{ minWidth: 0 }}>
-        <span className="row g6"><a className="sm w5 i1 ell lnk" href={s.url} target="_blank" rel="noreferrer">{s.read?.name || s.handle || p.name}</a>{s.handle && s.read?.name && <span className="xs i3 ell">{s.handle}</span>}</span>
+        <span className="row g6"><a className="sm w5 i1 ell lnk" href={s.url} target="_blank" rel="noreferrer">{s.read?.name || shownHandle(s.handle) || p.name}</a>{shownHandle(s.handle) && s.read?.name && <span className="xs i3 ell">{s.handle}</span>}</span>
         {s.status === "reading" ? <span className="row g6 xs i3"><Icon name="spinner" size={12} className="spin" />Reading the profile…</span> : s.status === "blocked" ? <span className="xs i3">{p.name} keeps this profile behind a login</span> : s.status === "other" ? <span className="xs" style={{ color: "var(--amber)" }}>Doesn’t look like {brand}’s profile</span> : <>
           <span className="xs i2 tnum">{[s.read?.followers != null ? `${compact(s.read.followers)} followers` : null, s.read?.posts != null ? `${compact(s.read.posts)} posts` : null].filter(Boolean).join(" · ") || p.name}</span>
           {s.read?.audience && <span className="xs i3">{s.read.audience.who}</span>}

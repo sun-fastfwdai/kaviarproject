@@ -11,7 +11,7 @@ import { ago, money } from "@/lib/format";
 import { Icon, type IconName } from "@/components/icon";
 import { OpenButton, RemoveFile } from "../ui";
 import { Audience } from "../audience";
-import { compact, platformOf } from "@/lib/portal/socials";
+import { compact, platformOf, shownHandle } from "@/lib/portal/socials";
 import { readInstagram } from "@/lib/meta/instagram";
 import "../../portal.css";
 
@@ -68,7 +68,7 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
             <div className="col g16">
               <div className="row g8" style={{ flexWrap: "wrap" }}>
                 {socials.map((s) => { const p = platformOf(s.platform); return (
-                  <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="chip"><Icon name={p.icon} size={14} />{s.handle ?? p.name}
+                  <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="chip"><Icon name={p.icon} size={14} />{shownHandle(s.handle) ?? p.name}
                     <span className="v">{s.status === "reading" ? "reading…" : s.status === "blocked" ? "behind a login" : s.status === "other" ? "not your profile?" : s.read?.followers != null ? `${compact(s.read.followers)} followers` : p.name}</span></a>
                 ); })}
               </div>

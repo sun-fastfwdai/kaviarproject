@@ -8,6 +8,7 @@ import type { Field, Profile } from "../onboarding/types";
 import { db, schema } from "../db";
 import { pullImages, scanSite } from "../onboarding/iris";
 import { shopifyProducts } from "../ai/site";
+import { pickPhotos } from "./photos";
 import { readWebsite } from "./website";
 import { discoverSocials } from "./social-read";
 import type { Item } from "./items";
@@ -17,7 +18,7 @@ export type ScanStep = "running" | "done" | "none";
 export type Scan = {
   at: string; site: string;
   info: { status: ScanStep; platform: string | null; category: string | null; currency: string | null; markets: string[] };
-  products: { status: ScanStep; shopify: boolean; count: number; items: Item[]; imported?: number };
+  products: { status: ScanStep; shopify: boolean; count: number; items: Item[]; imported?: number; brands?: string[] };
   photos: { status: ScanStep; urls: string[]; kept?: number };
   voice: { status: ScanStep }; // the profile itself lives in brands.onboarding.profile, shared with the admin
 };
@@ -59,11 +60,10 @@ export async function runScan(brandId: string, brand: string, site: string, opts
     (async () => {
       const [r, shop] = await Promise.all([readWebsite(site).catch(() => null), shopifyProducts(site).catch(() => null)]);
       const items = (r?.items ?? []).slice(0, 300);
-      await setScanPart(brandId, "products", { status: items.length ? "done" : "none", shopify: Boolean(shop), count: products(items), items });
+      await setScanPart(brandId, "products", { status: items.length ? "done" : "none", shopify: Boolean(shop), count: products(items), items, brands: (r?.brands ?? []).slice(0, 30) });
     })(),
     (async () => {
-      const imgs = await pullImages(site).catch(() => []);
-      const urls = [...new Set(imgs.filter((i) => i.w == null || i.w >= 500).map((i) => i.url))].filter((u) => !/\.svg(\?|$)|logo|icon|sprite/i.test(u)).slice(0, 12);
+      const urls = await pickPhotos(brand, await pullImages(site).catch(() => [])).catch(() => []);
       await setScanPart(brandId, "photos", { status: urls.length ? "done" : "none", urls });
     })(),
     readVoice(brandId, brand, site).catch(async (e) => { console.error("voice", (e as Error).message); await setScanPart(brandId, "voice", { status: "none" }); }),
@@ -134,3 +134,4 @@ async function readVoice(brandId: string, brand: string, site: string) {
   }
   await setScanPart(brandId, "voice", { status: d ? "done" : "none" });
 }
+
