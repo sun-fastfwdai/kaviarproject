@@ -2,6 +2,7 @@ import { Icon } from "@/components/icon";
 import { compact, platformOf, type Social, shownHandle } from "@/lib/portal/socials";
 import type { IgAccount } from "@/lib/meta/instagram";
 import type { IgAudience } from "@/lib/meta/instagram-rules";
+import { SocialMark } from "./social-mark";
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const GENDER: Record<string, string> = { F: "Women", M: "Men", U: "Other" };
@@ -39,7 +40,7 @@ export function Audience({ socials, ig }: { socials: Social[]; ig: { account: Ig
             const p = platformOf(s.platform), r = s.read!;
             return (
               <div key={s.url} className="row g12" style={{ padding: "12px 16px", borderTop: i ? "1px solid var(--line)" : undefined, alignItems: "flex-start" }}>
-                <Icon name={p.icon} size={18} style={{ marginTop: 1 }} />
+                <SocialMark platform={s.platform} size={22} />
                 <div className="col g4 fill" style={{ minWidth: 0 }}>
                   <span className="row g8"><a href={s.url} target="_blank" rel="noreferrer" className="sm w5 i1 lnk ell">{s.read?.name || shownHandle(s.handle) || p.name}</a>{r.followers != null && <span className="xs i3 tnum">{compact(r.followers)} followers</span>}</span>
                   {r.audience && <span className="sm i2">{r.audience.who}</span>}

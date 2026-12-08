@@ -8,15 +8,17 @@ import { ShopifyLogo } from "@/components/logos";
 import { Icon } from "@/components/icon";
 import type { Step } from "@/lib/portal/setup";
 import type { Voice } from "@/lib/portal/scan";
-import { platformOf } from "@/lib/portal/socials";
-import { Cleo, LineSheet, Materials, Socials, type PortalCtx } from "../../[slug]/ui";
+import type { ProductRow } from "@/lib/portal/products";
+import { platformOf, shownHandle } from "@/lib/portal/socials";
+import { Cleo, Costs, LineSheet, MaterialsRows, Socials, type PortalCtx } from "../../[slug]/ui";
+import { SocialMark } from "../../[slug]/social-mark";
 import { askIris, checkSite, finishSetup, importFound, keepPhotos, saveBasics, saveVoice } from "../../[slug]/actions";
 
-type Source = "shopify" | "website" | "ai";
-type Props = PortalCtx & { step: number; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "connected" | "error" | null };
+type Source = "shopify" | "website" | "sheet" | "ai";
+type Props = PortalCtx & { step: number; products: { total: number; top: ProductRow[] }; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "connected" | "error" | null };
 
 const STEPS: [string, string][] = [
-  ["Source", "Shopify, website or Kaviar AI"], ["Brand basics", "Name, category, currency"], ["Brand assets", "Logo, brand book, photos"],
+  ["Source", "Shopify, website or line sheet"], ["Brand basics", "Name, category, currency"], ["Brand assets", "Logo, brand book, photos"],
   ["Brand voice", "Iris studies the brand"], ["Review", "Confirm and start"],
 ];
 const SCOPE_TEXT: Record<string, [string, string]> = {
@@ -73,6 +75,8 @@ export function SetupWizard(p: Props) {
   const host = scan ? new URL(scan.site).hostname.replace(/^www\./, "") : p.website ? p.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "") : null;
   const go = (n: number) => router.push(`/portal/setup/${slug}?step=${n}`);
   const [leaving, startLeave] = useTransition();
+  const [rechecking, recheck] = useTransition();
+  const checking = Boolean(scan && [scan.info, scan.products, scan.photos, scan.logo ?? { status: "done" }, scan.voice].some((x) => x?.status === "running"));
   const finish = () => startLeave(async () => { await finishSetup(slug); });
   const has = (k: Step["key"]) => Boolean(p.list.find((s) => s.key === k)?.done);
   const doneSteps = [has("products") || p.shopify.connected, Boolean(p.category || scan?.info.category), has("materials"), has("voice"), false];
@@ -95,7 +99,7 @@ export function SetupWizard(p: Props) {
         <aside className="col" style={{ width: 280, flexShrink: 0, borderRight: "1px solid var(--line)", background: "var(--tray)", padding: "22px 18px", gap: 18 }}>
           <div className="col g10">
             <span className="eyebrow">{p.brand}</span>
-            <div className="row between"><span className="h3">Set up</span><span className="xs i3">Step {step} of 5</span></div>
+            <div className="row between"><span className="h3">Set up</span><span className="xs i3">Step {step} of {STEPS.length}</span></div>
             <div className="steps">{STEPS.map((_, i) => <span key={i} className={`s ${i + 1 < step || doneSteps[i] ? "done" : i + 1 === step ? "now" : ""}`} />)}</div>
           </div>
           <div className="col g2">
@@ -109,10 +113,10 @@ export function SetupWizard(p: Props) {
                         background: state === "done" ? "var(--green)" : "#fff", border: state === "done" ? 0 : `1.5px solid ${state === "now" ? "var(--ink)" : "var(--line-2)"}` }}>
                         {state === "done" ? <Icon name="check" size={9} color="#fff" weight="bold" /> : state === "now" ? <span style={{ width: 7, height: 7, borderRadius: 99, background: "var(--ink)" }} /> : null}
                       </span>
-                      {n < 5 && <span style={{ width: 1.5, flex: 1, minHeight: 14, marginTop: 4, background: state === "done" ? "var(--green)" : "var(--line-2)", borderRadius: 2 }} />}
+                      {n < STEPS.length && <span style={{ width: 1.5, flex: 1, minHeight: 14, marginTop: 4, background: state === "done" ? "var(--green)" : "var(--line-2)", borderRadius: 2 }} />}
                     </div>
                     <div className="col fill" style={{ padding: "8px 10px", borderRadius: 8, background: state === "now" ? "var(--sheet)" : "transparent", boxShadow: state === "now" ? "0 0 0 1px var(--line)" : undefined, minWidth: 0 }}>
-                      <span className="row between"><span className={`sm w5 ${state === "next" ? "i3" : "i1"}`}>{title}</span><span className="xs i3">{n}/5</span></span>
+                      <span className="row between"><span className={`sm w5 ${state === "next" ? "i3" : "i1"}`}>{title}</span><span className="xs i3">{n}/{STEPS.length}</span></span>
                       <span className="xs i3 ell">{hint}</span>
                     </div>
                   </div>
@@ -123,7 +127,9 @@ export function SetupWizard(p: Props) {
           <div className="fill" />
           <div className="col g6" style={{ padding: "12px 14px", background: "#fff", border: "1px solid var(--line)", borderRadius: 12 }}>
             <div className="row g8"><AgentFace kind="catalog" size={18} /><span className="sm w5">Cleo</span><span className="xs i3">· sets up your brand</span></div>
-            <span className="xs i2" style={{ lineHeight: "17px" }}>{host ? `I checked ${host} and filled in what I could. Skip anything you don't have — it stays on Today.` : "Everything is saved as you go. Skip anything you don't have — it stays on Today."}</span>
+            <span className="xs i2" style={{ lineHeight: "17px" }}>{checking ? `I’m checking ${host} — products, logo, photos, voice and socials.` : host ? `I checked ${host} and filled in what I could. Skip anything you don't have — it stays on Today.` : "Everything is saved as you go. Skip anything you don't have — it stays on Today."}</span>
+            {host && (checking ? <span className="row g6 xs i3"><Icon name="spinner" size={12} className="spin" />Checking</span>
+              : <button className="lnk xs i2 row g6" disabled={rechecking} onClick={() => recheck(async () => { await checkSite(slug); router.refresh(); })}><Icon name="refresh" size={12} />Check {host} again</button>)}
           </div>
         </aside>
         <section className="scroll" style={{ background: "var(--sheet)" }}>
@@ -141,7 +147,7 @@ export function SetupWizard(p: Props) {
         <Footer {...p} host={host} />
         {step > 1 && <Link className="btn" href={`/portal/setup/${slug}?step=${step - 1}`}><Icon name="arrow-l" size={13} />Back</Link>}
         {step === 2 || step === 4 ? <button className="btn dark" form={`step-${step}`}>Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
-          : step < 5 ? <button className="btn dark" onClick={() => go(step + 1)}>Continue<Icon name="arrow-r" size={13} color="#fff" /></button>
+          : step < STEPS.length ? <button className="btn dark" onClick={() => go(step + 1)}>Continue<Icon name="arrow-r" size={13} color="#fff" /></button>
           : <button className="btn dark" disabled={leaving} onClick={finish}>{leaving ? "Opening…" : "Open Today"}<Icon name="arrow-r" size={13} color="#fff" /></button>}
       </footer>
     </div>
@@ -154,12 +160,13 @@ function Footer({ step, scan, host, shopify }: Props & { host: string | null }) 
     if (shopify.connected) return <Says>Shopify is connected. Products, stock and orders keep coming in by themselves.</Says>;
     if (running) return <Says>I’m checking {host} — products, photos, voice and socials. It takes about a minute.</Says>;
     if (scan?.products.shopify) return <Says>{host} runs on Shopify. Connect it and your products, stock and orders stay in sync.</Says>;
+    if (scan?.products.imported) return <Says>Your products are in. Next, the basics.</Says>;
     if (scan?.products.count) return <Says>I found {plural(scan.products.count, "product")} on {host}. Import them, or upload a line sheet with your costs.</Says>;
-    if (scan?.products.brands?.length) return <Says>{host} lists brands, not products. A line sheet brings your products in with costs.</Says>;
+    if (scan?.products.brands?.length) return <Says>{host} lists brands, not products — a line sheet brings yours in with costs.</Says>;
     return <Says>Not sure which? Ask me below — or send me your product list.</Says>;
   }
   if (step === 2) return <Says>I filled these in from {host ?? "what you told me"}. Change anything that’s off.</Says>;
-  if (step === 3) return <Says>Logos and photos go into your ads. Keep what I found, or upload your own.</Says>;
+  if (step === 3) return <Says>Logos and photos go into your ads. I brought in what I found — replace anything.</Says>;
   if (step === 4) return <Says who="Iris" kind="analyst">I drafted this from your website, products and socials. Your words win — edit anything.</Says>;
   return <Says>That’s the setup. Anything left stays on Today, one tap away.</Says>;
 }
@@ -168,10 +175,13 @@ function Footer({ step, scan, host, shopify }: Props & { host: string | null }) 
 
 function SourceStep(p: Props & { host: string | null }) {
   const { scan, host, slug } = p;
-  const detected: Source | null = p.shopify.connected || scan?.products.shopify ? "shopify" : scan && scan.products.status !== "running" ? "website" : null;
+  // Cleo's pick: Shopify if the site is a Shopify store, the website if it sells products, a line sheet if it lists none (or only brands).
+  const detected: Source | null = p.shopify.connected || scan?.products.shopify ? "shopify"
+    : scan && scan.products.status !== "running" ? (scan.products.count || scan.products.imported ? "website" : "sheet") : null;
   const [picked, setPicked] = useState<Source | null>(null);
   const source: Source = picked ?? detected ?? (p.website ? "website" : "ai");
   const [sheet, setSheet] = useState<{ file: File | null } | null>(null);
+  const [costs, setCosts] = useState(false);
   return (
     <>
       <div className="col g8">
@@ -186,6 +196,8 @@ function SourceStep(p: Props & { host: string | null }) {
           body="You sell on Shopify. Connect through the Kaviar app; products, stock and orders stay in sync." foot={[tag("About 2 min"), tag("Read-only")]} />
         <Choice on={source === "website"} found={detected === "website" ? "Detected" : null} onClick={() => setPicked("website")} icon={<Icon name="globe" size={19} color="#55534F" />} title="Import from website"
           body="Cafe24, imweb, WooCommerce or any site. Cleo reads your products and photos from it." foot={[tag("About 1 min"), tag("Cafe24 · imweb · Custom")]} />
+        <Choice on={source === "sheet"} found={detected === "sheet" ? "Suggested" : null} onClick={() => setPicked("sheet")} icon={<Icon name="rows" size={19} color="#55534F" />} title="Upload a line sheet"
+          body="Your price list or wholesale sheet. Cleo maps SKUs, costs and prices." foot={[tag("CSV · Excel · PDF · Photo")]} />
         <Choice on={source === "ai"} found={null} onClick={() => setPicked("ai")} icon={<Orb />} title="Kaviar AI"
           body="Not sure? Tell Cleo how you sell, or send her a file — she picks the way with you."
           foot={<span className="row g4 xs i3"><span className="row">{(["catalog", "analyst"] as const).map((k) => <AgentFace key={k} kind={k} size={16} />)}</span>Cleo & Iris</span>} />
@@ -195,6 +207,7 @@ function SourceStep(p: Props & { host: string | null }) {
         <div className="col g12 fill" style={{ padding: 18, minWidth: 0 }}>
           {source === "shopify" && <ShopifyPanel {...p} />}
           {source === "website" && <WebsitePanel {...p} onSheet={() => setSheet({ file: null })} />}
+          {source === "sheet" && <SheetPanel {...p} onSheet={() => setSheet({ file: null })} onCosts={() => setCosts(true)} />}
           {source === "ai" && <Cleo slug={slug} onWay={(w, f) => { if (w === "sheet") setSheet({ file: f }); else setPicked(w === "shopify" ? "shopify" : "website"); }} />}
         </div>
         <div className="col g8" style={{ width: 300, flexShrink: 0, borderLeft: "1px solid var(--line)", padding: 18, background: "var(--tray)" }}>
@@ -205,6 +218,11 @@ function SourceStep(p: Props & { host: string | null }) {
                 <Icon name="check" size={14} color="#1F8A5B" weight="bold" style={{ marginTop: 2 }} />
                 <div className="col"><span className="xs w5 i1">{SCOPE_TEXT[s][0]}</span><span className="xs i3">{SCOPE_TEXT[s][1]}</span></div>
               </div>
+            ))}
+          </> : source === "sheet" ? <>
+            <span className="sm w5">What Cleo does</span>
+            {["Reads CSV, Excel, PDF or a photo", "Maps SKU, cost, wholesale, price and stock", "Shows them before anything is saved"].map((t) => (
+              <div key={t} className="row g8 xs i2" style={{ paddingTop: 8, borderTop: "1px solid var(--line)" }}><Icon name="check" size={13} color="#1F8A5B" weight="bold" />{t}</div>
             ))}
           </> : source === "website" ? <>
             <span className="sm w5">What Cleo found{host ? ` on ${host}` : ""}</span>
@@ -224,6 +242,7 @@ function SourceStep(p: Props & { host: string | null }) {
         </div>
       </div>
       {sheet && <LineSheet {...p} initial={sheet.file} onClose={() => setSheet(null)} />}
+      {costs && <Costs {...p} onSheet={() => { setCosts(false); setSheet({ file: null }); }} onClose={() => setCosts(false)} />}
     </>
   );
 }
@@ -296,6 +315,36 @@ function WebsitePanel(p: Props & { host: string | null; onSheet: () => void }) {
   </>;
 }
 
+function SheetPanel(p: Props & { onSheet: () => void; onCosts: () => void }) {
+  const { slug, products, noCost } = p;
+  const money = (v: number | null) => v == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: p.currency, maximumFractionDigits: v % 1 ? 2 : 0 }).format(v);
+  if (!products.total) return <>
+    <div className="col g8" style={{ padding: 22, alignItems: "center", textAlign: "center", border: "1.5px dashed var(--line-2)", borderRadius: 12 }}>
+      <span className="row center" style={{ width: 40, height: 40, borderRadius: 10, background: "var(--tray)" }}><Icon name="rows" size={18} color="var(--ink-2)" /></span>
+      <span className="sm w5 i1">Your line sheet or price list</span>
+      <span className="xs i3">CSV, Excel, PDF or a photo</span>
+      <button className="btn dark" style={{ marginTop: 4 }} onClick={p.onSheet}><Icon name="upload" size={13} color="#fff" />Upload a line sheet</button>
+    </div>
+  </>;
+  return <>
+    <span className="row between"><span className="sm w5 i1">{plural(products.total, "product")}</span><span className="xs i3">{(products.total - noCost.length).toLocaleString("en-US")} of {products.total.toLocaleString("en-US")} with a cost</span></span>
+    <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
+      {products.top.map((r, i) => (
+        <div key={r.key} className="row g10 sm" style={{ padding: "7px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}>
+          <span className="i1 ell fill">{r.name}{r.variant ? <span className="i3"> · {r.variant}</span> : null}</span>
+          <span className="tnum" style={{ width: 70, textAlign: "right", color: r.cost == null ? "var(--ink-4)" : undefined }}>{r.cost == null ? "No cost" : money(r.cost)}</span>
+          <span className="i2 tnum" style={{ width: 70, textAlign: "right" }}>{money(r.retail)}</span>
+        </div>
+      ))}
+      {products.total > products.top.length && <Link className="row g6 xs lnk" href={`/portal/${slug}/assets`} style={{ padding: "7px 12px", borderTop: "1px solid var(--line)" }}>See all {plural(products.total, "product")}<Icon name="arrow-r" size={11} /></Link>}
+    </div>
+    <div className="row g8">
+      <button className="btn dark" onClick={p.onSheet}><Icon name="upload" size={13} color="#fff" />Upload a line sheet</button>
+      {noCost.length > 0 && <button className="btn" onClick={p.onCosts}><Icon name="receipt" size={13} />Add {plural(noCost.length, "cost")}</button>}
+    </div>
+  </>;
+}
+
 // ---------------------------------------------------------------- 2 · Basics
 
 function BasicsStep(p: Props & { onDone: () => void }) {
@@ -327,15 +376,14 @@ function BasicsStep(p: Props & { onDone: () => void }) {
 // ---------------------------------------------------------------- 3 · Assets
 
 function AssetsStep(p: Props & { host: string | null }) {
-  const [open, setOpen] = useState<"materials" | "socials" | null>(null);
+  const [open, setOpen] = useState<"socials" | null>(null);
   const [busy, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
   const ph = p.scan?.photos;
-  const counts: [string, number][] = [["Logo", p.files.logos], ["Brand book", p.files.books], ["Photos", p.files.photos], ["Videos", p.files.videos]];
   return <>
     <div className="col g8"><span className="eyebrow">Step 3 · Brand assets</span><h1 className="h1">Logo, brand book and photos</h1></div>
     {ph && ph.status === "running" && <div className="card" style={{ padding: 18 }}><Spin>Cleo is picking product photos from {p.host}…</Spin></div>}
-    {ph && ph.urls.length > 0 && (
+    {ph && ph.urls.length > 0 && !ph.kept && (
       <div className="card col g12" style={{ padding: 18 }}>
         <div className="row between">
           <span className="sm w5 i1">{ph.kept ? `${plural(ph.kept, "photo")} kept from ${p.host}` : `${plural(ph.urls.length, "product photo")} found on ${p.host}`}</span>
@@ -349,25 +397,20 @@ function AssetsStep(p: Props & { host: string | null }) {
         {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
       </div>
     )}
-    <div className="card">
-      {counts.map(([k, n]) => (
-        <div key={k} className="today-row" style={{ gridTemplateColumns: "28px minmax(0, 1fr) auto" }}>
-          {n ? <Icon name="check-circle" size={22} weight="fill" color="var(--green)" /> : <span className="row center" style={{ width: 22, height: 22, borderRadius: 99, border: "1.5px solid var(--line-2)" }} />}
-          <span className="sm w5 i1">{k}</span>
-          <span className="xs i3">{n ? plural(n, "file") : "—"}</span>
-        </div>
-      ))}
-      <div className="row between" style={{ padding: "10px 16px", borderTop: "1px solid var(--line)" }}>
-        <span className="xs i3">PNG, JPG, PDF or video</span>
-        <button className="btn dark sm" onClick={() => setOpen("materials")}><Icon name="upload" size={13} />Upload</button>
+    <div className="card" style={{ padding: "4px 16px 10px" }}><MaterialsRows slug={p.slug} files={p.files} /></div>
+    <div className="card" style={{ flexDirection: "row", alignItems: "center", gap: 14, padding: "14px 16px" }}>
+      <div className="col g8 fill" style={{ minWidth: 0 }}>
+        <span className="sm w5 i1">Socials</span>
+        {p.socials.length ? <div className="row g8" style={{ flexWrap: "wrap" }}>
+          {p.socials.map((x) => (
+            <a key={x.url} href={x.url} target="_blank" rel="noreferrer" className="chip" title={x.url}>
+              <SocialMark platform={x.platform} size={18} />{x.read?.name || shownHandle(x.handle) || platformOf(x.platform).name}
+            </a>
+          ))}
+        </div> : <span className="xs i3">Instagram, TikTok, YouTube…</span>}
       </div>
-    </div>
-    <div className="card row g12" style={{ padding: "14px 16px" }}>
-      <Icon name="users" size={18} color="var(--ink-3)" />
-      <div className="col g2 fill"><span className="sm w5 i1">Socials</span><span className="xs i3">{p.socials.length ? p.socials.map((x) => platformOf(x.platform).name).join(" · ") : "Instagram, TikTok, YouTube…"}</span></div>
       <button className="btn sm" onClick={() => setOpen("socials")}>{p.socials.length ? "Edit" : "Add"}</button>
     </div>
-    {open === "materials" && <Materials {...p} onClose={() => setOpen(null)} />}
     {open === "socials" && <Socials {...p} onClose={() => setOpen(null)} />}
   </>;
 }
@@ -418,7 +461,7 @@ function VoiceStep(p: Props & { onDone: () => void }) {
 // ---------------------------------------------------------------- 5 · Review
 
 function ReviewStep(p: Props) {
-  const stepOf: Partial<Record<Step["key"], number>> = { products: 1, voice: 4, materials: 3, socials: 3 };
+  const stepOf: Partial<Record<Step["key"], number>> = { products: 1, costs: 1, voice: 4, materials: 3, socials: 3 };
   return <>
     <div className="col g8"><span className="eyebrow">Step 5 · Review</span><h1 className="h1">{p.brand} is ready</h1>
       <p className="lead">{p.list.filter((s) => s.done).length} of {p.list.length} done. The rest stays on Today.</p></div>

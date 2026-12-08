@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { requireMember } from "@/lib/auth";
 import { getBrand, getConnections } from "@/lib/queries/brands";
 import { counts, steps } from "@/lib/portal/setup";
-import { missingCosts } from "@/lib/portal/products";
+import { listProducts, missingCosts } from "@/lib/portal/products";
 import { scanRunning, voiceOf } from "@/lib/portal/scan";
 import { env } from "@/lib/env";
 import { RefreshWhile, ScanOnce } from "../../[slug]/refresh";
@@ -31,11 +31,12 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
     scan, voice: voiceOf(brand.onboarding?.profile),
   };
   const step = Math.min(5, Math.max(1, Number(q.step) || 1));
+  const all = step === 1 ? await listProducts(brand.id) : [];
   return (
     <>
       <RefreshWhile on={scanRunning(scan) || socials.some((x) => x.status === "reading")} />
       {brand.website && !scan && <ScanOnce slug={slug} />}
-      <SetupWizard {...ctx} step={step} list={steps(brand, c)} category={brand.category} shopifyScopes={env.shopifyConfigured() ? env.shopify().scopes : ["read_orders", "read_products", "read_inventory"]}
+      <SetupWizard {...ctx} step={step} products={{ total: all.length, top: all.slice(0, 5) }} list={steps(brand, c)} category={brand.category} shopifyScopes={env.shopifyConfigured() ? env.shopify().scopes : ["read_orders", "read_products", "read_inventory"]}
         notice={q.connected === "shopify" ? "connected" : typeof q.error === "string" ? "error" : null} />
     </>
   );

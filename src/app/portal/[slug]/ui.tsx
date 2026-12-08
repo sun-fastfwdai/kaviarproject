@@ -12,6 +12,7 @@ import type { BrandGoals } from "@/lib/db/schema";
 import type { Scan, Voice } from "@/lib/portal/scan";
 import { addSocial, askIris, checkSite, importFound, keepPhotos, saveVoice, readSheet, readSite, readSocialAgain, removeMaterial, removeSocial, saveCostList, saveGoals, saveSheet, saveSite, uploadMaterials } from "./actions";
 import { compact, detect, platformOf, type Social, shownHandle } from "@/lib/portal/socials";
+import { SocialMark } from "./social-mark";
 
 type Way = "shopify" | "sheet" | "site";
 export type Shop = { connected: boolean; shop: string | null; products: number };
@@ -546,7 +547,8 @@ const KINDS: { kind: "logo" | "guidelines" | "imagery" | "video"; title: string;
   { kind: "video", title: "Videos", icon: "video", accept: "video/*", key: "videos" },
 ];
 
-export function Materials({ slug, files, onClose }: Ctx & { onClose: () => void }) {
+/** Logo, brand book, photos and videos: what the brand has (and what came from its website), with Upload or Replace. */
+export function MaterialsRows({ slug, files }: { slug: string; files: Files }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
@@ -570,9 +572,7 @@ export function Materials({ slug, files, onClose }: Ctx & { onClose: () => void 
     return plural(n, "file");
   };
   return (
-    <Modal icon={<Icon name="image" size={17} />} title="Brand materials" onClose={onClose}
-      footer={<><span className="fill" /><Link href={`/portal/${slug}/assets?tab=files`} className="btn" onClick={onClose}>All files</Link><button className="btn dark" onClick={onClose}>Done</button></>}>
-      <div className="col">
+    <div className="col">
         {KINDS.map((k, i) => {
           const n = files[k.key] + (added[k.kind] ?? 0);
           return (
@@ -594,6 +594,14 @@ export function Materials({ slug, files, onClose }: Ctx & { onClose: () => void 
         <span className="xs i3" style={{ paddingTop: 6 }}>Up to 4 MB a file</span>
         {err && <div className="notice red" role="alert" style={{ marginTop: 8 }}>{err}</div>}
       </div>
+  );
+}
+
+export function Materials({ slug, files, onClose }: Ctx & { onClose: () => void }) {
+  return (
+    <Modal icon={<Icon name="image" size={17} />} title="Brand materials" onClose={onClose}
+      footer={<><span className="fill" /><Link href={`/portal/${slug}/assets?tab=files`} className="btn" onClick={onClose}>All files</Link><button className="btn dark" onClick={onClose}>Done</button></>}>
+      <MaterialsRows slug={slug} files={files} />
     </Modal>
   );
 }
@@ -622,7 +630,7 @@ function SocialRow({ s, slug, brand, first }: { s: Social; slug: string; brand: 
   const p = platformOf(s.platform);
   return (
     <div className="row g12" style={{ padding: "10px 0", borderTop: first ? undefined : "1px solid var(--line)", alignItems: "flex-start" }}>
-      <span className="row center" style={{ width: 32, height: 32, borderRadius: 8, background: "var(--tray)", flexShrink: 0 }}><Icon name={p.icon} size={17} color="var(--ink)" /></span>
+      <SocialMark platform={s.platform} size={32} />
       <div className="col g2 fill" style={{ minWidth: 0 }}>
         <span className="row g6"><a className="sm w5 i1 ell lnk" href={s.url} target="_blank" rel="noreferrer">{s.read?.name || shownHandle(s.handle) || p.name}</a>{shownHandle(s.handle) && s.read?.name && <span className="xs i3 ell">{s.handle}</span>}</span>
         {s.status === "reading" ? <span className="row g6 xs i3"><Icon name="spinner" size={12} className="spin" />Reading the profile…</span> : s.status === "blocked" ? <span className="xs i3">{p.name} keeps this profile behind a login</span> : s.status === "other" ? <span className="xs" style={{ color: "var(--amber)" }}>Doesn’t look like {brand}’s profile</span> : <>
