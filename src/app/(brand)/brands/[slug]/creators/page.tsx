@@ -19,7 +19,7 @@ export default async function DiscoverPage({ params, searchParams }: PageProps<"
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators" }, { label: "Discover" }]} />
-      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}`} slug={slug} ads={found.ads} more={found.more} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "" }} />
+      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "" }} />
     </>
   );
 }

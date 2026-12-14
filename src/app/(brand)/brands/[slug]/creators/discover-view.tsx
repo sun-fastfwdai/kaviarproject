@@ -24,13 +24,16 @@ export function Platforms({ list, size = 16 }: { list: string[]; size?: number }
 const SHAPES = ["4 / 5", "3 / 4", "9 / 14", "1 / 1"];
 function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () => void }) {
   const [bad, setBad] = useState(false);
-  const pic = Boolean(ad.image) && !bad, kind = ad.kinds.length ? ad.kinds.join(" · ") : ad.format === "other" ? "Ad" : ad.format[0].toUpperCase() + ad.format.slice(1);
+  const [noFrame, setNoFrame] = useState(false);
+  const pic = Boolean(ad.image) && !bad, frame = !pic && Boolean(ad.video) && !noFrame, // a video with no thumbnail shows its own first frame
+    media = { width: "100%", height: "auto", minHeight: 140, maxHeight: 460, objectFit: "cover", display: "block" } as const, kind = ad.kinds.length ? ad.kinds.join(" · ") : ad.format === "other" ? "Ad" : ad.format[0].toUpperCase() + ad.format.slice(1);
   return (
     <div className="col g4">
       <button type="button" className="as-card" onClick={onOpen} aria-label={`Open ${ad.brand || "ad"}`}>
-        {pic ? <img src={ad.image!} alt="" loading="lazy" onError={() => setBad(true)} style={{ height: "auto", minHeight: 140, maxHeight: 460 }} />
+        {pic ? <img src={ad.image!} alt="" loading="lazy" onError={() => setBad(true)} style={media} />
+          : frame ? <video src={`${ad.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} onError={() => setNoFrame(true)} style={media} />
           : <AdFace ad={ad} radius={0} ratio={SHAPES[[...ad.id].reduce((n, c) => n + c.charCodeAt(0), 0) % SHAPES.length]} />}
-        {pic && ad.format === "video" && <span style={{ position: "absolute", left: 10, bottom: 10, width: 28, height: 28, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
+        {(pic || frame) && ad.format === "video" && <span style={{ position: "absolute", left: 10, bottom: 10, width: 28, height: 28, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
         {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
       </button>
       <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || "Advertiser"}</span>{ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}</span>
@@ -40,7 +43,7 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
 
 const STEP = 60; // ads put on the wall at a time
 type Filters = { q: string; format: string; platform: string; days: string };
-export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
+export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters, connected }: { slug: string; ads: RefAd[]; more: More; connected: boolean; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
   const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
@@ -91,7 +94,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
           <Link className="btn" href={`${base}/boards`}><Icon name="squares" size={13} />Boards</Link>
         </div>
 
-        {source !== "live" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{source === "sample" ? "Example ads. Competitors’ real ads show here once the ad library is connected." : "From this brand’s market research: words only. Pictures and videos come with the ad library."}</span><span className="pill" style={{ height: 22 }}>{source === "sample" ? "Sample" : "Words only"}</span></div>}
+        {source !== "live" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{source === "sample" ? (connected ? "Example ads: this brand has no competitors listed yet. Search to see real ads." : "Example ads. Competitors’ real ads show here once the ad library is connected.") : "From this brand’s market research: words only. Pictures and videos come with the ad library."}</span><span className="pill" style={{ height: 22 }}>{source === "sample" ? "Sample" : "Words only"}</span></div>}
 
         <div className="row g8" style={{ flexWrap: "wrap" }}>
           <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
