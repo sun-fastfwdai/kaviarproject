@@ -34,14 +34,15 @@ export function BoardsView({ slug, boards }: { slug: string; boards: Board[] }) 
 
         <div className="row top g12" style={{ overflowX: "auto", paddingBottom: 8 }}>
           {boards.map((b) => (
-            <section key={b.id} className="col g10" style={{ width: 268, flexShrink: 0, padding: 10, borderRadius: 14, background: "var(--tray)", border: "1px solid var(--line)" }}>
+            <section key={b.id} className="col g10" style={{ flex: "1 1 0", minWidth: 268, padding: 10, borderRadius: 14, background: "var(--tray)", border: "1px solid var(--line)" }}>
               <div className="row between g8" style={{ padding: "2px 4px" }}>
                 <span className="row g6"><span className="sm w5 i1">{b.name}</span><span className="xs i3 tnum">{b.ads.length}</span></span>
                 {!b.ads.length && boards.length > 1 && <button type="button" className="btn quiet sm ic" title="Remove board" aria-label={`Remove ${b.name}`} disabled={busy} onClick={() => start(() => removeBoardAction(slug, b.id))}><Icon name="trash" size={13} color="#8B8883" /></button>}
               </div>
               {!b.ads.length && <Link href={base} className="col g4 center" style={{ padding: "22px 10px", borderRadius: 10, border: "1.5px dashed var(--line-2)", alignItems: "center", textAlign: "center" }}><Icon name="plus" size={14} color="#8B8883" /><span className="xs i3">Save an ad from Discover</span></Link>}
+              {b.ads.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(228px, 1fr))", gap: 10 }}>
               {b.ads.map((a) => (
-                <div key={a.id} className="col g8" style={{ padding: 8, borderRadius: 12, background: "#fff", border: "1px solid var(--line)" }}>
+                <div key={a.id} className="col g8" style={{ minWidth: 0, padding: 8, borderRadius: 12, background: "#fff", border: "1px solid var(--line)" }}>
                   <button type="button" onClick={() => { setErr(null); setOpen(a); }} className="row top g10" style={{ textAlign: "left", cursor: "pointer", background: "none", border: 0, padding: 0 }}>
                     <span style={{ width: 64, flexShrink: 0 }}><AdFace ad={{ ...a.ad, hook: null, text: "" }} radius={8} play={false} /></span>
                     <span className="col g4 fill" style={{ minWidth: 0 }}>
@@ -51,11 +52,12 @@ export function BoardsView({ slug, boards }: { slug: string; boards: Board[] }) 
                     </span>
                   </button>
                   <div className="row g6">
-                    {a.briefId ? <Link className="btn sm fill" href={`${base}/briefs/${a.briefId}`} style={{ justifyContent: "center" }}><Icon name="file" size={12} />Open brief</Link>
-                      : <button type="button" className="btn sm fill" disabled={busy} onClick={() => { setOpen(a); brief(a); }} style={{ justifyContent: "center" }}><Icon name="pen" size={12} />Make brief</button>}
-                    <Select size="sm" label="Move to board" width={104} value={b.id} onChange={(v) => { if (v !== b.id) start(() => moveAdAction(slug, a.id, v)); }} items={boards.map((x) => ({ value: x.id, label: x.name }))} />
+                    {a.briefId ? <Link className="btn sm" href={`${base}/briefs/${a.briefId}`} style={{ flexShrink: 0 }}><Icon name="file" size={12} />Open brief</Link>
+                      : <button type="button" className="btn sm" disabled={busy} onClick={() => { setOpen(a); brief(a); }} style={{ flexShrink: 0 }}><Icon name="pen" size={12} />Make brief</button>}
+                    <span className="fill" style={{ minWidth: 0, display: "flex" }}><Select size="sm" label="Move to board" width="100%" value={b.id} onChange={(v) => { if (v !== b.id) start(() => moveAdAction(slug, a.id, v)); }} items={boards.map((x) => ({ value: x.id, label: x.name }))} /></span>
                   </div>
                 </div>))}
+              </div>}
             </section>))}
         </div>
       </div>
