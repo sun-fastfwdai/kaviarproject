@@ -7,6 +7,7 @@ import { Icon } from "../icon";
 import { NavGroup, NavLink } from "./nav-link";
 import { waiting } from "@/lib/growth/flow";
 import { storeWaiting } from "@/lib/seo/run";
+import { reviewCount } from "@/lib/creators/data";
 import { BrandThumb, MemberFoot, Wordmark } from "./parts";
 import { RailLink, SideSwitch } from "./side-switch";
 import Link from "next/link";
@@ -18,18 +19,19 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const member = await requireMember();
   if (member.brands) redirect(`/portal/${slug}`); // brands use the brand portal, never the admin
   const brand = await getBrand(slug);
-  const [thumb, all, wait, store] = await Promise.all([brand.imageUrl ?? brandThumb(brand.id), brandIndex(), waiting(brand.id).catch(() => ({ review: 0, changes: 0 })), storeWaiting(brand.id).catch(() => null)]);
+  const [thumb, all, wait, store, videos] = await Promise.all([brand.imageUrl ?? brandThumb(brand.id), brandIndex(), waiting(brand.id).catch(() => ({ review: 0, changes: 0 })), storeWaiting(brand.id).catch(() => null), reviewCount(brand.id).catch(() => 0)]);
   const builder = Boolean(brand.features?.storeBuilder); // switched on per brand by the Kaviar team, from the Brands list
   const base = `/brands/${slug}`;
   // Brand: who it is and its own pictures. Today: the store's status and what is ready. Campaigns: every campaign, and a new one — a chat
   // with Remy that opens the campaign's ads pipeline (this is where ads are made now). Store: its health and stock. Market: reference.
   const ADS = ["campaigns", "creative", "opportunities", "signals", "plan", "audience", "run", "performance", "optimize", "meta"].map((p) => `${base}/${p}`);
+  const CREATORS = [`${base}/creators`];
   const STORE = ["seo", "inventory", "shopify"].map((p) => `${base}/${p}`);
   const BRAND = ["brand", "assets"].map((p) => `${base}/${p}`);
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/brand`, "Brand", "swatches", BRAND], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/seo`, "Store", "store", STORE],
+    [base, "Overview", "home"], [`${base}/brand`, "Brand", "swatches", BRAND], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/creators`, "Creators", "video", CREATORS], [`${base}/seo`, "Store", "store", STORE],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -70,6 +72,14 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/campaigns`} not={[`${base}/campaigns/new`, `${base}/campaigns/*/create`, `${base}/campaigns/ads`]} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`, `${base}/creative`]} label="All campaigns" />
           <NavLink href={`${base}/campaigns/new`} also={[`${base}/campaigns/*/create`]} label="New campaign" />
           <NavLink href={`${base}/campaigns/ads`} label="Ads" />
+        </NavGroup>
+        {/* Creators: a competitor's ad becomes a brief, the brief goes to creators, their videos come back for review. */}
+        <NavGroup href={`${base}/creators`} match={CREATORS} icon={<Icon name="video" />} label="Creators" count={videos || undefined}>
+          <NavLink href={`${base}/creators`} exact label="Discover" />
+          <NavLink href={`${base}/creators/boards`} label="Boards" />
+          <NavLink href={`${base}/creators/briefs`} label="Briefs" />
+          <NavLink href={`${base}/creators/roster`} label="Creators" />
+          <NavLink href={`${base}/creators/content`} label="Content" count={videos || undefined} />
         </NavGroup>
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
           <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />

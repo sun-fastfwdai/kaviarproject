@@ -13,6 +13,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/seed.ts",
     "team:add": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/team-add.ts",
+    "password:set": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/password-set.ts",
     "sync": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/sync.ts",
     "notes": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/notes.ts"
   },

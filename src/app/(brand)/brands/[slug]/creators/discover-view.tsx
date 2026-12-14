@@ -1,0 +1,103 @@
+"use client";
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Icon } from "@/components/icon";
+import { Modal } from "@/components/modal";
+import { Select } from "@/components/select";
+import { SocialMark } from "@/app/portal/[slug]/social-mark";
+import type { Platform } from "@/lib/portal/socials";
+import type { RefAd } from "@/lib/creators/types";
+import { AdFace, ReadFacts, Said, daysLabel } from "@/components/creators/ad";
+import { makeBrief, saveAdAction } from "./actions";
+
+const MARKS = ["instagram", "tiktok", "facebook", "youtube"];
+export function Platforms({ list, size = 16 }: { list: string[]; size?: number }) {
+  const known = [...new Set(list.map((p) => p.toLowerCase()).map((p) => MARKS.find((m) => p.includes(m))).filter(Boolean))] as Platform[];
+  return known.length ? <span className="row g4">{known.map((p) => <SocialMark key={p} platform={p} size={size} />)}</span> : null;
+}
+
+type Filters = { q: string; format: string; platform: string; days: string };
+export function DiscoverView({ slug, ads, source, credits, saved, filters }: { slug: string; ads: RefAd[]; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
+  const base = `/brands/${slug}/creators`, router = useRouter();
+  const [open, setOpen] = useState<RefAd | null>(null);
+  const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
+  const [busy, start] = useTransition();
+  const [writing, setWriting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState(filters.q);
+  const go = (next: Partial<Filters>) => {
+    const f = { ...filters, q, ...next }, p = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+    router.push(`${base}${p.size ? `?${p}` : ""}`);
+  };
+  const isSaved = (a: RefAd) => saved.includes(a.id) || a.id in kept;
+  const save = (a: RefAd) => start(async () => { setErr(null); const r = await saveAdAction(slug, a); if ("error" in r) setErr(r.error); else setKept((k) => ({ ...k, [a.id]: r.board })); });
+  const brief = (a: RefAd) => { setErr(null); setWriting(true); start(async () => { const r = await makeBrief(slug, a); if ("error" in r) { setErr(r.error); setWriting(false); } else router.push(`${base}/briefs/${r.id}`); }); };
+  const long = ads.filter((a) => (a.days ?? 0) >= 90).length;
+
+  return (
+    <div className="scroll" style={{ padding: "22px 24px 48px" }}>
+      <div className="col g16">
+        <div className="row between g12" style={{ flexWrap: "wrap" }}>
+          <div className="col g2">
+            <h1 className="h2" style={{ fontWeight: 600 }}>Discover</h1>
+            <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
+              {([[String(ads.length), "ads"], [String(long), "running 3 months+"], [String(saved.length + Object.keys(kept).filter((k) => !saved.includes(k)).length), "saved"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
+                <span key={l} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{v}</span><span className="xs i3">{l}</span></span>))}
+            </div>
+          </div>
+          <Link className="btn" href={`${base}/boards`}><Icon name="squares" size={13} />Boards</Link>
+        </div>
+
+        {source !== "live" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{source === "sample" ? "Example ads. Competitors’ real ads show here once the ad library is connected." : "From this brand’s market research: words only. Pictures and videos come with the ad library."}</span><span className="pill" style={{ height: 22 }}>{source === "sample" ? "Sample" : "Words only"}</span></div>}
+
+        <div className="row g8" style={{ flexWrap: "wrap" }}>
+          <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
+            <label className="input sm" style={{ width: 260 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ads: serum, before and after…" aria-label="Search ads" /></label>
+          </form>
+          <Select size="sm" variant="chip" label="Format" prefix="Format" value={filters.format} onChange={(v) => go({ format: v })} items={[{ value: "", label: "Any" }, { value: "video", label: "Video" }, { value: "image", label: "Image" }, { value: "carousel", label: "Carousel" }]} />
+          <Select size="sm" variant="chip" label="Platform" prefix="Platform" value={filters.platform} onChange={(v) => go({ platform: v })} items={[{ value: "", label: "Any" }, { value: "instagram", label: "Instagram" }, { value: "tiktok", label: "TikTok" }, { value: "facebook", label: "Facebook" }]} />
+          <Select size="sm" variant="chip" label="Running" prefix="Running" value={filters.days} onChange={(v) => go({ days: v })} items={[{ value: "", label: "Any time" }, { value: "30", label: "30 days+" }, { value: "90", label: "3 months+" }, { value: "180", label: "6 months+" }]} />
+          {(filters.q || filters.format || filters.platform || filters.days) && <button type="button" className="btn quiet sm" onClick={() => { setQ(""); router.push(base); }}>Clear</button>}
+        </div>
+
+        {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}><span className="sm i2">No ads match</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></div> : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 14 }}>
+            {ads.map((a) => (
+              <button key={a.id} type="button" onClick={() => { setErr(null); setOpen(a); }} className="col g8 hv-card" style={{ textAlign: "left", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}>
+                <div style={{ position: "relative" }}>
+                  <AdFace ad={a} />
+                  {a.days != null && <span className="tnum" style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 6, background: "rgba(18,18,18,.72)", color: "#fff", fontSize: 11, fontWeight: 500 }}>{daysLabel(a.days)}</span>}
+                  {isSaved(a) && <span style={{ position: "absolute", right: 8, bottom: 8, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
+                </div>
+                <div className="col g4" style={{ padding: "0 4px 4px", minWidth: 0 }}>
+                  <span className="row between g6"><span className="sm w5 i1 ell">{a.brand || "Advertiser"}</span><Platforms list={a.platforms} /></span>
+                  <span className="xs i3 ell">{a.kinds.length ? a.kinds.join(" · ") : a.format === "other" ? "Ad" : a.format[0].toUpperCase() + a.format.slice(1)}</span>
+                </div>
+              </button>))}
+          </div>)}
+      </div>
+
+      {open && (
+        <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null].filter(Boolean).join(" · ") || undefined} onClose={() => { if (!writing) setOpen(null); }} width={760}
+          footer={writing ? <span className="row g8 sm i2"><Icon name="spinner" size={14} className="spin" />Remy is writing the brief…</span> : <>
+            {isSaved(open) ? <Link className="btn" href={`${base}/boards`}><Icon name="check" size={13} color="var(--green)" />Saved{kept[open.id] ? ` · ${kept[open.id]}` : ""}</Link> : <button type="button" className="btn" disabled={busy} onClick={() => save(open)}><Icon name="plus" size={13} />Save to board</button>}
+            <span className="fill" />
+            <button type="button" className="btn dark" disabled={busy} onClick={() => brief(open)}><Icon name="pen" size={13} color="#fff" />Make brief</button>
+          </>}>
+          <div className="row top g16" style={{ flexWrap: "wrap" }}>
+            <div style={{ width: 240, flexShrink: 0 }}><AdFace ad={open} controls /></div>
+            <div className="col g12 fill" style={{ minWidth: 260 }}>
+              {open.hook && <div className="col g4"><span className="xs i3">Opens with</span><span className="i1" style={{ fontSize: 16, lineHeight: "22px", fontWeight: 500 }}>{open.hook}</span></div>}
+              <ReadFacts read={open.read} />
+              {open.transcript && <div className="col g6"><span className="xs i3">What it says</span><Said transcript={open.transcript} /></div>}
+              {open.text && <div className="col g4"><span className="xs i3">Caption</span><span className="sm i2" style={{ lineHeight: "20px" }}>{open.text}</span></div>}
+              <div className="row g8" style={{ flexWrap: "wrap" }}><Platforms list={open.platforms} size={20} />{open.cta && <span className="pill" style={{ height: 22 }}>{open.cta}</span>}{open.source === "sample" && <span className="pill" style={{ height: 22 }}>Sample</span>}</div>
+              {err && <div className="notice red" role="alert">{err}</div>}
+            </div>
+          </div>
+        </Modal>)}
+    </div>
+  );
+}

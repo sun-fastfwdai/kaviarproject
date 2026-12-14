@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Onboarding } from "../onboarding/types";
 import type { AdCheck } from "../creative/rubric";
 import type { AdsRead, Evidence, ManualAd, MarketReport, Positioning, RivalAds, Step, TestPlan } from "../research/types";
+import type { BriefBody, BriefTerms, Handle, RefAd, SendEvent, SendStatus, UploadNote, UploadStatus } from "../creators/types";
 import type { Calibration, PanelBody, PanelKind, Persona, Reaction, TestItem, TestResult, TestSource } from "../audience/types";
 import {
   bigint,
@@ -748,4 +749,129 @@ export const storeFixes = pgTable(
     updatedAt: tz("updated_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("store_fixes_key").on(t.brandId, t.key), index("store_fixes_brand").on(t.brandId, t.status)],
+);
+
+// ---------------------------------------------------------------- Creators: people who shoot content from a brief. They sign in to the creator portal, never to Kaviar itself.
+export const creators = pgTable("creators", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  niche: text("niche"),
+  country: text("country"),
+  handles: jsonb("handles").$type<Handle[]>().notNull().default([]),
+  rate: money("rate"), // what they ask per video, in USD
+  address: text("address"), // where a product is shipped
+  isSample: boolean("is_sample").notNull().default(false), // example people shown until the real creator list is connected
+  passwordHash: text("password_hash"), // null until they are invited
+  invitedAt: tz("invited_at"),
+  seenAt: tz("seen_at"),
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
+
+export const creatorSessions = pgTable("creator_sessions", {
+  id: text("id").primaryKey(), // sha256(token)
+  creatorId: uuid("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  expiresAt: tz("expires_at").notNull(),
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
+
+export const creatorBoards = pgTable(
+  "creator_boards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creator_boards_name").on(t.brandId, t.name)],
+);
+
+/** A competitor ad saved for a brand. Its words are kept 30 days at most (the source's terms); its media stay where they are. */
+export const creatorAds = pgTable(
+  "creator_ads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    boardId: uuid("board_id").references(() => creatorBoards.id, { onDelete: "set null" }),
+    adId: text("ad_id").notNull(),
+    ad: jsonb("ad").$type<RefAd>().notNull(),
+    savedBy: uuid("saved_by").references(() => members.id, { onDelete: "set null" }),
+    savedAt: tz("saved_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creator_ads_ad").on(t.brandId, t.adId)],
+);
+
+export const creatorBriefs = pgTable(
+  "creator_briefs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    ad: jsonb("ad").$type<RefAd | null>(),
+    body: jsonb("body").$type<BriefBody>().notNull(),
+    terms: jsonb("terms").$type<BriefTerms>().notNull(),
+    createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("creator_briefs_brand").on(t.brandId, t.updatedAt)],
+);
+
+/** One creator on one brief: where they are, and everything that happened, in order. */
+export const creatorSends = pgTable(
+  "creator_sends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    briefId: uuid("brief_id").notNull().references(() => creatorBriefs.id, { onDelete: "cascade" }),
+    creatorId: uuid("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+    status: text("status").$type<SendStatus>().notNull().default("sent"),
+    fee: money("fee"),
+    events: jsonb("events").$type<SendEvent[]>().notNull().default([]),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creator_sends_one").on(t.briefId, t.creatorId), index("creator_sends_creator").on(t.creatorId)],
+);
+
+/** A file a creator sent for one deliverable. A new version is a new row; the bytes live in storage. */
+export const creatorUploads = pgTable(
+  "creator_uploads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sendId: uuid("send_id").notNull().references(() => creatorSends.id, { onDelete: "cascade" }),
+    slot: integer("slot").notNull(), // which deliverable; -1 is raw footage
+    version: integer("version").notNull().default(1),
+    name: text("name").notNull(),
+    mime: text("mime").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    stored: text("stored"), // the path in storage; null while the bytes sit in `data` (local development)
+    data: bytea("data"),
+    note: text("note"),
+    status: text("status").$type<UploadStatus>().notNull().default("review"),
+    notes: jsonb("notes").$type<UploadNote[]>().notNull().default([]),
+    assetId: uuid("asset_id"), // the brand file made from it once approved
+    createdAt: tz("created_at").notNull().defaultNow(),
+    reviewedAt: tz("reviewed_at"),
+  },
+  (t) => [index("creator_uploads_send").on(t.sendId, t.slot, t.version)],
+);
+
+/** Every email to a creator. Until sending is connected a row is "held": written, shown to the team, not sent. */
+export type CreatorEmailStatus = "held" | "sent" | "delivered" | "opened" | "clicked" | "bounced";
+export const creatorEmails = pgTable(
+  "creator_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    creatorId: uuid("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+    sendId: uuid("send_id").references(() => creatorSends.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"invite" | "reminder" | "changes" | "approved">().notNull(),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: text("status").$type<CreatorEmailStatus>().notNull().default("held"),
+    events: jsonb("events").$type<{ at: string; kind: CreatorEmailStatus }[]>().notNull().default([]),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("creator_emails_send").on(t.sendId), index("creator_emails_creator").on(t.creatorId, t.createdAt)],
 );

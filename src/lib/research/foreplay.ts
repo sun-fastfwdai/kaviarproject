@@ -14,12 +14,13 @@ export const fpReady = () => Boolean(fpKey());
 
 type Card = { image?: string | null; video?: string | null; headline?: string | null; description?: string | null };
 type RawAd = {
-  id?: string; ad_id?: string; brand_id?: string; name?: string; description?: string | null; headline?: string | null; cta_title?: string | null;
+  id?: string; ad_id?: string; brand_id?: string; name?: string; brand_name?: string | null; brand?: { name?: string | null } | null; description?: string | null; headline?: string | null; cta_title?: string | null;
   display_format?: string | null; image?: string | null; video?: string | null; thumbnail?: string | null; full_transcription?: string | null;
   live?: boolean; started_running?: number | string | null; running_duration?: { days?: number } | number | null; publisher_platform?: string[]; link_url?: string | null; cards?: Card[] | null;
   timestamped_transcription?: unknown;
   niches?: string[] | null; categories?: string[] | null; product_category?: string | null; market_target?: string | null; creative_targeting?: string | null;
   emotional_drivers?: Record<string, number> | null; content_filter?: Record<string, number> | string | boolean | null; persona?: { age?: string; gender?: string } | null;
+  time_product_was_mentioned?: number | null; video_duration?: number | null;
 };
 type RawBrand = { id: string; name?: string; url?: string; websites?: string[]; ads_count?: number; active_ads_count?: number };
 /** One competitor ad as Kaviar uses it. Media are Foreplay's links. */
@@ -29,6 +30,9 @@ export type FpAd = {
   cards?: string[]; // a carousel's card pictures, in order
   fid?: string | null; // Foreplay's own id for the ad (its single-ad endpoint wants this one; "id" is Meta's Ad Library id)
   tags?: FpTags | null; // how Foreplay categorises the ad
+  timed?: string | null; // a video's words with the second each line starts at: "3.2s: line", one a line
+  productAt?: number | null; // the second the product is first mentioned
+  seconds?: number | null; // how long the video is
 };
 /**
  * How Foreplay categorises an ad: its niche and product category, the kind of content (testimonial, UGC, promotion, before and after…),
@@ -37,6 +41,9 @@ export type FpAd = {
 export type FpTags = { niches: string[]; category: string | null; market: string | null; targeting: string | null; content: string[]; emotions: string[]; persona: string | null };
 export type FpBrand = { at: string; id: string; name: string; ads: FpAd[] };
 
+let credits: { left: number; at: number } | null = null;
+/** Credits left this month, as Foreplay last reported them on a reply. Null until a call has been made. */
+export const fpCredits = () => credits?.left ?? null;
 let bearer: boolean | null = null; // Foreplay's examples send the key bare; its spec says Bearer — whichever it accepts is kept
 async function get<T>(path: string, params: Record<string, string | number | boolean | string[]>): Promise<T | null> {
   const key = fpKey();
@@ -48,11 +55,24 @@ async function get<T>(path: string, params: Record<string, string | number | boo
     if (r?.status === 401 && bearer == null) continue;
     if (!r?.ok) { if (r) console.error("foreplay", path, r.status, (await r.text().catch(() => "")).slice(0, 160)); return null; }
     bearer = b;
+    const left = Number(r.headers.get("x-credits-remaining") ?? r.headers.get("x-credit-remaining"));
+    if (Number.isFinite(left) && left >= 0) credits = { left, at: Date.now() };
     return (await r.json()) as T;
   }
   return null;
 }
 const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j as { data?: unknown })?.data) ? (j as { data: T[] }).data : []) as T[];
+
+let usage: { left: number; total: number; at: number } | null = null;
+/** Credits left this billing month, asked from Foreplay (a free call), kept ten minutes. */
+export async function fpUsage(): Promise<{ left: number; total: number } | null> {
+  if (usage && Date.now() - usage.at < 600_000) return usage;
+  const j = await get<{ data?: { remaining_credits?: number; total_credits?: number } }>("/api/usage", {}).catch(() => null);
+  const left = j?.data?.remaining_credits, total = j?.data?.total_credits;
+  if (typeof left !== "number") return credits ? { left: credits.left, total: 0 } : null;
+  usage = { left, total: typeof total === "number" ? total : 0, at: Date.now() };
+  return usage;
+}
 
 /** Ad words as people read them: Foreplay's text carries HTML line breaks and entities. */
 export const plainText = (v: string) => v.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, " ").replace(/<[a-z/][^>]*$/i, " ")
@@ -81,6 +101,15 @@ const daysOf = (a: RawAd): number | null => {
   const s = typeof a.started_running === "string" ? Date.parse(a.started_running) : typeof a.started_running === "number" ? (a.started_running < 1e12 ? a.started_running * 1000 : a.started_running) : NaN;
   return Number.isFinite(s) ? Math.max(0, Math.floor((Date.now() - s) / 86_400_000)) : null;
 };
+/** A video's transcript line by line, each with the second it starts at. */
+function timedOf(a: RawAd): string | null {
+  const rows = Array.isArray(a.timestamped_transcription) ? (a.timestamped_transcription as unknown[]) : [];
+  const lines = rows.map((r) => (r && typeof r === "object" ? (r as { startTime?: number; sentence?: string }) : null))
+    .filter((r): r is { startTime: number; sentence: string } => Boolean(r && typeof r.startTime === "number" && typeof r.sentence === "string" && r.sentence.trim()))
+    .map((r) => `${Math.max(0, r.startTime).toFixed(1)}s: ${plainText(r.sentence)}`);
+  return lines.length ? lines.slice(0, 40).join("\n").slice(0, 3000) : null;
+}
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 function toAd(a: RawAd, brand: string): FpAd | null {
   const id = a.ad_id ?? a.id;
   if (!id) return null;
@@ -94,6 +123,7 @@ function toAd(a: RawAd, brand: string): FpAd | null {
     days: daysOf(a), live: a.live !== false, platforms: a.publisher_platform ?? [], link: a.link_url ?? null,
     cards: (a.cards ?? []).map((c) => c.image).filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 8),
     fid: a.id && a.id !== id ? String(a.id) : null, tags: tagsOf(a),
+    timed: timedOf(a), productAt: num(a.time_product_was_mentioned), seconds: num(a.video_duration),
   };
 }
 
@@ -168,4 +198,24 @@ export async function fpAd(id: string): Promise<(FpAd & { timed: string | null }
   if (!a) return null;
   const ad = toAd(a, "");
   return ad ? { ...ad, timed: timed(a.timestamped_transcription) } : null;
+}
+
+export type FpSearch = { q: string; format?: "video" | "image" | "carousel" | null; platform?: string | null; minDays?: number | null };
+/**
+ * Search every advertiser's ads (Discovery): the ones that have run longest first. One credit an ad; the same search is kept a day.
+ * The advertiser's name comes with the ad when Foreplay sends it, else from the page the ad links to.
+ */
+export async function fpDiscover(brandId: string, s: FpSearch): Promise<FpAd[] | null> {
+  if (!fpReady() || !s.q.trim()) return null;
+  const k = `fpdisc:${[s.q.trim().toLowerCase().slice(0, 60), s.format ?? "", s.platform ?? "", s.minDays ?? ""].join("|")}`, was = await read<{ at: string; ads: FpAd[] }>(brandId, k).catch(() => null);
+  if (was?.at && Date.now() - Date.parse(was.at) < 86_400_000) return was.ads ?? [];
+  const j = await get<unknown>("/api/discovery/ads", {
+    query: s.q.trim(), order: "longest_running", live: true, limit: 24,
+    ...(s.format ? { display_format: [s.format] } : {}), ...(s.platform ? { publisher_platform: [s.platform] } : {}), ...(s.minDays ? { running_duration_min_days: s.minDays } : {}),
+  });
+  if (j == null) return null;
+  const host = (u?: string | null) => { try { return u ? new URL(u).hostname.replace(/^www\./, "").split(".")[0] : ""; } catch { return ""; } };
+  const ads = list<RawAd>(j).map((a) => toAd(a, a.brand_name ?? a.brand?.name ?? cap(host(a.link_url)) ?? "")).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
+  await write(brandId, k, { at: new Date().toISOString(), ads } as unknown as Record<string, unknown>);
+  return ads;
 }

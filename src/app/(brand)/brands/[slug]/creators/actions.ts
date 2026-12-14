@@ -1,0 +1,120 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireTeam } from "@/lib/auth";
+import { getBrand } from "@/lib/queries/brands";
+import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, updateBrief, type Sent } from "@/lib/creators/data";
+import { writeBrief } from "@/lib/creators/brief";
+import { addCreator, resetLogin } from "@/lib/creators/roster";
+import type { RefAd } from "@/lib/creators/types";
+
+const fresh = (slug: string) => revalidatePath(`/brands/${slug}/creators`, "layout");
+async function ctx(slug: string) { const me = await requireTeam(); return { me, brand: await getBrand(slug) }; }
+
+const url = z.string().url().startsWith("https://").max(2000).nullable();
+const Ad = z.object({
+  id: z.string().min(1).max(120), fid: z.string().max(120).nullish(), brand: z.string().max(120), text: z.string().max(1200), headline: z.string().max(300).nullable(), cta: z.string().max(60).nullable(),
+  format: z.enum(["image", "video", "carousel", "other"]), image: url, video: url, transcript: z.string().max(3200).nullable(), days: z.number().nullable(), live: z.boolean(),
+  platforms: z.array(z.string().max(30)).max(8), link: url, kinds: z.array(z.string().max(40)).max(6), hook: z.string().max(200).nullable(), source: z.enum(["live", "library", "sample"]), tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  read: z.object({ emotions: z.array(z.string().max(30)).max(5), persona: z.string().max(60).nullable(), targeting: z.string().max(240).nullable(), category: z.string().max(80).nullable(), niches: z.array(z.string().max(40)).max(5), productAt: z.number().min(0).max(3600).nullable(), seconds: z.number().min(0).max(3600).nullable() }).nullish(),
+});
+
+export async function saveAdAction(slug: string, ad: RefAd): Promise<{ board: string } | { error: string }> {
+  const { me, brand } = await ctx(slug), p = Ad.safeParse(ad);
+  if (!p.success) return { error: "That ad couldn’t be saved." };
+  const r = await saveAd(brand.id, me.id, p.data as RefAd);
+  fresh(slug);
+  return r;
+}
+
+/** Remy writes a brief from the ad; the ad is saved to its board on the way. */
+export async function makeBrief(slug: string, ad: RefAd, product?: string | null): Promise<{ id: string } | { error: string }> {
+  const { me, brand } = await ctx(slug), p = Ad.safeParse(ad);
+  if (!p.success) return { error: "That ad couldn’t be read." };
+  await saveAd(brand.id, me.id, p.data as RefAd);
+  const id = await createBrief(brand, me.id, p.data as RefAd, product?.slice(0, 200) || null);
+  fresh(slug);
+  return { id };
+}
+
+export async function moveAdAction(slug: string, id: string, boardId: string) { const { brand } = await ctx(slug); await moveAd(brand.id, id, boardId); fresh(slug); }
+export async function removeAdAction(slug: string, id: string) { const { brand } = await ctx(slug); await removeAd(brand.id, id); fresh(slug); }
+export async function addBoardAction(slug: string, name: string): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug), n = name.trim().slice(0, 40);
+  if (!n) return { error: "Name the board." };
+  await addBoard(brand.id, n); fresh(slug);
+  return {};
+}
+export async function removeBoardAction(slug: string, id: string) { const { brand } = await ctx(slug); await removeBoard(brand.id, id); fresh(slug); }
+
+const line = z.string().trim().max(400);
+const Body = z.object({
+  product: z.object({ name: z.string().trim().max(200), image: z.string().max(2000).nullable() }).nullable(),
+  goal: line, angle: line, keep: z.array(line).max(5).optional(), hooks: z.array(line).max(5),
+  shots: z.array(z.object({ scene: z.string().trim().max(80), see: line, say: line, text: z.string().trim().max(160), seconds: z.number().min(1).max(120) })).max(12),
+  dos: z.array(line).max(8), donts: z.array(line).max(8),
+  deliverables: z.array(z.object({ label: z.string().trim().min(1).max(60), seconds: z.number().min(3).max(600), ratio: z.enum(["9:16", "1:1", "16:9"]) })).min(1).max(5),
+  raw: z.boolean(), caption: line,
+});
+const Terms = z.object({ fee: z.number().min(0).max(1_000_000).nullable(), currency: z.string().length(3), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), usage: z.enum(["organic", "ads"]), usageDays: z.number().int().min(1).max(3650).nullable(), ships: z.boolean() });
+const Brief = z.object({ title: z.string().trim().min(1, "Give the brief a title").max(80), body: Body, terms: Terms });
+export type BriefIn = z.infer<typeof Brief>;
+
+export async function saveBrief(slug: string, id: string, v: BriefIn): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug), p = Brief.safeParse(v);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the brief." };
+  await updateBrief(brand.id, id, p.data);
+  fresh(slug);
+  return {};
+}
+
+/** Remy writes the brief again from the same ad. Nothing is saved until the team presses Save. */
+export async function rewriteBrief(slug: string, id: string): Promise<{ title: string; body: BriefIn["body"] } | { error: string }> {
+  const { brand } = await ctx(slug), b = await getBrief(brand.id, id);
+  if (!b?.ad) return { error: "This brief has no ad to write from." };
+  return writeBrief(brand, b.ad, b.body.product?.name ?? null);
+}
+
+export async function deleteBriefAction(slug: string, id: string) { const { brand } = await ctx(slug); await deleteBrief(brand.id, id); fresh(slug); }
+
+export async function sendAction(slug: string, id: string, creatorIds: string[]): Promise<{ sent: Sent[] } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const ids = z.array(z.string().uuid()).min(1).max(50).safeParse(creatorIds);
+  if (!ids.success) return { error: "Pick at least one creator." };
+  const app = (process.env.APP_URL ?? "").replace(/\/$/, "") || "https://kaviarproject.vercel.app";
+  const sent = await sendBrief(brand, id, ids.data, app);
+  fresh(slug);
+  return { sent };
+}
+
+export async function remindAction(slug: string, sendId: string) { const { brand } = await ctx(slug); await remind(brand.id, sendId); fresh(slug); }
+
+export async function reviewAction(slug: string, uploadId: string, v: { approve: true } | { approve: false; notes: { t: number | null; text: string }[] }): Promise<{ done: "approved" | "changes"; assetId?: string } | { error: string }> {
+  const { me, brand } = await ctx(slug);
+  if (!v.approve && !v.notes.some((n) => n.text.trim())) return { error: "Add a note first." };
+  const r = await reviewUpload(brand, me, uploadId, v);
+  fresh(slug);
+  return r ?? { error: "That video isn’t there any more." };
+}
+
+const NewCreator = z.object({
+  name: z.string().trim().min(1, "Add a name").max(80), email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  niche: z.string().trim().max(40), country: z.string().trim().max(3), rate: z.number().min(0).max(100_000).nullable(), instagram: z.string().trim().max(60), tiktok: z.string().trim().max(60),
+});
+export async function addCreatorAction(slug: string, v: z.infer<typeof NewCreator>): Promise<{ error?: string }> {
+  await ctx(slug);
+  const p = NewCreator.safeParse(v);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the form." };
+  const h = (s: string) => s.replace(/^@/, "").replace(/^https?:\/\/(www\.)?(instagram|tiktok)\.com\/@?/, "").replace(/\/.*$/, "");
+  const handles = [p.data.instagram ? { platform: "instagram", handle: h(p.data.instagram), followers: null } : null, p.data.tiktok ? { platform: "tiktok", handle: h(p.data.tiktok), followers: null } : null].filter((x): x is { platform: string; handle: string; followers: null } => Boolean(x));
+  const r = await addCreator({ name: p.data.name, email: p.data.email, niche: p.data.niche || null, country: p.data.country.toUpperCase() || null, rate: p.data.rate, handles });
+  if ("error" in r) return r;
+  fresh(slug);
+  return {};
+}
+
+/** A new one-time password for a creator who lost theirs. Shown once to the team; only its hash is kept. */
+export async function resetLoginAction(slug: string, creatorId: string): Promise<{ email: string; password: string } | { error: string }> {
+  await ctx(slug);
+  return (await resetLogin(creatorId)) ?? { error: "This creator can’t sign in." };
+}

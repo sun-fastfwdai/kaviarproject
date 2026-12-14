@@ -1,0 +1,26 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getMember } from "@/lib/auth";
+import { getCreator } from "@/lib/creators/auth";
+import { uploadBytes, uploadFile } from "@/lib/creators/data";
+import { viewLink } from "@/lib/creators/files";
+
+/** One uploaded file: for the creator who sent it, and for the Kaviar team. Stored files play from a one-hour link. */
+export async function GET(req: NextRequest, { params }: RouteContext<"/api/creator/file/[id]">) {
+  const { id } = await params;
+  const [creator, member] = await Promise.all([getCreator(), getMember()]);
+  if (!creator && !member) return new NextResponse(null, { status: 401 });
+  const f = await uploadFile(id);
+  const team = Boolean(member && member.brands === null);
+  if (!f || !(team || creator?.id === f.creatorId)) return new NextResponse(null, { status: 404 });
+  if (f.stored) return NextResponse.redirect(await viewLink(f.stored), { status: 302, headers: { "Cache-Control": "private, no-store" } });
+  const data = await uploadBytes(id);
+  if (!data) return new NextResponse(null, { status: 404 });
+  const base = { "Content-Type": f.mime, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=300", "Content-Disposition": `inline; filename="${encodeURIComponent(f.name)}"` };
+  const m = req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
+  if (m && (m[1] || m[2])) {
+    const start = m[1] ? Number(m[1]) : Math.max(0, data.length - Number(m[2])), end = m[1] && m[2] ? Math.min(Number(m[2]), data.length - 1) : data.length - 1;
+    if (start > end || start >= data.length) return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${data.length}` } });
+    return new NextResponse(new Uint8Array(data.subarray(start, end + 1)), { status: 206, headers: { ...base, "Content-Range": `bytes ${start}-${end}/${data.length}`, "Content-Length": String(end - start + 1) } });
+  }
+  return new NextResponse(new Uint8Array(data), { headers: { ...base, "Content-Length": String(data.length) } });
+}
