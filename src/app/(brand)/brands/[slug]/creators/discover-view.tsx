@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- competitor ad pictures, shown from where they live */
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,7 +10,9 @@ import { SocialMark } from "@/app/portal/[slug]/social-mark";
 import type { Platform } from "@/lib/portal/socials";
 import type { RefAd } from "@/lib/creators/types";
 import { AdFace, ReadFacts, Said, daysLabel } from "@/components/creators/ad";
-import { makeBrief, saveAdAction } from "./actions";
+import { Masonry } from "@/components/creators/masonry";
+import type { More } from "@/lib/creators/discover";
+import { makeBrief, moreAdsAction, saveAdAction } from "./actions";
 
 const MARKS = ["instagram", "tiktok", "facebook", "youtube"];
 export function Platforms({ list, size = 16 }: { list: string[]; size?: number }) {
@@ -17,8 +20,27 @@ export function Platforms({ list, size = 16 }: { list: string[]; size?: number }
   return known.length ? <span className="row g4">{known.map((p) => <SocialMark key={p} platform={p} size={size} />)}</span> : null;
 }
 
+/** One ad on the wall: its picture at the shape it was made in, then who ran it and for how long. */
+const SHAPES = ["4 / 5", "3 / 4", "9 / 14", "1 / 1"];
+function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () => void }) {
+  const [bad, setBad] = useState(false);
+  const pic = Boolean(ad.image) && !bad, kind = ad.kinds.length ? ad.kinds.join(" · ") : ad.format === "other" ? "Ad" : ad.format[0].toUpperCase() + ad.format.slice(1);
+  return (
+    <div className="col g4">
+      <button type="button" className="as-card" onClick={onOpen} aria-label={`Open ${ad.brand || "ad"}`}>
+        {pic ? <img src={ad.image!} alt="" loading="lazy" onError={() => setBad(true)} style={{ height: "auto", minHeight: 140, maxHeight: 460 }} />
+          : <AdFace ad={ad} radius={0} ratio={SHAPES[[...ad.id].reduce((n, c) => n + c.charCodeAt(0), 0) % SHAPES.length]} />}
+        {pic && ad.format === "video" && <span style={{ position: "absolute", left: 10, bottom: 10, width: 28, height: 28, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
+        {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
+      </button>
+      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || "Advertiser"}</span>{ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}</span>
+      <span className="row g6"><span className="xs i3 ell fill">{kind}</span><Platforms list={ad.platforms} size={14} /></span>
+    </div>);
+}
+
+const STEP = 60; // ads put on the wall at a time
 type Filters = { q: string; format: string; platform: string; days: string };
-export function DiscoverView({ slug, ads, source, credits, saved, filters }: { slug: string; ads: RefAd[]; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
+export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
   const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
@@ -26,6 +48,25 @@ export function DiscoverView({ slug, ads, source, credits, saved, filters }: { s
   const [writing, setWriting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState(filters.q);
+  const [ads, setAds] = useState(first);
+  const [more, setMore] = useState<More>(firstMore);
+  const [shown, setShown] = useState(STEP);
+  const [credits, setCredits] = useState(firstCredits);
+  const [loading, startMore] = useTransition();
+  const [moreErr, setMoreErr] = useState<string | null>(null);
+  // First the ads already read, then the next page from the ad library.
+  const showMore = () => {
+    if (shown < ads.length) { setShown(shown + STEP); return; }
+    if (!more) return;
+    startMore(async () => {
+      setMoreErr(null);
+      const r = await moreAdsAction(slug, filters, more);
+      if ("error" in r) { setMoreErr(r.error); return; }
+      const have = new Set(ads.map((a) => a.id)), add = r.ads.filter((a) => !have.has(a.id));
+      setAds([...ads, ...add]); setShown(ads.length + Math.min(STEP, add.length)); setMore(r.more);
+      if (r.credits != null) setCredits(r.credits);
+    });
+  };
   const go = (next: Partial<Filters>) => {
     const f = { ...filters, q, ...next }, p = new URLSearchParams();
     for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
@@ -63,20 +104,14 @@ export function DiscoverView({ slug, ads, source, credits, saved, filters }: { s
         </div>
 
         {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}><span className="sm i2">No ads match</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></div> : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 14 }}>
-            {ads.map((a) => (
-              <button key={a.id} type="button" onClick={() => { setErr(null); setOpen(a); }} className="col g8 hv-card" style={{ textAlign: "left", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}>
-                <div style={{ position: "relative" }}>
-                  <AdFace ad={a} />
-                  {a.days != null && <span className="tnum" style={{ position: "absolute", right: 8, top: 8, padding: "2px 7px", borderRadius: 6, background: "rgba(18,18,18,.72)", color: "#fff", fontSize: 11, fontWeight: 500 }}>{daysLabel(a.days)}</span>}
-                  {isSaved(a) && <span style={{ position: "absolute", right: 8, bottom: 8, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
-                </div>
-                <div className="col g4" style={{ padding: "0 4px 4px", minWidth: 0 }}>
-                  <span className="row between g6"><span className="sm w5 i1 ell">{a.brand || "Advertiser"}</span><Platforms list={a.platforms} /></span>
-                  <span className="xs i3 ell">{a.kinds.length ? a.kinds.join(" · ") : a.format === "other" ? "Ad" : a.format[0].toUpperCase() + a.format.slice(1)}</span>
-                </div>
-              </button>))}
-          </div>)}
+          <>
+            <Masonry items={ads.slice(0, shown)} id={(a) => a.id} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
+            {(shown < ads.length || more) && (
+              <div className="col g8" style={{ alignItems: "center", paddingTop: 8 }}>
+                {moreErr && <div className="notice red" role="alert">{moreErr}</div>}
+                <button type="button" className="btn" disabled={loading} onClick={showMore} style={{ minWidth: 132, justifyContent: "center" }}>{loading ? <><Icon name="spinner" size={13} className="spin" />Loading</> : <><Icon name="plus" size={13} />Show more</>}</button>
+              </div>)}
+          </>)}
       </div>
 
       {open && (

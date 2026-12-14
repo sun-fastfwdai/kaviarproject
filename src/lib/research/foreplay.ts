@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { read, write } from "../seo/run";
 
 /**
@@ -39,7 +40,8 @@ export type FpAd = {
  * the emotions it plays on, the persona it shows and who it targets. Foreplay's own analysis — a reading, not a measurement.
  */
 export type FpTags = { niches: string[]; category: string | null; market: string | null; targeting: string | null; content: string[]; emotions: string[]; persona: string | null };
-export type FpBrand = { at: string; id: string; name: string; ads: FpAd[] };
+/** `next` is where the following page starts: null when there is none, missing on a read kept from before pages were followed. */
+export type FpBrand = { at: string; id: string; name: string; ads: FpAd[]; next?: string | null };
 
 let credits: { left: number; at: number } | null = null;
 /** Credits left this month, as Foreplay last reported them on a reply. Null until a call has been made. */
@@ -61,6 +63,8 @@ async function get<T>(path: string, params: Record<string, string | number | boo
   }
   return null;
 }
+/** Where the next page of a list starts, as Foreplay hands it back. Null when the list has ended. */
+const cursorOf = (j: unknown): string | null => { const c = (j as { metadata?: { cursor?: unknown } } | null)?.metadata?.cursor; return c == null || c === "" ? null : String(c).slice(0, 400); };
 const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j as { data?: unknown })?.data) ? (j as { data: T[] }).data : []) as T[];
 
 let usage: { left: number; total: number; at: number } | null = null;
@@ -140,15 +144,31 @@ async function findBrand(name: string, website?: string | null): Promise<RawBran
  * A competitor's ads that have run longest — the ones they kept paying for — with their pictures, videos and transcripts. Kept for three
  * days per brand (about 30 credits each read).
  */
-export async function fpCompetitorAds(brandId: string, name: string, website?: string | null): Promise<FpBrand | null> {
-  if (!fpReady()) return null;
-  const k = `foreplay3:${name.toLowerCase().slice(0, 60)}`, was = await read<FpBrand>(brandId, k).catch(() => null);
+export async function fpCompetitorAds(brandId: string, name: string, website?: string | null, page = 0): Promise<FpBrand | null> {
+  if (!fpReady() || page < 0 || page > 8) return null;
+  const base = `foreplay3:${name.toLowerCase().slice(0, 60)}`, k = page ? `${base}:p${page}` : base, was = await read<FpBrand>(brandId, k).catch(() => null);
   if (was?.at && Date.now() - Date.parse(was.at) < KEEP) return was;
+  // A later page starts where the one before it ended.
+  let id: string | null = null, label = name, cursor: string | null = null;
+  if (page) {
+    let prev = await fpCompetitorAds(brandId, name, website, page - 1);
+    if (prev && prev.next === undefined && page === 1) prev = await firstPage(brandId, base, name, website); // kept from before pages were followed: read again for its end
+    if (!prev?.next) return prev ? { at: prev.at, id: prev.id, name: prev.name, ads: [], next: null } : null;
+    id = prev.id; label = prev.name; cursor = prev.next;
+  } else return firstPage(brandId, base, name, website);
+  const j = await get<unknown>("/api/brand/getAdsByBrandId", { brand_ids: [id], order: "longest_running", limit: 30, cursor });
+  if (j == null) return null;
+  const ads = list<RawAd>(j).map((a) => toAd(a, label)).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
+  const out: FpBrand = { at: new Date().toISOString(), id, name: label, ads, next: list<RawAd>(j).length < 30 ? null : cursorOf(j) };
+  await write(brandId, k, out as unknown as Record<string, unknown>);
+  return out;
+}
+async function firstPage(brandId: string, k: string, name: string, website?: string | null): Promise<FpBrand | null> {
   const b = await findBrand(name, website);
   if (!b?.id) return null;
-  const raw = list<RawAd>(await get("/api/brand/getAdsByBrandId", { brand_ids: [b.id], order: "longest_running", limit: 30 }));
-  const ads = raw.map((a) => toAd(a, b.name ?? name)).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
-  const out: FpBrand = { at: new Date().toISOString(), id: b.id, name: b.name ?? name, ads };
+  const j = await get<unknown>("/api/brand/getAdsByBrandId", { brand_ids: [b.id], order: "longest_running", limit: 30 });
+  const raw = list<RawAd>(j), ads = raw.map((a) => toAd(a, b.name ?? name)).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
+  const out: FpBrand = { at: new Date().toISOString(), id: b.id, name: b.name ?? name, ads, next: raw.length < 30 ? null : cursorOf(j) };
   await write(brandId, k, out as unknown as Record<string, unknown>);
   return out;
 }
@@ -205,17 +225,19 @@ export type FpSearch = { q: string; format?: "video" | "image" | "carousel" | nu
  * Search every advertiser's ads (Discovery): the ones that have run longest first. One credit an ad; the same search is kept a day.
  * The advertiser's name comes with the ad when Foreplay sends it, else from the page the ad links to.
  */
-export async function fpDiscover(brandId: string, s: FpSearch): Promise<FpAd[] | null> {
+export async function fpDiscover(brandId: string, s: FpSearch, cursor?: string | null): Promise<{ ads: FpAd[]; next: string | null } | null> {
   if (!fpReady() || !s.q.trim()) return null;
-  const k = `fpdisc:${[s.q.trim().toLowerCase().slice(0, 60), s.format ?? "", s.platform ?? "", s.minDays ?? ""].join("|")}`, was = await read<{ at: string; ads: FpAd[] }>(brandId, k).catch(() => null);
-  if (was?.at && Date.now() - Date.parse(was.at) < 86_400_000) return was.ads ?? [];
+  const PAGE = 40, at = cursor ? `|${createHash("sha256").update(cursor).digest("hex").slice(0, 16)}` : "";
+  const k = `fpdisc2:${[s.q.trim().toLowerCase().slice(0, 60), s.format ?? "", s.platform ?? "", s.minDays ?? ""].join("|")}${at}`, was = await read<{ at: string; ads: FpAd[]; next: string | null }>(brandId, k).catch(() => null);
+  if (was?.at && Date.now() - Date.parse(was.at) < 86_400_000) return { ads: was.ads ?? [], next: was.next ?? null };
   const j = await get<unknown>("/api/discovery/ads", {
-    query: s.q.trim(), order: "longest_running", live: true, limit: 24,
+    query: s.q.trim(), order: "longest_running", live: true, limit: PAGE, ...(cursor ? { cursor } : {}),
     ...(s.format ? { display_format: [s.format] } : {}), ...(s.platform ? { publisher_platform: [s.platform] } : {}), ...(s.minDays ? { running_duration_min_days: s.minDays } : {}),
   });
   if (j == null) return null;
   const host = (u?: string | null) => { try { return u ? new URL(u).hostname.replace(/^www\./, "").split(".")[0] : ""; } catch { return ""; } };
   const ads = list<RawAd>(j).map((a) => toAd(a, a.brand_name ?? a.brand?.name ?? cap(host(a.link_url)) ?? "")).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
-  await write(brandId, k, { at: new Date().toISOString(), ads } as unknown as Record<string, unknown>);
-  return ads;
+  const next = list<RawAd>(j).length < PAGE ? null : cursorOf(j);
+  await write(brandId, k, { at: new Date().toISOString(), ads, next } as unknown as Record<string, unknown>);
+  return { ads, next };
 }

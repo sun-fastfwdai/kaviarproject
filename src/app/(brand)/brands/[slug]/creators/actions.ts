@@ -7,6 +7,7 @@ import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd,
 import { writeBrief } from "@/lib/creators/brief";
 import { addCreator, resetLogin } from "@/lib/creators/roster";
 import type { RefAd } from "@/lib/creators/types";
+import { discoverMore, type More } from "@/lib/creators/discover";
 
 const fresh = (slug: string) => revalidatePath(`/brands/${slug}/creators`, "layout");
 async function ctx(slug: string) { const me = await requireTeam(); return { me, brand: await getBrand(slug) }; }
@@ -18,6 +19,19 @@ const Ad = z.object({
   platforms: z.array(z.string().max(30)).max(8), link: url, kinds: z.array(z.string().max(40)).max(6), hook: z.string().max(200).nullable(), source: z.enum(["live", "library", "sample"]), tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   read: z.object({ emotions: z.array(z.string().max(30)).max(5), persona: z.string().max(60).nullable(), targeting: z.string().max(240).nullable(), category: z.string().max(80).nullable(), niches: z.array(z.string().max(40)).max(5), productAt: z.number().min(0).max(3600).nullable(), seconds: z.number().min(0).max(3600).nullable() }).nullish(),
 });
+
+const MoreIn = z.object({
+  f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable() }),
+  more: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400) }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]),
+});
+/** Discover › Show more: the next ads for the same search or the same competitors. */
+export async function moreAdsAction(slug: string, f: { q: string; format: string; platform: string; days: string }, more: NonNullable<More>): Promise<{ ads: RefAd[]; more: More; credits: number | null } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const p = MoreIn.safeParse({ f: { q: f.q.trim(), format: f.format || null, platform: f.platform || null, minDays: Number(f.days) || null }, more });
+  if (!p.success) return { error: "Couldn’t load more ads." };
+  const r = await discoverMore(brand, p.data.f, p.data.more).catch(() => null);
+  return r ?? { error: "Couldn’t load more ads. Try again." };
+}
 
 export async function saveAdAction(slug: string, ad: RefAd): Promise<{ board: string } | { error: string }> {
   const { me, brand } = await ctx(slug), p = Ad.safeParse(ad);
