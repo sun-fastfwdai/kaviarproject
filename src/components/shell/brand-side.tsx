@@ -73,13 +73,12 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/campaigns/new`} also={[`${base}/campaigns/*/create`]} label="New campaign" />
           <NavLink href={`${base}/campaigns/ads`} label="Ads" />
         </NavGroup>
-        {/* Creators: a competitor's ad becomes a brief, the brief goes to creators, their videos come back for review. */}
+        {/* Creators: Creative Studio finds the references and writes briefs. A campaign runs those briefs. The pool is the people. The library is what they sent back. */}
         <NavGroup href={`${base}/creators`} match={CREATORS} icon={<Icon name="video" />} label="Creators" count={videos || undefined}>
-          <NavLink href={`${base}/creators`} exact label="Discover" />
-          <NavLink href={`${base}/creators/boards`} label="Boards" />
-          <NavLink href={`${base}/creators/briefs`} label="Briefs" />
-          <NavLink href={`${base}/creators/roster`} label="Creators" />
-          <NavLink href={`${base}/creators/content`} label="Content" count={videos || undefined} />
+          <NavLink href={`${base}/creators`} label="Creative Studio" not={[`${base}/creators/campaigns`, `${base}/creators/roster`, `${base}/creators/content`]} />
+          <NavLink href={`${base}/creators/campaigns`} label="Creator Campaigns" />
+          <NavLink href={`${base}/creators/roster`} label="Creator Pool" />
+          <NavLink href={`${base}/creators/content`} label="Content Library" count={videos || undefined} />
         </NavGroup>
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
           <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />

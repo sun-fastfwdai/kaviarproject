@@ -110,7 +110,7 @@ export function BrandsTable({ brands, canRemove = false, canSet = false }: { bra
             <div className="td num i1" style={{ width: 96 }}>{b.revenue}</div>
             <div className="td" style={{ width: 56 }}>{b.owner ? <span className="av k" title={b.owner}>{initials(b.owner)}</span> : <span className="i4">—</span>}</div>
             <div className="td" style={{ flex: 1.3 }}><div className="col" style={{ minWidth: 0 }}><span className="sm i1 ell">{b.activity}</span><span className="xs i3">{b.activityAt}</span></div></div>
-            <div className="td" style={{ width: 110, justifyContent: "flex-end", gap: 4 }}><span className="btn sm">Open →</span>{!b.isSample || canRemove ? <RowMenu slug={b.slug} name={b.name} canRemove={canRemove} canSet={canSet} features={b.features} /> : null}</div>
+            <div className="td" style={{ width: 148, flexShrink: 0, justifyContent: "flex-end", gap: 4 }}><span className="btn sm">Open →</span>{!b.isSample || canRemove ? <RowMenu slug={b.slug} name={b.name} canRemove={canRemove} canSet={canSet} features={b.features} /> : null}</div>
           </Link>
         ))}
         {list.length === 0 && <div className="sm i3" style={{ padding: 18 }}>No brands match</div>}

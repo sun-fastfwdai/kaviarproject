@@ -4,8 +4,10 @@ import { z } from "zod";
 import { requireTeam } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, updateBrief, type Sent } from "@/lib/creators/data";
+import { addInfluencer, assignBrief, createKayCampaign } from "@/lib/creators/kay";
 import { writeBrief } from "@/lib/creators/brief";
-import { addCreator, resetLogin } from "@/lib/creators/roster";
+import { resetLogin } from "@/lib/creators/roster";
+import { enlist } from "@/lib/creators/pool";
 import type { RefAd } from "@/lib/creators/types";
 import { discoverMore, type More } from "@/lib/creators/discover";
 
@@ -31,6 +33,27 @@ export async function moreAdsAction(slug: string, f: { q: string; format: string
   if (!p.success) return { error: "Couldn’t load more ads." };
   const r = await discoverMore(brand, p.data.f, p.data.more).catch(() => null);
   return r ?? { error: "Couldn’t load more ads. Try again." };
+}
+
+/** A Kay campaign: one campaigns row and its brief. Not a Creative Studio brief. */
+export async function createCampaignAction(slug: string, v: { name: string; product: string; goal: string; budget: number; weeks: number; offer: "gifted" | "paid" | "paid_affiliate"; fee: number | null }): Promise<{ id: string } | { error: string }> {
+  const { me, brand } = await ctx(slug);
+  const name = v.name.trim().slice(0, 80);
+  const product = v.product.trim().slice(0, 120);
+  if (!name || !product || !(v.budget > 0) || ![2, 4, 6, 8].includes(v.weeks)) return { error: "Add a product, a budget, and a length." };
+  if (!["videos", "views", "gmv", "profit"].includes(v.goal) || !["gifted", "paid", "paid_affiliate"].includes(v.offer)) return { error: "Pick a goal and how you’ll work with creators." };
+  const id = await createKayCampaign(brand.id, me.id, { ...v, name, product, fee: v.offer === "gifted" ? null : v.fee });
+  fresh(slug);
+  return { id };
+}
+
+/** Put a Creative Studio brief on a campaign, or take it off. */
+export async function assignBriefAction(slug: string, campaignId: string, briefId: string | null): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  const ok = z.string().uuid().safeParse(campaignId).success && (briefId === null || z.string().uuid().safeParse(briefId).success);
+  if (!ok || !(await assignBrief(brand.id, campaignId, briefId))) return { error: "That brief couldn’t be assigned." };
+  fresh(slug);
+  return {};
 }
 
 export async function saveAdAction(slug: string, ad: RefAd): Promise<{ board: string } | { error: string }> {
@@ -93,10 +116,12 @@ export async function deleteBriefAction(slug: string, id: string) { const { bran
 
 export async function sendAction(slug: string, id: string, creatorIds: string[]): Promise<{ sent: Sent[] } | { error: string }> {
   const { brand } = await ctx(slug);
-  const ids = z.array(z.string().uuid()).min(1).max(50).safeParse(creatorIds);
+  const ids = z.array(z.string().regex(/^(roster:)?[0-9a-f-]{36}$/i)).min(1).max(50).safeParse(creatorIds);
   if (!ids.success) return { error: "Pick at least one creator." };
+  const people = await enlist(ids.data); // someone picked from the roster becomes a creator with a sign-in
+  if (!people.length) return { error: "Those creators have no email." };
   const app = (process.env.APP_URL ?? "").replace(/\/$/, "") || "https://kaviarproject.vercel.app";
-  const sent = await sendBrief(brand, id, ids.data, app);
+  const sent = await sendBrief(brand, id, people, app);
   fresh(slug);
   return { sent };
 }
@@ -121,7 +146,7 @@ export async function addCreatorAction(slug: string, v: z.infer<typeof NewCreato
   if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the form." };
   const h = (s: string) => s.replace(/^@/, "").replace(/^https?:\/\/(www\.)?(instagram|tiktok)\.com\/@?/, "").replace(/\/.*$/, "");
   const handles = [p.data.instagram ? { platform: "instagram", handle: h(p.data.instagram), followers: null } : null, p.data.tiktok ? { platform: "tiktok", handle: h(p.data.tiktok), followers: null } : null].filter((x): x is { platform: string; handle: string; followers: null } => Boolean(x));
-  const r = await addCreator({ name: p.data.name, email: p.data.email, niche: p.data.niche || null, country: p.data.country.toUpperCase() || null, rate: p.data.rate, handles });
+  const r = await addInfluencer({ name: p.data.name, email: p.data.email, niche: p.data.niche || null, country: p.data.country.toUpperCase() || null, handles });
   if ("error" in r) return r;
   fresh(slug);
   return {};

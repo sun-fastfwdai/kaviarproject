@@ -6,7 +6,7 @@ import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import type { BriefView as Brief, SendView, Sent } from "@/lib/creators/data";
-import type { CreatorRow } from "@/lib/creators/roster";
+import type { PoolRow as CreatorRow } from "@/lib/creators/pool";
 import { SEND, STAGES, STEPS, followersShort, stepIndex, type BriefBody, type BriefTerms, type Shot } from "@/lib/creators/types";
 import { AdFace, Said, daysLabel } from "@/components/creators/ad";
 import { Platforms } from "../../discover-view";
@@ -42,6 +42,7 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
   const rewrite = () => { setErr(null); setRewriting(true); start(async () => { const r = await rewriteBrief(slug, brief.id); setRewriting(false); if ("error" in r) setErr(r.error); else { setTitle(r.title); setBody(r.body); } }); };
   const lines = (v: string) => v.split("\n").map((l) => l.replace(/^[-•]\s*/, ""));
   const review = brief.sends.filter((s) => s.status === "submitted").length;
+  const ready = Boolean(brief.ad) && brief.body.hooks.some((h) => h.trim()) && brief.body.shots.some((s) => s.see.trim() || s.say.trim());
 
   return (
     <div className="scroll" style={{ padding: "22px 24px 96px" }}>
@@ -55,8 +56,9 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
             </div>
           </div>
           <div className="row g8">
+            <Link className="btn" href={`/brands/${slug}/creators/campaigns`}>Creator campaigns</Link>
             <button type="button" className="btn quiet ic" title="Delete brief" aria-label="Delete brief" onClick={() => setDel(true)}><Icon name="trash" size={14} /></button>
-            <button type="button" className="btn dark" disabled={busy || dirty} title={dirty ? "Save the brief first" : undefined} onClick={() => setSending(true)}><Icon name="arrow-ur" size={13} color="#fff" />Send to creators</button>
+            <button type="button" className="btn dark" disabled={busy || dirty || !ready} title={!ready ? "Write this from an ad in Discover first" : dirty ? "Save the brief first" : undefined} onClick={() => setSending(true)}><Icon name="arrow-ur" size={13} color="#fff" />Send to creators</button>
           </div>
         </div>
 
@@ -64,6 +66,13 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
           <button type="button" className={`tab${tab === "brief" ? " on" : ""}`} onClick={() => setTab("brief")}>Brief</button>
           <button type="button" className={`tab${tab === "creators" ? " on" : ""}`} onClick={() => setTab("creators")}>Creators<span className="n">{brief.sends.length}</span>{review > 0 && <span className="pill amber" style={{ height: 18, fontSize: 11 }}>{review} to review</span>}</button>
         </div>
+        {!ready && (
+          <div className="notice" style={{ alignItems: "center" }}>
+            <Icon name="info" size={15} color="#8B8883" />
+            <span className="fill">Needs an ad, an opening line and a shot before it can be sent.</span>
+            <Link className="btn sm" href={base}>Discover</Link>
+          </div>
+        )}
         {err && <div className="notice red" role="alert">{err}</div>}
 
         {tab === "brief" ? (
@@ -138,7 +147,7 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
               </Card>
             </div>
           </div>
-        ) : <Creators slug={slug} brief={brief} onSend={() => setSending(true)} canSend={!dirty} />}
+        ) : <Creators slug={slug} brief={brief} onSend={() => setSending(true)} canSend={!dirty && ready} />}
       </div>
 
       {dirty && (
@@ -262,7 +271,7 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
           <Select size="sm" variant="chip" label="Niche" prefix="Niche" value={niche} onChange={setNiche} items={[{ value: "", label: "Any" }, ...niches.map((n) => ({ value: n, label: n }))]} />
         </div>
         <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "auto", maxHeight: 360 }}>
-          {shown.map((c, i) => { const there = on.has(c.id), sel = picked.includes(c.id), top = [...c.handles].sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0))[0]; return (
+          {shown.slice(0, 100).map((c, i) => { const there = on.has(c.id), sel = picked.includes(c.id), top = [...c.handles].sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0))[0]; return (
             <button key={c.id} type="button" disabled={there} onClick={() => toggle(c.id)} className="row g10 hv" style={{ padding: "8px 12px", borderTop: i ? "1px solid var(--line)" : undefined, textAlign: "left", background: sel ? "var(--tray)" : "none", border: 0, borderTopStyle: "solid", cursor: there ? "default" : "pointer", opacity: there ? 0.5 : 1 }}>
               <span className={`check${sel || there ? " on" : ""}`}>{(sel || there) && <Icon name="check" size={10} color="#fff" weight="bold" />}</span>
               <span className="col fill" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}</span><span className="xs i3 ell">{[c.niche, c.country].filter(Boolean).join(" · ")}{there ? " · on this brief" : ""}</span></span>
@@ -270,6 +279,7 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
               <span className="sm tnum i2" style={{ width: 54, textAlign: "right" }}>{c.rate != null ? `$${c.rate}` : "—"}</span>
             </button>); })}
           {!shown.length && <span className="sm i3" style={{ padding: 16, textAlign: "center" }}>No creators match</span>}
+          {shown.length > 100 && <span className="xs i3 tnum" style={{ padding: "10px 12px", borderTop: "1px solid var(--line)" }}>100 of {shown.length.toLocaleString("en-US")} · search to narrow</span>}
         </div>
         {err && <div className="notice red" role="alert">{err}</div>}
       </div>

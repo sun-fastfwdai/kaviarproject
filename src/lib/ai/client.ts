@@ -29,6 +29,22 @@ const api = () => (client ??= new Anthropic({ maxRetries: 2, timeout: 120_000 })
 
 export const aiReady = () => env.aiConfigured();
 
+/** Why the last `ask` returned null, in words a person can act on. Null after a successful call. */
+let failure: string | null = null;
+export const aiFailure = () => failure;
+function note(msg: string | null) { failure = msg; }
+
+/** A model failure, in words a person can act on. Plain errors pass through. */
+export function describeAiError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  if (e instanceof Anthropic.AuthenticationError || /invalid x-api-key|authentication_error/i.test(raw)) return "The AI isn’t connected right now. Tell the Kaviar team.";
+  if (e instanceof Anthropic.RateLimitError || /rate_limit/i.test(raw)) return "The AI is busy. Wait a moment and try again.";
+  if (/credit balance/i.test(raw)) return "The AI account is out of credit. Tell the Kaviar team.";
+  if (e instanceof Anthropic.APIError || /^\d{3}\s*\{/.test(raw)) return "Iris couldn’t finish. Try again.";
+  const one = raw.replace(/\s+/g, " ").trim();
+  return one.slice(0, 220) || "Iris couldn’t finish. Try again.";
+}
+
 export type Block = Anthropic.Beta.BetaContentBlockParam;
 
 /**
@@ -39,7 +55,8 @@ export type Block = Anthropic.Beta.BetaContentBlockParam;
 export async function ask<S extends z.ZodType>(agent: Agent, opts: {
   system: string; content: string | Block[]; schema: S; effort?: Effort; maxTokens?: number;
 }): Promise<z.infer<S> | null> {
-  if (!aiReady()) return null;
+  if (!aiReady()) { note("The AI isn’t connected right now. Tell the Kaviar team."); return null; }
+  note(null);
   const cfg = AGENTS[agent];
   try {
     const res = await api().beta.messages.parse({
@@ -50,9 +67,12 @@ export async function ask<S extends z.ZodType>(agent: Agent, opts: {
       output_config: { effort: opts.effort ?? cfg.effort, format: betaZodOutputFormat(opts.schema) },
       ...(cfg.model === "claude-haiku-5-5" ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
     });
-    if (res.stop_reason === "refusal") return null;
-    return (res.parsed_output ?? null) as z.infer<S> | null;
+    if (res.stop_reason === "refusal") { note("Iris declined this read. Try again."); return null; }
+    const parsed = (res.parsed_output ?? null) as z.infer<S> | null;
+    if (!parsed) note("Iris returned nothing. Try again.");
+    return parsed;
   } catch (e) {
+    note(describeAiError(e));
     if (e instanceof Anthropic.AuthenticationError) console.error(`[ai:${agent}] the Claude API key was rejected`);
     else if (e instanceof Anthropic.RateLimitError) console.warn(`[ai:${agent}] rate limited`);
     else if (e instanceof Anthropic.APIError) console.error(`[ai:${agent}] API error ${e.status}`, e.message);

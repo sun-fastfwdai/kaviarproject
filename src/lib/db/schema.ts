@@ -51,6 +51,12 @@ export const brands = pgTable("brands", {
   website: text("website"),
   currency: text("currency").notNull().default("USD"),
   timezone: text("timezone").notNull().default("UTC"),
+  // Cold first touches this brand may send per local day, shared across every mailbox assigned to it.
+  dailySendLimit: integer("daily_send_limit").notNull().default(30),
+  // Minutes between first-touch bursts. Replies are not paced by this.
+  sendEveryMinutes: integer("send_every_minutes").notNull().default(10),
+  // How many first touches may leave in one burst. 1 is one email every N minutes.
+  sendsPerBurst: integer("sends_per_burst").notNull().default(1),
   imageUrl: text("image_url"),
   isSample: boolean("is_sample").notNull().default(false),
   deletedAt: tz("deleted_at"), // removed by an owner; data is purged in the background
@@ -874,4 +880,419 @@ export const creatorEmails = pgTable(
     createdAt: tz("created_at").notNull().defaultNow(),
   },
   (t) => [index("creator_emails_send").on(t.sendId), index("creator_emails_creator").on(t.creatorId, t.createdAt)],
+);
+
+// ---------------------------------------------------------------- Kay & Co creator system. Roster and campaigns live here; Creative Studio briefs stay in creator_briefs.
+const stamp = (name: string) => timestamp(name, { withTimezone: false, mode: "date" });
+const dec = (name: string, precision: number, scale: number) => numeric(name, { precision, scale, mode: "number" });
+
+export const influencers = pgTable(
+  "influencers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    handle: text("handle").notNull(),
+    platform: text("platform").notNull(),
+    name: text("name"),
+    email: text("email"),
+    contactMethods: jsonb("contact_methods"),
+    followers: integer("followers").notNull().default(0),
+    engagementRate: dec("engagement_rate", 5, 2),
+    niche: text("niche").array(),
+    audienceDemographics: jsonb("audience_demographics"),
+    externalRef: text("external_ref"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    imageUrl: text("image_url"),
+    isVerified: boolean("is_verified"),
+    locationCity: text("location_city"),
+    locationCountry: text("location_country"),
+    platformAccountType: text("platform_account_type"),
+    profileUrl: text("profile_url"),
+    workPlatformId: text("work_platform_id"),
+    kalodataCreatorId: text("kalodata_creator_id"),
+  },
+  (t) => [uniqueIndex("influencers_platform_handle").on(t.platform, t.handle), index("influencers_platform").on(t.platform), index("influencers_followers").on(t.followers), index("influencers_kalodata").on(t.kalodataCreatorId)],
+);
+
+export const tiktokKalodataCreators = pgTable(
+  "tiktok_kalodata_creators",
+  {
+    creatorId: text("creator_id").primaryKey(),
+    username: text("username").notNull(),
+    nickname: text("nickname").notNull().default(""),
+    followers: integer("followers"),
+    revenue: dec("revenue", 14, 2),
+    revenueGrowthRate: dec("revenue_growth_rate", 12, 4),
+    contentViews: bigint("content_views", { mode: "number" }),
+    salesVolume: bigint("sales_volume", { mode: "number" }),
+    videoRevenue: dec("video_revenue", 14, 2),
+    liveRevenue: dec("live_revenue", 14, 2),
+    level: integer("level").notNull().default(0),
+    sourceRange: text("source_range").notNull(),
+    firstRange: text("first_range").notNull(),
+    lastRange: text("last_range").notNull(),
+    pulledAt: stamp("pulled_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    email: text("email"),
+    rank: jsonb("rank"),
+    region: text("region").notNull().default("US"),
+  },
+  (t) => [index("tiktok_kalodata_creators_username").on(t.username), index("tiktok_kalodata_creators_level").on(t.level)],
+);
+
+export const kayCampaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    agencyId: uuid("agency_id"),
+    createdBy: uuid("created_by"),
+    name: text("name").notNull(),
+    stage: text("stage").notNull().default("draft"),
+    status: text("status").notNull().default("active"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    playbook: text("playbook").notNull().default("product_seeding"),
+    callSchedulingUrl: text("call_scheduling_url"),
+    firstTouchTemplate: jsonb("first_touch_template"),
+  },
+  (t) => [index("campaigns_brand").on(t.brandId), index("campaigns_stage").on(t.stage), index("campaigns_status").on(t.status)],
+);
+
+export const kayCampaignBriefs = pgTable("campaign_briefs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  campaignId: uuid("campaign_id").notNull().unique().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+  objective: text("objective"),
+  targetAudience: jsonb("target_audience"),
+  productInfo: jsonb("product_info"),
+  contentGuidelines: text("content_guidelines"),
+  timeline: jsonb("timeline"),
+  budget: dec("budget", 14, 2),
+  platformRequirements: jsonb("platform_requirements"),
+  deliverables: jsonb("deliverables"),
+  ready: boolean("ready").notNull().default(false),
+  createdAt: stamp("created_at").notNull().defaultNow(),
+  updatedAt: stamp("updated_at").notNull().defaultNow(),
+  postingRequirements: jsonb("posting_requirements"),
+  usageRights: jsonb("usage_rights"),
+  compensation: jsonb("compensation"),
+  intake: jsonb("intake"),
+  proposal: jsonb("proposal"),
+  /** Kaviar Creative Studio brief this campaign runs, when one was assigned. */
+  studioBriefId: uuid("studio_brief_id").references(() => creatorBriefs.id, { onDelete: "set null" }),
+});
+
+export const campaignForms = pgTable("campaign_forms", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  campaignId: uuid("campaign_id").notNull().unique().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+  token: text("token").notNull().unique(),
+  title: text("title"),
+  compensation: jsonb("compensation"),
+  requirements: jsonb("requirements"),
+  fields: jsonb("fields"),
+  active: boolean("active").notNull().default(true),
+  sentAt: stamp("sent_at"),
+  createdAt: stamp("created_at").notNull().defaultNow(),
+  updatedAt: stamp("updated_at").notNull().defaultNow(),
+  copy: jsonb("copy"),
+  products: jsonb("products"),
+  inviteSecret: text("invite_secret"),
+});
+
+export const campaignInfluencers = pgTable(
+  "campaign_influencers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    influencerId: uuid("influencer_id").notNull().references(() => influencers.id, { onDelete: "cascade" }),
+    matchScore: dec("match_score", 5, 2),
+    stage: text("stage").notNull().default("sourced"),
+    approvalStatus: text("approval_status").notNull().default("pending"),
+    contactStatus: text("contact_status").notNull().default("not_contacted"),
+    lastContactedAt: stamp("last_contacted_at"),
+    applicationData: jsonb("application_data"),
+    appliedAt: stamp("applied_at"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("campaign_influencers_one").on(t.campaignId, t.influencerId), index("campaign_influencers_campaign").on(t.campaignId), index("campaign_influencers_stage").on(t.stage)],
+);
+
+export const campaignInfluencerDeals = pgTable(
+  "campaign_influencer_deals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().unique().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    agreementStatus: text("agreement_status").notNull().default("none"),
+    offeredCompensation: jsonb("offered_compensation"),
+    negotiatedCompensation: jsonb("negotiated_compensation"),
+    formUrl: text("form_url"),
+    formToken: text("form_token").unique(),
+    formSentAt: stamp("form_sent_at"),
+    formCompletedAt: stamp("form_completed_at"),
+    timelineOk: boolean("timeline_ok"),
+    timelineNote: text("timeline_note"),
+    metadata: jsonb("metadata"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("campaign_influencer_deals_status").on(t.agreementStatus)],
+);
+
+export const shipments = pgTable(
+  "shipments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().unique().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    carrier: text("carrier"),
+    trackingNumber: text("tracking_number"),
+    address: jsonb("address"),
+    addressStatus: text("address_status").notNull().default("unverified"),
+    deliveryStatus: text("delivery_status").notNull().default("pending"),
+    shippedAt: stamp("shipped_at"),
+    deliveredAt: stamp("delivered_at"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    product: text("product"),
+  },
+  (t) => [index("shipments_delivery").on(t.deliveryStatus)],
+);
+
+export const contentPosts = pgTable(
+  "content_posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(),
+    deadline: date("deadline"),
+    status: text("status").notNull().default("pending"),
+    postUrl: text("post_url"),
+    engagementSnapshot: jsonb("engagement_snapshot"),
+    rightsCleared: boolean("rights_cleared").notNull().default(false),
+    storageAssetKey: text("storage_asset_key"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("content_posts_influencer").on(t.campaignInfluencerId)],
+);
+
+export const creatorScores = pgTable(
+  "creator_scores",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull().default(""),
+    modelVersion: text("model_version").notNull(),
+    winProbability: dec("win_probability", 6, 4),
+    expectedContribution: dec("expected_contribution", 12, 2),
+    band: text("band"),
+    reason: text("reason").notNull().default(""),
+    status: text("status").notNull().default("ready"),
+    computedAt: stamp("computed_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creator_scores_product").on(t.campaignInfluencerId, t.productId), index("creator_scores_influencer").on(t.campaignInfluencerId)],
+);
+
+export const creatorPayments = pgTable(
+  "creator_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().unique().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    amount: dec("amount", 12, 2).notNull().default(0),
+    status: text("status").notNull().default("not_due"),
+    paidAt: stamp("paid_at"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    currency: text("currency").notNull().default("USD"),
+  },
+  (t) => [index("creator_payments_status").on(t.status)],
+);
+
+export const creatorContracts = pgTable(
+  "creator_contracts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignInfluencerId: uuid("campaign_influencer_id").references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    version: integer("version").notNull().default(1),
+    play: text("play"),
+    terms: jsonb("terms").notNull(),
+    compensation: jsonb("compensation"),
+    termsHash: text("terms_hash").notNull(),
+    signerIp: text("signer_ip"),
+    signerUserAgent: text("signer_user_agent"),
+    signedAt: stamp("signed_at").notNull().defaultNow(),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creator_contracts_version").on(t.campaignInfluencerId, t.version), index("creator_contracts_campaign").on(t.campaignId)],
+);
+
+export const creatorSubscriptions = pgTable(
+  "creator_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
+    campaignId: uuid("campaign_id"),
+    handle: text("handle"),
+    platform: text("platform").notNull().default("unknown"),
+    fullName: text("full_name"),
+    email: text("email"),
+    phone: text("phone"),
+    active: boolean("active").notNull().default(true),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    token: text("token").unique(),
+  },
+  (t) => [uniqueIndex("creator_subscriptions_identity").on(t.brandId, t.identity), index("creator_subscriptions_active").on(t.brandId, t.active)],
+);
+
+export const campaignFormSubmissions = pgTable(
+  "campaign_form_submissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignFormId: uuid("campaign_form_id").notNull().references(() => campaignForms.id, { onDelete: "cascade" }),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    campaignInfluencerId: uuid("campaign_influencer_id"),
+    fullName: text("full_name"),
+    email: text("email"),
+    phone: text("phone"),
+    handle: text("handle"),
+    platform: text("platform"),
+    paymentDetails: jsonb("payment_details"),
+    address: jsonb("address"),
+    timelineOk: boolean("timeline_ok"),
+    timelineNote: text("timeline_note"),
+    compensationSnapshot: jsonb("compensation_snapshot"),
+    agreed: boolean("agreed").notNull().default(false),
+    submittedAt: stamp("submitted_at").notNull().defaultNow(),
+    futureCampaigns: boolean("future_campaigns").notNull().default(false),
+    channels: jsonb("channels"),
+    via: text("via").notNull().default("open"),
+  },
+  (t) => [index("campaign_form_submissions_form").on(t.campaignFormId), index("campaign_form_submissions_campaign").on(t.campaignId)],
+);
+
+/** A Gmail address in the shared outreach pool. It belongs to no brand until it is assigned. */
+export const emailConnections = pgTable(
+  "email_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").notNull().default("google"),
+    email: text("email").notNull(),
+    accessToken: text("access_token").notNull(),
+    refreshToken: text("refresh_token"),
+    expiresAt: tz("expires_at"),
+    scope: text("scope"),
+    oauthClientId: text("oauth_client_id"),
+    status: text("status").notNull().default("connected"), // connected | error | revoked
+    lastSentAt: tz("last_sent_at"),
+    connectedBy: uuid("connected_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("email_connections_email").on(t.email), index("email_connections_status").on(t.status)],
+);
+
+/** Which pool address a brand may send from. One address can be assigned to several brands. */
+export const brandOutreachMailboxes = pgTable(
+  "brand_outreach_mailboxes",
+  {
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    emailConnectionId: uuid("email_connection_id").notNull().references(() => emailConnections.id, { onDelete: "cascade" }),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.brandId, t.emailConnectionId] }), index("brand_outreach_mailboxes_connection").on(t.emailConnectionId)],
+);
+
+/** One creator address stays on the mailbox that first wrote them, for every later campaign. */
+export const creatorOutreachMailboxes = pgTable(
+  "creator_outreach_mailboxes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    creatorEmail: text("creator_email").notNull(),
+    influencerId: uuid("influencer_id").references(() => influencers.id, { onDelete: "set null" }),
+    emailConnectionId: uuid("email_connection_id").notNull().references(() => emailConnections.id, { onDelete: "cascade" }),
+    assignedAt: tz("assigned_at").notNull().defaultNow(),
+    lastSentAt: tz("last_sent_at"),
+  },
+  (t) => [uniqueIndex("creator_outreach_mailboxes_email").on(t.brandId, t.creatorEmail), index("creator_outreach_mailboxes_connection").on(t.emailConnectionId)],
+);
+
+/** A message waiting to leave, or one that already did. The worker sends `queued` rows. */
+export const outreachDrafts = pgTable(
+  "outreach_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    intent: text("intent").notNull().default("first_touch"), // first_touch | reply
+    threadMode: text("thread_mode").notNull().default("reply"), // new | reply
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: text("status").notNull().default("queued"), // queued | sent | failed | cancelled
+    approvedBy: uuid("approved_by").references(() => members.id, { onDelete: "set null" }),
+    approvedAt: tz("approved_at"),
+    sentAt: tz("sent_at"),
+    gmailMessageId: text("gmail_message_id"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("outreach_drafts_campaign").on(t.campaignId, t.status), index("outreach_drafts_creator").on(t.campaignInfluencerId)],
+);
+
+/** When an approved draft may call Gmail. First touches wait on the brand's pace. Replies do not. */
+export const outreachSendJobs = pgTable(
+  "outreach_send_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    draftId: uuid("draft_id").notNull().unique().references(() => outreachDrafts.id, { onDelete: "cascade" }),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // first_touch | reply
+    status: text("status").notNull().default("queued"), // queued | sending | sent | failed | cancelled
+    availableAt: tz("available_at").notNull().defaultNow(),
+    deferReason: text("defer_reason"), // brand_quota | mailbox_quota | mailbox_cooldown | creator_cooldown | gmail_rate_limit
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("outreach_send_jobs_due").on(t.kind, t.status, t.availableAt), index("outreach_send_jobs_brand").on(t.brandId, t.kind, t.status)],
+);
+
+/** The Gmail conversation for one person on one campaign. Later mail leaves from the same address. */
+export const emailThreads = pgTable(
+  "email_threads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().unique().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    gmailThreadId: text("gmail_thread_id"),
+    emailConnectionId: uuid("email_connection_id").references(() => emailConnections.id, { onDelete: "set null" }),
+    lastMessageAt: tz("last_message_at"),
+    status: text("status").notNull().default("active"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("email_threads_connection").on(t.emailConnectionId)],
+);
+
+export const emailMessages = pgTable(
+  "email_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id").notNull().references(() => emailThreads.id, { onDelete: "cascade" }),
+    direction: text("direction").notNull(), // outbound | inbound
+    intent: text("intent"), // first_touch | reply, outbound only
+    gmailMessageId: text("gmail_message_id").unique(),
+    rfcMessageId: text("rfc_message_id"),
+    fromAddr: text("from_addr"),
+    toAddr: text("to_addr"),
+    subject: text("subject"),
+    bodyText: text("body_text").notNull(),
+    emailConnectionId: uuid("email_connection_id").references(() => emailConnections.id, { onDelete: "set null" }),
+    receivedAt: tz("received_at").notNull().defaultNow(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("email_messages_thread").on(t.threadId), index("email_messages_connection").on(t.emailConnectionId, t.receivedAt)],
 );

@@ -5,6 +5,7 @@ import { Icon } from "@/components/icon";
 import type { BriefRow } from "@/lib/creators/data";
 import { STAGES, type Stage } from "@/lib/creators/types";
 import { AdFace } from "@/components/creators/ad";
+import { StudioTabs } from "../studio-tabs";
 
 type Row = Omit<BriefRow, "updatedAt"> & { updatedAt: string };
 const COLS = "minmax(240px, 2.4fr) 120px 76px 76px 76px 96px 84px 30px";
@@ -20,6 +21,7 @@ export function BriefsView({ slug, briefs }: { slug: string; briefs: Row[] }) {
   return (
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
       <div className="col g16">
+        <StudioTabs slug={slug} tab="briefs" />
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Briefs</h1>

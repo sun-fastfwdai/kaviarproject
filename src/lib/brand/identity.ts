@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { ask, type Block } from "../ai/client";
+import { aiFailure, ask, type Block } from "../ai/client";
 import { readPage, styleEvidence } from "../ai/site";
 import { read, write } from "../seo/run";
 import type { MarketReport, Positioning } from "../research/types";
@@ -77,7 +77,7 @@ Colours: choose 3–6 from the colour evidence (the storefront's own CSS, most u
     schema: Out,
     maxTokens: 5000,
   });
-  if (!out) return { error: "Iris couldn’t read the brand right now — try again." };
+  if (!out) return { error: aiFailure() ?? "Iris couldn’t read the brand right now — try again." };
   const identity = await saveIdentity(brandId, { ...out, at: new Date().toISOString(), sources, fonts: { heading: out.heading, body: out.body }, logo: logo?.id ?? null }, false);
   return { identity };
 }

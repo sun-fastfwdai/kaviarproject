@@ -2,16 +2,18 @@ import type { SearchItem } from "./search";
 
 const PAGES: [string, string][] = [["Overview", ""], ["Brand · Brand kit", "/brand"], ["Brand · Brand assets", "/assets"], ["Today", "/today"], ["Campaigns", "/campaigns"], ["Campaigns · New campaign", "/campaigns/new"],
   ["Campaigns · Running ads", "/performance"], ["Campaigns · Meta Ads data", "/meta"], ["Campaigns · Audience test", "/audience"], ["Campaigns · Run ads", "/run"],
+  ["Creators · Creative Studio", "/creators"], ["Creators · Discover", "/creators"], ["Creators · Boards", "/creators/boards"], ["Creators · Briefs", "/creators/briefs"], ["Creators · Creator Campaigns", "/creators/campaigns"], ["Creators · Creator Pool", "/creators/roster"], ["Creators · Content Library", "/creators/content"],
   ["Store · Health: SEO, AI search, speed", "/seo"], ["Store · Inventory", "/inventory"], ["Store · Orders & products", "/shopify"],
   ["Market · Competitors", "/competitors"], ["Market · Market research", "/research"],
   ["Settings · Integrations", "/integrations"], ["Settings · Data sync", "/sync"]];
 
-export function searchItems(brands: { slug: string; name: string; category: string | null }[], current?: { slug: string; name: string; storeBuilder?: boolean }): SearchItem[] {
+export function searchItems(brands: { slug: string; name: string; category: string | null }[], current?: { slug: string; name: string; storeBuilder?: boolean }, team = false): SearchItem[] {
   const out: SearchItem[] = [];
   if (current) for (const [label, path] of [...PAGES, ...(current.storeBuilder ? [["Store builder", "/store"] as [string, string]] : [])]) out.push({ group: current.name, label, href: `/brands/${current.slug}${path}` });
   for (const b of brands) out.push({ group: "Brands", label: b.name, sub: b.category ?? undefined, href: `/brands/${b.slug}` });
   // Every brand's pages too, so “running” finds “Jmella · Campaigns · Running ads” from anywhere.
   for (const b of brands) if (b.slug !== current?.slug) for (const [label, path] of PAGES.slice(1)) out.push({ group: "Pages", label: `${b.name} · ${label}`, href: `/brands/${b.slug}${path}` });
   out.push({ group: "Workspace", label: "All brands", href: "/brands" }, { group: "Workspace", label: "Add a brand", href: "/brands/new" }, { group: "Workspace", label: "Leads", href: "/leads" }, { group: "Workspace", label: "Team", href: "/team" });
+  if (team) out.push({ group: "Workspace", label: "Mail", href: "/mail" });
   return out;
 }

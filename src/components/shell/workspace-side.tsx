@@ -21,7 +21,7 @@ export async function WorkspaceSide() {
           <span className="sb">{brands.length} brand{brands.length === 1 ? "" : "s"}</span>
         </div>
       </div>
-      <SearchBox items={searchItems(index)} />
+      <SearchBox items={searchItems(index, undefined, !member.brands)} />
       <nav className="nav">
         <NavLink href="/brands" exact icon={<Icon name="store" />} label="Brands" count={brands.length} />
         {brands.length > 0 && <div className="nav-h">Brands</div>}
@@ -36,6 +36,7 @@ export async function WorkspaceSide() {
         ))}
         <div className="nav-h">Workspace</div>
         {!member.brands && <NavLink href="/leads" icon={<Icon name="receipt" />} label="Leads" count={leads || undefined} />}
+        {!member.brands && <NavLink href="/mail" icon={<Icon name="mail" />} label="Mail" />}
         <NavLink href="/team" icon={<Icon name="users" />} label={member.brands ? "Account" : "Team"} />
       </nav>
       <MemberFoot member={member} />

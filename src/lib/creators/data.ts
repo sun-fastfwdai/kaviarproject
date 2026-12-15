@@ -64,14 +64,23 @@ export async function removeBoard(brandId: string, id: string) {
 }
 
 // ------------------------------------------------------------------ briefs
-export type BriefRow = { id: string; title: string; product: string | null; ad: RefAd | null; stage: Stage; creators: number; review: number; approved: number; due: string | null; fee: number | null; updatedAt: Date };
+export type BriefRow = { id: string; title: string; product: string | null; ad: RefAd | null; stage: Stage; creators: number; review: number; approved: number; due: string | null; fee: number | null; ready: boolean; updatedAt: Date };
+/** Product names a campaign can be about: the Shopify catalog, then the line sheet. */
+export async function campaignProducts(brandId: string): Promise<string[]> {
+  const shop = (await db.execute(sql`select title from shop_products where brand_id = ${brandId} and coalesce(status, 'ACTIVE') = 'ACTIVE' order by title limit 40`)).rows as { title: string }[];
+  const sheet = (await db.execute(sql`select name from brand_products where brand_id = ${brandId} order by name limit 40`)).rows as { name: string }[];
+  return [...new Set([...shop.map((r) => r.title), ...sheet.map((r) => r.name)].map((s) => s.trim()).filter(Boolean))].slice(0, 40);
+}
+
 export async function listBriefs(brandId: string): Promise<BriefRow[]> {
   const rows = await db.select().from(BR).where(eq(BR.brandId, brandId)).orderBy(desc(BR.updatedAt));
   if (!rows.length) return [];
   const sends = await db.select({ briefId: S.briefId, status: S.status }).from(S).where(inArray(S.briefId, rows.map((r) => r.id)));
   return rows.map((r) => {
     const st = sends.filter((s) => s.briefId === r.id).map((s) => s.status);
-    return { id: r.id, title: r.title, product: r.body.product?.name ?? null, ad: r.ad ?? null, stage: stageOf(st), creators: st.length, review: st.filter((s) => s === "submitted").length, approved: st.filter((s) => s === "approved").length, due: r.terms.due, fee: r.terms.fee, updatedAt: r.updatedAt };
+    const shots = r.body.shots.some((s) => s.see.trim() || s.say.trim());
+    const hooks = r.body.hooks.some((h) => h.trim());
+    return { id: r.id, title: r.title, product: r.body.product?.name ?? null, ad: r.ad ?? null, stage: stageOf(st), creators: st.length, review: st.filter((s) => s === "submitted").length, approved: st.filter((s) => s === "approved").length, due: r.terms.due, fee: r.terms.fee, ready: Boolean(r.ad) && shots && hooks, updatedAt: r.updatedAt };
   });
 }
 

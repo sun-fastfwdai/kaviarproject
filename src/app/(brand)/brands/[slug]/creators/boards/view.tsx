@@ -9,6 +9,7 @@ import type { Board, SavedAd } from "@/lib/creators/data";
 import { AdFace, ReadFacts, Said, daysLabel } from "@/components/creators/ad";
 import { Platforms } from "../discover-view";
 import { addBoardAction, makeBrief, moveAdAction, removeAdAction, removeBoardAction } from "../actions";
+import { StudioTabs } from "../studio-tabs";
 
 export function BoardsView({ slug, boards }: { slug: string; boards: Board[] }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
@@ -19,17 +20,32 @@ export function BoardsView({ slug, boards }: { slug: string; boards: Board[] }) 
   const [writing, setWriting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const total = boards.reduce((n, b) => n + b.ads.length, 0);
-  const brief = (a: SavedAd) => { setErr(null); setWriting(true); start(async () => { const r = await makeBrief(slug, a.ad); if ("error" in r) { setErr(r.error); setWriting(false); } else router.push(`${base}/briefs/${r.id}`); }); };
+  const brief = (a: SavedAd) => {
+    setErr(null);
+    setWriting(true);
+    start(async () => {
+      try {
+        const r = await makeBrief(slug, a.ad);
+        if ("error" in r) setErr(r.error);
+        else router.push(`${base}/briefs/${r.id}`);
+      } catch {
+        setErr("The brief couldn’t be written. Try again.");
+      } finally {
+        setWriting(false);
+      }
+    });
+  };
 
   return (
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
       <div className="col g16">
+        <StudioTabs slug={slug} tab="boards" />
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Boards</h1>
             <span className="row g6" style={{ marginTop: 6, alignItems: "baseline" }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{total}</span><span className="xs i3">saved ads</span></span>
           </div>
-          <div className="row g8"><button type="button" className="btn" onClick={() => { setErr(null); setName(""); setAdding(true); }}><Icon name="plus" size={13} />New board</button><Link className="btn dark" href={base}><Icon name="search" size={13} color="#fff" />Find ads</Link></div>
+          <div className="row g8"><button type="button" className="btn" onClick={() => { setErr(null); setName(""); setAdding(true); }}><Icon name="plus" size={13} />New board</button><Link className="btn dark" href={`${base}/discover`}><Icon name="search" size={13} color="#fff" />Find ads</Link></div>
         </div>
 
         <div className="row top g12" style={{ overflowX: "auto", paddingBottom: 8 }}>
@@ -63,7 +79,7 @@ export function BoardsView({ slug, boards }: { slug: string; boards: Board[] }) 
       </div>
 
       {open && (
-        <Modal icon={<Icon name="megaphone" size={16} />} title={open.ad.brand || "Ad"} sub={[open.ad.kinds.join(" · "), open.ad.days != null ? `Running ${daysLabel(open.ad.days)}` : null].filter(Boolean).join(" · ") || undefined} onClose={() => { if (!writing) setOpen(null); }} width={760}
+        <Modal icon={<Icon name="megaphone" size={16} />} title={open.ad.brand || "Ad"} sub={[open.ad.kinds.join(" · "), open.ad.days != null ? `Running ${daysLabel(open.ad.days)}` : null].filter(Boolean).join(" · ") || undefined} onClose={() => { setWriting(false); setOpen(null); }} width={760}
           footer={writing ? <span className="row g8 sm i2"><Icon name="spinner" size={14} className="spin" />Remy is writing the brief…</span> : <>
             <button type="button" className="btn quiet" disabled={busy} onClick={() => start(async () => { await removeAdAction(slug, open.id); setOpen(null); })}><Icon name="trash" size={13} />Remove</button>
             <span className="fill" />

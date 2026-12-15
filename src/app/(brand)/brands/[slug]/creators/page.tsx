@@ -5,12 +5,13 @@ import { discover } from "@/lib/creators/discover";
 import { savedIds } from "@/lib/creators/data";
 import { DiscoverView } from "./discover-view";
 
-export const metadata = { title: "Discover" };
-export const maxDuration = 120; // Remy writes a brief from here
+export const metadata = { title: "Creative Studio" };
+export const maxDuration = 120;
 
-/** Creators · Discover: competitor ads that have run a long time. Save one to a board, or turn it into a brief for creators. */
-export default async function DiscoverPage({ params, searchParams }: PageProps<"/brands/[slug]/creators">) {
-  const { slug } = await params, sp = await searchParams;
+/** Creative Studio opens on Discover. Boards and Briefs are the next tabs. */
+export default async function StudioPage({ params, searchParams }: PageProps<"/brands/[slug]/creators">) {
+  const { slug } = await params;
+  const sp = await searchParams;
   await requireTeam();
   const brand = await getBrand(slug);
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -18,7 +19,7 @@ export default async function DiscoverPage({ params, searchParams }: PageProps<"
   const [found, saved] = await Promise.all([discover(brand, f), savedIds(brand.id)]);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators" }, { label: "Discover" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators" }, { label: "Creative Studio" }]} />
       <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "" }} />
     </>
   );
