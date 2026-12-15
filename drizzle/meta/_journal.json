@@ -267,6 +267,13 @@
       "when": 1797330000000,
       "tag": "0032_shipping_agreement_ads",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797340000000,
+      "tag": "0034_campaign_catchup",
+      "breakpoints": true
     }
   ]
 }
