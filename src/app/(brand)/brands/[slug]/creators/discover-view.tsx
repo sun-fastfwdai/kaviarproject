@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- competitor ad pictures, shown from where they live */
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
@@ -8,7 +8,7 @@ import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { SocialMark } from "@/app/portal/[slug]/social-mark";
 import type { Platform } from "@/lib/portal/socials";
-import type { RefAd } from "@/lib/creators/types";
+import { adKeys, uniqueAds, type RefAd } from "@/lib/creators/types";
 import { AdFace, ReadFacts, Said, daysLabel } from "@/components/creators/ad";
 import { Masonry } from "@/components/creators/masonry";
 import type { More } from "@/lib/creators/discover";
@@ -37,12 +37,13 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
         {(pic || frame) && ad.format === "video" && <span style={{ position: "absolute", left: 10, bottom: 10, width: 28, height: 28, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
         {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
       </button>
-      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || "Advertiser"}</span>{ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}</span>
+      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || ad.hook || ad.headline || "Ad"}</span>{ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}</span>
       <span className="row g6"><span className="xs i3 ell fill">{kind}</span><Platforms list={ad.platforms} size={14} /></span>
     </div>);
 }
 
 const STEP = 60; // ads put on the wall at a time
+let refocus = false; // the search box was emptied: the list reloads, and the box keeps the cursor
 type Filters = { q: string; format: string; platform: string; days: string };
 export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters, connected }: { slug: string; ads: RefAd[]; more: More; connected: boolean; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
@@ -66,7 +67,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
       setMoreErr(null);
       const r = await moreAdsAction(slug, filters, more);
       if ("error" in r) { setMoreErr(r.error); return; }
-      const have = new Set(ads.map((a) => a.id)), add = r.ads.filter((a) => !have.has(a.id));
+      const add = uniqueAds(r.ads, new Set(ads.flatMap(adKeys))); // the same creative again, under another ad, is left out
       setAds([...ads, ...add]); setShown(ads.length + Math.min(STEP, add.length)); setMore(r.more);
       if (r.credits != null) setCredits(r.credits);
     });
@@ -76,6 +77,10 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
     for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
     router.push(`${base}${p.size ? `?${p}` : ""}`);
   };
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (refocus) { refocus = false; box.current?.focus(); } }, []);
+  // Emptying the box goes back to the competitors' ads, the same as Clear.
+  const typed = (v: string) => { setQ(v); if (!v.trim() && filters.q) { refocus = true; go({ q: "" }); } };
   const isSaved = (a: RefAd) => saved.includes(a.id) || a.id in kept;
   const save = (a: RefAd) => start(async () => { setErr(null); const r = await saveAdAction(slug, a); if ("error" in r) setErr(r.error); else setKept((k) => ({ ...k, [a.id]: r.board })); });
   const brief = (a: RefAd) => {
@@ -113,7 +118,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
 
         <div className="row g8" style={{ flexWrap: "wrap" }}>
           <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
-            <label className="input sm" style={{ width: 260 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ads: serum, before and after…" aria-label="Search ads" /></label>
+            <label className="input sm" style={{ width: 260 }}><Icon name="search" size={13} color="#8B8883" /><input ref={box} value={q} onChange={(e) => typed(e.target.value)} placeholder="Search ads: serum, before and after…" aria-label="Search ads" /></label>
           </form>
           <Select size="sm" variant="chip" label="Format" prefix="Format" value={filters.format} onChange={(v) => go({ format: v })} items={[{ value: "", label: "Any" }, { value: "video", label: "Video" }, { value: "image", label: "Image" }, { value: "carousel", label: "Carousel" }]} />
           <Select size="sm" variant="chip" label="Platform" prefix="Platform" value={filters.platform} onChange={(v) => go({ platform: v })} items={[{ value: "", label: "Any" }, { value: "instagram", label: "Instagram" }, { value: "tiktok", label: "TikTok" }, { value: "facebook", label: "Facebook" }]} />

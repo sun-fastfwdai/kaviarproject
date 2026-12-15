@@ -51,7 +51,13 @@ export async function saveAd(brandId: string, memberId: string, ad: RefAd): Prom
   await db.insert(A).values({ brandId, boardId: board?.id ?? null, adId: ad.id, ad, savedBy: memberId }).onConflictDoUpdate({ target: [A.brandId, A.adId], set: { ad, savedAt: new Date() } });
   return { board: board?.name ?? name };
 }
-export const moveAd = (brandId: string, id: string, boardId: string) => db.update(A).set({ boardId }).where(and(eq(A.brandId, brandId), eq(A.id, id)));
+/** Put a saved ad on another of the brand's boards. A board that isn't this brand's changes nothing. */
+export async function moveAd(brandId: string, id: string, boardId: string): Promise<boolean> {
+  const [b] = await db.select({ id: B.id }).from(B).where(and(eq(B.brandId, brandId), eq(B.id, boardId))).limit(1);
+  if (!b) return false;
+  await db.update(A).set({ boardId }).where(and(eq(A.brandId, brandId), eq(A.id, id)));
+  return true;
+}
 export const removeAd = (brandId: string, id: string) => db.delete(A).where(and(eq(A.brandId, brandId), eq(A.id, id)));
 export async function addBoard(brandId: string, name: string) {
   const n = (await boardRows(brandId)).length;

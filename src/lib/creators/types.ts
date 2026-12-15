@@ -14,6 +14,24 @@ export type RefAd = {
   tone?: string; // a sample ad has no picture: its tile is drawn in this colour
   read?: AdRead | null; // how the ad library reads the ad
 };
+/**
+ * What makes two ads the same creative: the same video or picture file, or a video that says the same words. Advertisers run one
+ * creative as several ads, and the ad library lists some ads twice, so a list is shown through uniqueAds.
+ */
+export function adKeys(a: Pick<RefAd, "id" | "image" | "video" | "transcript">): string[] {
+  const file = (u: string) => u.split(/[?#]/)[0];
+  const said = (a.transcript ?? "").replace(/^\s*\d+(?:\.\d+)?s:\s*/gm, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return [`id:${a.id}`, ...(a.video ? [`v:${file(a.video)}`] : []), ...(a.image ? [`i:${file(a.image)}`] : []), ...(said.length >= 80 ? [`t:${said.slice(0, 160)}`] : [])];
+}
+/** The ads with repeats taken out, the first of each kept. Pass the keys of ads already on screen to leave those out too. */
+export function uniqueAds<T extends Pick<RefAd, "id" | "image" | "video" | "transcript">>(ads: T[], seen: Set<string> = new Set()): T[] {
+  return ads.filter((a) => {
+    const keys = adKeys(a);
+    if (keys.some((k) => seen.has(k))) return false;
+    for (const k of keys) seen.add(k);
+    return true;
+  });
+}
 /** The ad library's own reading of an ad: a reading, not a measurement. Remy writes the brief with it. */
 export type AdRead = { emotions: string[]; persona: string | null; targeting: string | null; category: string | null; niches: string[]; productAt: number | null; seconds: number | null };
 
@@ -53,12 +71,13 @@ const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("e
 /** The agreement for a brief, built from its terms; the team's own extra terms come last. */
 export function agreementLines(brand: string, title: string, body: BriefBody, terms: BriefTerms, fee: number | null): string[] {
   const pay = fee == null ? null : new Intl.NumberFormat("en-US", { style: "currency", currency: terms.currency, maximumFractionDigits: 0 }).format(fee);
-  const videos = body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", ");
+  const videos = body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", "), many = body.deliverables.length > 1;
   return [
     `Work: ${videos || "one video"} for ${brand}, following the brief “${title}”${body.raw ? ", plus the raw footage" : ""}.`,
     terms.due ? `Due: ${longDate(terms.due)}.` : "",
     pay ? `Fee: ${pay}, for the approved ${body.deliverables.length > 1 ? "videos" : "video"}.` : "",
     `Use: ${brand} may use the ${body.deliverables.length > 1 ? "videos" : "video"} ${terms.usage === "ads" ? "in ads and on its social accounts" : "on its social accounts"}${terms.usageDays ? ` for ${terms.usageDays} days` : ""}.`,
+    `Edits: ${brand} may edit the ${many ? "videos" : "video"} and make versions of ${many ? "them" : "it"} for the uses above, including with AI tools (new cuts, lengths, captions, music, formats). Each version stays true to the product and the idea of this brief, and never shows you saying something you didn’t say.`,
     terms.ships ? "Product: sent to you free, to film with." : "",
     ...(terms.extra ?? "").split("\n").map((l) => l.trim()),
   ].filter(Boolean);

@@ -4,7 +4,7 @@ import { db, schema } from "../db";
 import { fpCompetitorAds, fpCredits, fpUsage, fpDiscover, fpReady, type FpAd } from "../research/foreplay";
 import { getCompete } from "../seo/bench";
 import type { LibAd, RivalAds } from "../research/types";
-import type { RefAd } from "./types";
+import { uniqueAds, type RefAd } from "./types";
 
 /**
  * Discover: competitor ads worth copying the idea of. Three places they come from, best first — the ad library Kaviar rents (every
@@ -41,7 +41,7 @@ const RIVALS = 5;
 async function rivalAds(brand: { id: string }, f: Filters, page: number): Promise<{ ads: RefAd[]; more: boolean }> {
   const rivals = (await getCompete(brand.id).catch(() => null))?.rivals.slice(0, RIVALS) ?? [];
   const sets = await Promise.all(rivals.map((r) => fpCompetitorAds(brand.id, r.name, r.url, page).catch(() => null)));
-  const ads = sets.flatMap((s) => s?.ads ?? []).map(fromFp).filter((a) => match(a, { ...f, q: "" })).sort((a, b) => (b.days ?? 0) - (a.days ?? 0));
+  const ads = uniqueAds(sets.flatMap((s) => s?.ads ?? []).map(fromFp).filter((a) => match(a, { ...f, q: "" })).sort((a, b) => (b.days ?? 0) - (a.days ?? 0)));
   return { ads, more: page < 8 && sets.some((s) => s && s.next !== null) };
 }
 
@@ -50,7 +50,7 @@ export async function discover(brand: { id: string; name: string }, f: Filters):
   if (fpReady()) {
     if (q) {
       const r = await fpDiscover(brand.id, { q, format: f.format, platform: f.platform, minDays: f.minDays });
-      if (r) return { ads: r.ads.map(fromFp), source: "live", credits: await left(), searched: true, more: r.next ? { kind: "search", cursor: r.next } : null, connected: true };
+      if (r) return { ads: uniqueAds(r.ads.map(fromFp)), source: "live", credits: await left(), searched: true, more: r.next ? { kind: "search", cursor: r.next } : null, connected: true };
     } else {
       // Nothing typed: the brand's own competitors, the ads each has kept running longest.
       const r = await rivalAds(brand, f, 0);
@@ -71,7 +71,7 @@ export async function discoverMore(brand: { id: string; name: string }, f: Filte
   if (more.kind === "search") {
     const q = f.q?.trim() ?? "";
     const r = q ? await fpDiscover(brand.id, { q, format: f.format, platform: f.platform, minDays: f.minDays }, more.cursor) : null;
-    return r ? { ads: r.ads.map(fromFp), more: r.next ? { kind: "search", cursor: r.next } : null, credits: await left(true) } : null;
+    return r ? { ads: uniqueAds(r.ads.map(fromFp)), more: r.next ? { kind: "search", cursor: r.next } : null, credits: await left(true) } : null;
   }
   const r = await rivalAds(brand, f, more.page);
   return { ads: r.ads, more: r.more ? { kind: "rivals", page: more.page + 1 } : null, credits: await left(true) };
