@@ -7,6 +7,8 @@ import type { Brand } from "../queries/brands";
 import { defaultTerms, writeBrief } from "./brief";
 import { copyStored } from "./files";
 import { inviteLogin } from "./roster";
+import { post, type Posted } from "./email";
+import { emailReady } from "../mail/resend";
 import { BOARDS, boardFor, stageOf, type BriefBody, type BriefTerms, type Handle, type RefAd, type SendEvent, type SendStatus, type Stage, type UploadNote, type UploadStatus } from "./types";
 
 const B = schema.creatorBoards, A = schema.creatorAds, BR = schema.creatorBriefs, S = schema.creatorSends, U = schema.creatorUploads, E = schema.creatorEmails, C = schema.creators;
@@ -137,24 +139,27 @@ const dateLong = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleD
  * Send a brief to creators. Each gets a row on the brief, a sign-in if they have none, and the invite email — written and kept, and
  * shown to the team; it leaves Kaviar once email sending is connected. Returns each creator's one-time password, shown once.
  */
-export type Sent = { name: string; email: string; password: string | null; sample: boolean; again: boolean };
-export async function sendBrief(brand: Brand, briefId: string, creatorIds: string[], appUrl: string): Promise<Sent[]> {
+export type Sent = { name: string; email: string; password: string | null; sample: boolean; again: boolean; mail: Posted };
+/**
+ * Put creators on a brief and email each one. With email connected the invite carries a link to their sign-in, where a one-time code
+ * is emailed to them; without it, the email is kept on the brief and the team gets a one-time password to pass on by hand.
+ */
+export async function sendBrief(brand: Brand, briefId: string, creatorIds: string[]): Promise<Sent[]> {
   const [brief] = await db.select().from(BR).where(and(eq(BR.brandId, brand.id), eq(BR.id, briefId))).limit(1);
   if (!brief || !creatorIds.length) return [];
   const people = await db.select({ id: C.id, name: C.name, email: C.email, sample: C.isSample }).from(C).where(inArray(C.id, creatorIds));
   const out: Sent[] = [];
   for (const p of people) {
     const [made] = await db.insert(S).values({ briefId, creatorId: p.id, status: "sent", fee: brief.terms.fee, events: [{ at: now(), kind: "sent" }] }).onConflictDoNothing().returning({ id: S.id });
-    if (!made) { out.push({ name: p.name, email: p.email, password: null, sample: p.sample, again: true }); continue; }
-    const password = p.sample ? null : await inviteLogin(p.id);
-    const link = `${appUrl}/creator/login`;
-    await db.insert(E).values({
-      creatorId: p.id, sendId: made.id, kind: "invite", toEmail: p.email, subject: `${brand.name} has a paid brief for you: ${brief.title}`,
-      body: [`Hi ${p.name.split(" ")[0]},`, "", `${brand.name} would like you to film “${brief.title}”${brief.body.product ? ` with ${brief.body.product.name}` : ""}.`, "",
-        `Fee: ${money(brief.terms.fee, brief.terms.currency)}`, `Due: ${dateLong(brief.terms.due)}`, `What to send: ${brief.body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", ")}`, "",
-        `Read the brief and accept it here: ${link}`, `Email: ${p.email}`, password ? "Password: •••••••• (the one-time password is in the email that is sent)" : "Password: the one you already use", "", "Kaviar"].join("\n"),
+    if (!made) { out.push({ name: p.name, email: p.email, password: null, sample: p.sample, again: true, mail: "held" }); continue; }
+    const password = p.sample || emailReady() ? null : await inviteLogin(p.id);
+    const mail = await post({
+      creatorId: p.id, sendId: made.id, kind: "invite", to: p.email, subject: `${brand.name} has a paid brief for you: ${brief.title}`, button: "Open the brief",
+      lines: [`Hi ${p.name.split(" ")[0]},`, `${brand.name} would like you to film “${brief.title}”${brief.body.product ? ` with ${brief.body.product.name}` : ""}.`,
+        `Fee: ${money(brief.terms.fee, brief.terms.currency)}`, `Due: ${dateLong(brief.terms.due)}`, `What to send: ${brief.body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", ")}`,
+        `Sign in with ${p.email}. We email you a code, so there is no password to remember.`],
     });
-    out.push({ name: p.name, email: p.email, password, sample: p.sample, again: false });
+    out.push({ name: p.name, email: p.email, password, sample: p.sample, again: false, mail });
   }
   await db.update(BR).set({ updatedAt: new Date() }).where(eq(BR.id, briefId));
   return out;
@@ -163,7 +168,7 @@ export async function sendBrief(brand: Brand, briefId: string, creatorIds: strin
 export async function remind(brandId: string, sendId: string): Promise<boolean> {
   const [s] = await db.select({ id: S.id, events: S.events, cid: C.id, name: C.name, email: C.email, title: BR.title, due: sql<string | null>`${BR.terms}->>'due'` }).from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(C, eq(C.id, S.creatorId)).where(and(eq(S.id, sendId), eq(BR.brandId, brandId))).limit(1);
   if (!s) return false;
-  await db.insert(E).values({ creatorId: s.cid, sendId, kind: "reminder", toEmail: s.email, subject: `Reminder: ${s.title}`, body: `Hi ${s.name.split(" ")[0]},\n\nA quick reminder about “${s.title}”. It is due ${dateLong(s.due)}.\n\nKaviar` });
+  await post({ creatorId: s.cid, sendId, kind: "reminder", to: s.email, subject: `Reminder: ${s.title}`, button: "Open the brief", lines: [`Hi ${s.name.split(" ")[0]},`, `A quick reminder about “${s.title}”. It is due ${dateLong(s.due)}.`] });
   await db.update(S).set({ events: [...s.events, { at: now(), kind: "reminder" }], updatedAt: new Date() }).where(eq(S.id, sendId));
   return true;
 }
@@ -191,7 +196,7 @@ export async function reviewUpload(brand: Brand, member: { id: string; name: str
     const notes: UploadNote[] = [...u.notes, ...v.notes.filter((n) => n.text.trim()).map((n) => ({ at: now(), t: n.t, text: n.text.trim().slice(0, 500), by: member.name }))];
     await db.update(U).set({ status: "changes", notes, reviewedAt: new Date() }).where(eq(U.id, uploadId));
     await db.update(S).set({ status: "changes", events: [...u.events, { at: now(), kind: "changes", note: `${v.notes.length} note${v.notes.length === 1 ? "" : "s"}` }], updatedAt: new Date() }).where(eq(S.id, u.sendId));
-    await db.insert(E).values({ creatorId: u.cid, sendId: u.sendId, kind: "changes", toEmail: u.email, subject: `Changes asked: ${u.title}`, body: `Hi ${u.cname.split(" ")[0]},\n\n${brand.name} asked for changes to “${u.title}”:\n\n${v.notes.map((n) => `• ${n.t != null ? `${Math.floor(n.t / 60)}:${String(Math.floor(n.t % 60)).padStart(2, "0")} — ` : ""}${n.text}`).join("\n")}\n\nKaviar` });
+    await post({ creatorId: u.cid, sendId: u.sendId, kind: "changes", to: u.email, subject: `Changes asked: ${u.title}`, button: "See the notes", lines: [`Hi ${u.cname.split(" ")[0]},`, `${brand.name} asked for changes to “${u.title}”:`, ...v.notes.filter((n) => n.text.trim()).map((n) => `• ${n.t != null ? `${Math.floor(n.t / 60)}:${String(Math.floor(n.t % 60)).padStart(2, "0")} ` : ""}${n.text.trim()}`)] });
     return { done: "changes" };
   }
   // The approved video becomes one of the brand's own files (a second copy: the creator's upload stays as it was sent).
@@ -210,7 +215,7 @@ export async function reviewUpload(brand: Brand, member: { id: string; name: str
   const all = u.body.deliverables.every((_, i) => latest.find((x) => x.slot === i)?.status === "approved");
   if (all) {
     await db.update(S).set({ status: "approved", events: [...u.events, { at: now(), kind: "approved" }], updatedAt: new Date() }).where(eq(S.id, u.sendId));
-    await db.insert(E).values({ creatorId: u.cid, sendId: u.sendId, kind: "approved", toEmail: u.email, subject: `Approved: ${u.title}`, body: `Hi ${u.cname.split(" ")[0]},\n\n${brand.name} approved your video for “${u.title}”. Thank you.\n\nKaviar` });
+    await post({ creatorId: u.cid, sendId: u.sendId, kind: "approved", to: u.email, subject: `Approved: ${u.title}`, lines: [`Hi ${u.cname.split(" ")[0]},`, `${brand.name} approved your video for “${u.title}”. Thank you.`] });
   }
   return { done: "approved", assetId };
 }

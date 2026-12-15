@@ -222,7 +222,7 @@ function Creators({ slug, brief, onSend, canSend }: { slug: string; brief: Brief
               </div>
             </div>
             <div className="col g6">
-              <span className="row between"><span className="xs i3">Emails</span><span className="xs i3">Delivered, opened and clicked show here once email sending is connected</span></span>
+              <span className="xs i3">Emails</span>
               {mail.emails.map((m) => (
                 <details key={m.id} style={{ border: "1px solid var(--line)", borderRadius: 10 }}>
                   <summary className="row between g10 sm" style={{ padding: "8px 12px", cursor: "pointer", listStyle: "none" }}><span className="i1 ell">{m.subject}</span><span className={`pill ${m.status === "held" ? "amber" : "green"}`} style={{ height: 20, fontSize: 11, flexShrink: 0 }}>{m.status === "held" ? "Not sent yet" : m.status[0].toUpperCase() + m.status.slice(1)}</span></summary>
@@ -250,12 +250,12 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
   const total = picked.length * (brief.terms.fee ?? 0);
 
   if (sent) return (
-    <Modal icon={<Icon name="check" size={16} color="var(--green)" />} title={`On the brief: ${sent.filter((s) => !s.again).length}`} sub="Each email is written and kept on the brief. It leaves Kaviar once email sending is connected." onClose={onClose} width={560}
+    <Modal icon={<Icon name="check" size={16} color="var(--green)" />} title={`On the brief: ${sent.filter((s) => !s.again).length}`} sub={sent.some((s) => s.mail === "sent") ? `Emailed: ${sent.filter((s) => s.mail === "sent").length}` : "Emails are kept on the brief until email sending is connected."} onClose={onClose} width={560}
       footer={<><span className="fill" /><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
       <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
         {sent.map((s, i) => (
           <div key={s.email} className="col g4" style={{ padding: "10px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}>
-            <div className="row between g8"><span className="sm w5 i1">{s.name}</span><span className="xs i3">{s.again ? "Already on this brief" : s.sample ? "Sample · can’t sign in" : s.password ? "New sign-in" : "Has a sign-in"}</span></div>
+            <div className="row between g8"><span className="sm w5 i1">{s.name}</span><span className="xs" style={{ color: s.mail === "sent" ? "var(--green)" : s.mail === "failed" ? "var(--red)" : "var(--ink-3)" }}>{s.again ? "Already on this brief" : s.sample ? "Sample · can’t sign in" : s.mail === "sent" ? `Emailed · ${s.email}` : s.mail === "failed" ? "Email didn’t send · use Remind" : s.password ? "New sign-in" : "Has a sign-in"}</span></div>
             {s.password && <div className="row g8 xs" style={{ flexWrap: "wrap" }}><span className="i3">Sign-in, shown once:</span><code className="mono" style={{ padding: "2px 6px", borderRadius: 5, background: "var(--tray-2)" }}>{s.email}</code><code className="mono" style={{ padding: "2px 6px", borderRadius: 5, background: "var(--tray-2)" }}>{s.password}</code></div>}
           </div>))}
       </div>

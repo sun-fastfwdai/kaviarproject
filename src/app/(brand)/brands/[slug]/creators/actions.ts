@@ -120,8 +120,7 @@ export async function sendAction(slug: string, id: string, creatorIds: string[])
   if (!ids.success) return { error: "Pick at least one creator." };
   const people = await enlist(ids.data); // someone picked from the roster becomes a creator with a sign-in
   if (!people.length) return { error: "Those creators have no email." };
-  const app = (process.env.APP_URL ?? "").replace(/\/$/, "") || "https://kaviarproject.vercel.app";
-  const sent = await sendBrief(brand, id, people, app);
+  const sent = await sendBrief(brand, id, people);
   fresh(slug);
   return { sent };
 }

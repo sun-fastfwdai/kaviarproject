@@ -7,9 +7,10 @@ import { db, schema } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { createCreatorSession, destroyCreatorSession, requireCreator } from "@/lib/creators/auth";
 import { mySend, respond, submit } from "@/lib/creators/data";
+import { checkCode, sendCode } from "@/lib/creators/email";
 
 const C = schema.creators;
-export type CreatorState = { at: number; error?: string; ok?: string; email?: string } | undefined;
+export type CreatorState = { at: number; error?: string; ok?: string; email?: string; step?: "code" } | undefined;
 
 const Login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) });
 export async function creatorLogin(_: CreatorState, form: FormData): Promise<CreatorState> {
@@ -19,6 +20,29 @@ export async function creatorLogin(_: CreatorState, form: FormData): Promise<Cre
   if (!c || c.sample || !c.hash || !(await verifyPassword(p.data.password, c.hash))) return { at: Date.now(), error: "That email and password don’t match.", email: p.data.email };
   await db.update(C).set({ seenAt: new Date() }).where(eq(C.id, c.id));
   await createCreatorSession(c.id);
+  redirect("/creator");
+}
+
+/** Step one of signing in: email a six-digit code. The answer is the same whether or not the address is known. */
+const Mail = z.object({ email: z.string().trim().toLowerCase().email() });
+export async function requestCode(_: CreatorState, form: FormData): Promise<CreatorState> {
+  const p = Mail.safeParse(Object.fromEntries(form));
+  if (!p.success) return { at: Date.now(), error: "Enter your email.", email: String(form.get("email") ?? "") };
+  const r = await sendCode(p.data.email);
+  if (r === "off") return { at: Date.now(), error: "Email codes aren’t switched on yet. Use your password.", email: p.data.email };
+  if (r === "failed") return { at: Date.now(), error: "The code couldn’t be sent. Try again.", email: p.data.email };
+  return { at: Date.now(), step: "code", email: p.data.email };
+}
+
+/** Step two: the code signs them in. */
+const Code = z.object({ email: z.string().trim().toLowerCase().email(), code: z.string().trim().regex(/^\d{6}$/) });
+export async function verifyCode(_: CreatorState, form: FormData): Promise<CreatorState> {
+  const email = String(form.get("email") ?? ""), p = Code.safeParse({ email, code: String(form.get("code") ?? "").replace(/\s+/g, "") });
+  if (!p.success) return { at: Date.now(), step: "code", error: "Enter the 6-digit code.", email };
+  const id = await checkCode(p.data.email, p.data.code);
+  if (!id) return { at: Date.now(), step: "code", error: "That code isn’t right, or it has run out.", email: p.data.email };
+  await db.update(C).set({ seenAt: new Date() }).where(eq(C.id, id));
+  await createCreatorSession(id);
   redirect("/creator");
 }
 
@@ -50,12 +74,13 @@ export async function saveProfile(_: CreatorState, form: FormData): Promise<Crea
   return { at: Date.now(), ok: "Saved" };
 }
 
-const Pass = z.object({ current: z.string().min(1, "Enter your current password"), next: z.string().min(10, "Use at least 10 characters").max(200) });
+const Pass = z.object({ current: z.string().max(200).default(""), next: z.string().min(10, "Use at least 10 characters").max(200) });
 export async function changePassword(_: CreatorState, form: FormData): Promise<CreatorState> {
   const me = await requireCreator(), p = Pass.safeParse(Object.fromEntries(form));
   if (!p.success) return { at: Date.now(), error: p.error.issues[0]?.message ?? "Check the form." };
   const [c] = await db.select({ hash: C.passwordHash }).from(C).where(eq(C.id, me.id)).limit(1);
-  if (!c?.hash || !(await verifyPassword(p.data.current, c.hash))) return { at: Date.now(), error: "The current password isn’t right." };
+  if (c?.hash && !(await verifyPassword(p.data.current, c.hash))) return { at: Date.now(), error: "The current password isn’t right." };
   await db.update(C).set({ passwordHash: await hashPassword(p.data.next) }).where(eq(C.id, me.id));
-  return { at: Date.now(), ok: "Password changed" };
+  revalidatePath("/creator/account");
+  return { at: Date.now(), ok: c?.hash ? "Password changed" : "Password set" };
 }
