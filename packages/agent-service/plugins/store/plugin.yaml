@@ -1,0 +1,40 @@
+name: store
+version: 0.1.0
+description: "Store chat tools: build and edit one shop via Kay HTTP."
+author: sunchoi
+provides_tools:
+  - validate_brand_url
+  - create_store
+  - open_store_draft
+  - scrape_catalog
+  - choose_products
+  - price_products
+  - publish_store
+  - get_store
+  - get_store_stats
+  - set_store_status
+  - list_stores
+  - edit_product_copy
+  - set_product_price
+  - set_product_visibility
+  - set_product_images
+  - add_product
+  - remove_product
+  - reorder_products
+  - set_scenes
+  - set_links
+  - set_product_group
+  - set_store_copy
+  - set_socials
+  - refresh_brand_assets
+  - get_brand_research
+  - set_hero
+  - set_template
+  - set_theme
+  - set_landing_preset
+  - replace_landing_sections
+  - patch_landing_section
+  - set_inventory
+  - set_shipping
+  - list_orders
+  - get_order

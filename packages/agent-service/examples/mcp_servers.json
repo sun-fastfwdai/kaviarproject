@@ -1,0 +1,21 @@
+{
+  "mcp_servers": {
+    "influencers-club": {
+      "command": "uvx",
+      "args": [
+        "--python",
+        "3.12",
+        "--from",
+        "influencers-club-mcp==0.2.0",
+        "--with",
+        "mcp[cli]==1.10.1",
+        "influencers-club-mcp"
+      ],
+      "env": {
+        "INFLUENCERS_CLUB_API_KEY": "${INFLUENCERS_CLUB_API_KEY}"
+      },
+      "timeout": 120,
+      "connect_timeout": 90
+    }
+  }
+}

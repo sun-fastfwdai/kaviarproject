@@ -18,6 +18,7 @@ export const AGENTS = {
   iris: { model: "claude-opus-5-5", effort: "medium" },
   otto: { model: "claude-sonnet-5-5", effort: "low" },
   remy: { model: "claude-sonnet-5-5", effort: "low" },
+  kaya: { model: "claude-sonnet-5-5", effort: "low" },
   cleo: { model: "claude-haiku-5-5", effort: "low" },
   shopper: { model: "claude-haiku-5-5", effort: "low" },
 } as const;

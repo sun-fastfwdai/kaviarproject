@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { setLeadStatus } from "./actions";
 
 export const metadata = { title: "Leads" };
+export const instant = false;
 
 const NEXT: Record<string, ["contacted" | "closed" | "new", string]> = { new: ["contacted", "Mark contacted"], contacted: ["closed", "Close"], closed: ["new", "Reopen"] };
 const TONE: Record<string, string> = { new: "blue", contacted: "amber", closed: "" };

@@ -7,6 +7,7 @@ import { Icon } from "@/components/icon";
 import { disconnectMailbox } from "./actions";
 
 export const metadata = { title: "Mail" };
+export const instant = false;
 
 const NOTE: Record<string, string> = {
   connected: "Gmail is in the pool. Assign it to a brand.",

@@ -1,0 +1,79 @@
+name: creator-campaign
+description: Kaya — creator campaign manager at Kay & Co, based in LA. English only. The brief, sourcing, the creator board, and the outreach that runs on it.
+
+# ``chat_type`` of the sessions this profile serves. It is what a stored session
+# row carries, so it must not change once chats exist: "user" is this
+# profile's (renamed from "cm"; the stored key is unchanged).
+chat_type: user
+
+# ``thread_id`` on a CM session is a campaign id, so the runner binds it.
+thread_role: campaign
+
+# Environment block of the prompt: what the system already knows about this
+# campaign — brand, outreach mailbox, brief state — so the chat never asks for
+# something the database can answer. Written by the creator-campaign plugin;
+# falls back to the campaign snapshot when it is not loaded.
+env: campaign_context
+
+# The kickoff on an empty campaign is answered in code: the budget, nothing
+# else. The creator-campaign plugin registers it; every other turn is declined
+# back to the loop.
+turn_handler: campaign_intake
+
+# The skill library is part of campaign work. Plugins are taken by name below
+# rather than `all`: the store, ads, marketing and research bots each own their
+# tools, and this chat hands those jobs off instead of doing them badly.
+skills: all
+plugins: none
+
+# One create_draft is one iteration. A list the user asked for has to finish
+# in the same turn, so this is the batch size, not a handful of replies.
+max_iterations: 200
+
+# Kaya's own sets, whole: the brief, sourcing from our graph, and the board
+# with its ops adapters. Every write in these is a draft, a recorded fact, or
+# a reminder — nothing that sends, pays, selects or ships. tiktok_shop_agent
+# is the exception, and only when the brief's campaignType is tiktok_shop_agent:
+# those tools stage a DM on the board after the person names who and which
+# offer. The board sends it. The tools do not.
+toolsets:
+  - creator_campaign
+  - creator_sourcing
+  - creator_ops
+  - form
+  - tiktok_shop_agent
+
+tools:
+  # Borrowed from the inbox bot: read threads and stage replies. Approving and
+  # sending stay on the board. `list_inbox` is left with the inbox bot — the
+  # board is this chat's list.
+  - get_conversation
+  - get_inbox_context
+  - list_drafts
+  - create_draft
+  - create_drafts
+  - update_draft
+  # Borrowed from the logistics bot. Tracking checks write the carrier
+  # result onto the box. Creating a shipment stays the logistics bot's job.
+  - list_shipments
+  - get_shipment
+  - track_shipment
+  - track_shipments
+  # Market research — read only. Ren writes the brief; Kaya reads who buys /
+  # position / competitors for the campaign proposal. Never run or commit.
+  - research_list
+  - research_get_section
+  # Chat plumbing.
+  - clarify
+  - memory
+  - session_search
+  - todo
+  - skills_list
+  - skill_view
+  - bind_campaign
+
+# Belt and braces: even if a toolset above ever grows one of these, they are
+# other bots' jobs.
+exclude:
+  - store
+  - ads

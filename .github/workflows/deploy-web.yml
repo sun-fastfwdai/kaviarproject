@@ -1,0 +1,129 @@
+name: Deploy web
+
+# Vercel git integration blocks a push whose commit author has no seat on the
+# team, and CI stays green. Deploying with VERCEL_TOKEN is attributed to the
+# token, so the branch decides the deployment.
+#
+#   dev, develop → preview
+#   main         → production
+#
+# The Vercel project's root directory is this repository, not apps/web.
+# Production is not dispatched from any branch but main.
+#
+# Required repo secrets:
+#   VERCEL_TOKEN
+#   VERCEL_ORG_ID
+#   VERCEL_PROJECT_ID
+#   VERCEL_PREVIEW_DOMAIN       host aliased to the preview deployment
+#   VERCEL_PRODUCTION_DOMAIN    optional; defaults to kaviarproject.vercel.app
+
+on:
+  push:
+    branches: [dev, develop, main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment to deploy
+        type: choice
+        options: [preview, production]
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target
+        id: target
+        env:
+          PREVIEW_DOMAIN: ${{ secrets.VERCEL_PREVIEW_DOMAIN }}
+          PRODUCTION_DOMAIN: ${{ secrets.VERCEL_PRODUCTION_DOMAIN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            target="${{ inputs.environment }}"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            target=production
+          else
+            target=preview
+          fi
+          if [ "$target" = "production" ] && [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "Production deploy runs from main."
+            exit 1
+          fi
+          if [ "$target" = "production" ]; then
+            domain="${PRODUCTION_DOMAIN:-kaviarproject.vercel.app}"
+          else
+            domain="$PREVIEW_DOMAIN"
+            if [ -z "$domain" ]; then
+              echo "VERCEL_PREVIEW_DOMAIN is empty. Set it to the Kaviar preview host."
+              exit 1
+            fi
+          fi
+          echo "env=$target" >> "$GITHUB_OUTPUT"
+          echo "domain=$domain" >> "$GITHUB_OUTPUT"
+
+      - run: npm install -g vercel@latest
+
+      # Vercel installs and builds. A local build would run without the
+      # environment the app expects. Detached HEAD has no branch, so the
+      # commit ref is sent as metadata for the branch domain.
+      - name: Deploy ${{ steps.target.outputs.env }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$VERCEL_TOKEN" || { echo "VERCEL_TOKEN is empty"; exit 1; }
+          test -n "$VERCEL_ORG_ID" || { echo "VERCEL_ORG_ID is empty"; exit 1; }
+          test -n "$VERCEL_PROJECT_ID" || { echo "VERCEL_PROJECT_ID is empty"; exit 1; }
+          prod=""
+          [ "${{ steps.target.outputs.env }}" = "production" ] && prod="--prod"
+          vercel deploy $prod --yes \
+            --meta "githubCommitRef=${{ github.ref_name }}" \
+            --meta "githubCommitSha=${{ github.sha }}" \
+            --token "$VERCEL_TOKEN" | tee /tmp/deploy.txt
+
+      - name: Check the domain points at this deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DOMAIN: ${{ steps.target.outputs.domain }}
+        run: |
+          set -uo pipefail
+          host=$(tail -n 1 /tmp/deploy.txt | tr -d '[:space:]' | sed 's#^https\?://##')
+          echo "deployment: $host"
+
+          serving=""
+          body=""
+          for _ in $(seq 1 12); do
+            body=$(curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "https://api.vercel.com/v4/aliases/$DOMAIN?teamId=$VERCEL_ORG_ID") || true
+            serving=$(printf '%s' "$body" | jq -r '.deployment.url // empty') || true
+            [ "$serving" = "$host" ] && break
+            sleep 10
+          done
+
+          if [ "$serving" != "$host" ]; then
+            echo "$body"
+            echo "::error::$DOMAIN is serving ${serving:-nothing}, not $host"
+            exit 1
+          fi
+          echo "$DOMAIN → $host"
+
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "https://$DOMAIN")
+          echo "https://$DOMAIN → $code"
+          if [ "$code" -lt 200 ] || [ "$code" -ge 400 ]; then
+            echo "::error::https://$DOMAIN answered $code"
+            exit 1
+          fi

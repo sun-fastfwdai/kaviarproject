@@ -1,0 +1,42 @@
+name: logistics
+description: Logistics chat — one brand's store orders and creator seeding shipments, read and kept right.
+
+chat_type: logistics
+
+# ``thread_id`` on a logistics session is a brand id, not a campaign: this chat
+# spans the brand's stores and its campaigns, and Brand is what already owns
+# both. The runner must not bind it as a campaign.
+thread_role: brand
+
+# Environment block of the prompt: which brand this chat is about, its store
+# slugs, and its open campaigns.
+env: logistics_brand
+
+# No skill library. plugins: none keeps other plugins' tools out; the commerce
+# toolset is named below so Wes can call the connected shops.
+skills: none
+plugins: none
+
+# A read then a person's-call change is a few tool calls; a retry after a
+# refused write is two more. 24 leaves room without the turn dying mid-task.
+max_iterations: 24
+
+# Creator seeding shipments, whole: the reads, and the writes a creator feels.
+toolsets:
+  - logistics
+  - commerce
+
+tools:
+  # Borrowed from the store set. Orders and the two commerce settings, nothing
+  # that builds a storefront — that is the store chat — and no reply tools,
+  # which are the inbox chat's.
+  - list_orders
+  - get_order
+  - get_store
+  - get_store_stats
+  - set_inventory
+  - set_shipping
+  # Chat plumbing.
+  - clarify
+  - memory
+  - todo

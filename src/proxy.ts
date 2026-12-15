@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = [/^\/$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/creator\/login(\/|$)/, /^\/privacy$/, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//];
+const PUBLIC = [/^\/$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/creator\/login(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//, /^\/api\/mail\/gmail-push$/];
 
 /** Optimistic gate only: real checks happen next to the data (requireMember). */
 export function proxy(req: NextRequest) {

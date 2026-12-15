@@ -1147,6 +1147,18 @@ export const creatorSubscriptions = pgTable(
   (t) => [uniqueIndex("creator_subscriptions_identity").on(t.brandId, t.identity), index("creator_subscriptions_active").on(t.brandId, t.active)],
 );
 
+/** A public open of a signup form. Only the token is stored. */
+export const formViews = pgTable(
+  "form_views",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull().default("shared"),
+    token: text("token").notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("form_views_token").on(t.token)],
+);
+
 export const campaignFormSubmissions = pgTable(
   "campaign_form_submissions",
   {
@@ -1186,6 +1198,8 @@ export const emailConnections = pgTable(
     scope: text("scope"),
     oauthClientId: text("oauth_client_id"),
     status: text("status").notNull().default("connected"), // connected | error | revoked
+    gmailHistoryId: text("gmail_history_id"),
+    gmailWatchExpiresAt: tz("gmail_watch_expires_at"),
     lastSentAt: tz("last_sent_at"),
     connectedBy: uuid("connected_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: tz("created_at").notNull().defaultNow(),
@@ -1231,7 +1245,12 @@ export const outreachDrafts = pgTable(
     threadMode: text("thread_mode").notNull().default("reply"), // new | reply
     subject: text("subject").notNull(),
     body: text("body").notNull(),
-    status: text("status").notNull().default("queued"), // queued | sent | failed | cancelled
+    uiGroup: text("ui_group").notNull().default("general"), // first_touch | negotiate | form | address | timeline | close | general
+    objective: text("objective"),
+    focusKeys: text("focus_keys").array().notNull().default([]),
+    priority: integer("priority").notNull().default(3),
+    proposedDealPatch: jsonb("proposed_deal_patch"),
+    status: text("status").notNull().default("queued"), // pending_approval | queued | sent | failed | cancelled
     approvedBy: uuid("approved_by").references(() => members.id, { onDelete: "set null" }),
     approvedAt: tz("approved_at"),
     sentAt: tz("sent_at"),
@@ -1239,7 +1258,26 @@ export const outreachDrafts = pgTable(
     createdAt: tz("created_at").notNull().defaultNow(),
     updatedAt: tz("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("outreach_drafts_campaign").on(t.campaignId, t.status), index("outreach_drafts_creator").on(t.campaignInfluencerId)],
+  (t) => [index("outreach_drafts_campaign").on(t.campaignId, t.status), index("outreach_drafts_creator").on(t.campaignInfluencerId), index("outreach_drafts_group").on(t.campaignId, t.uiGroup, t.priority)],
+);
+
+/** A nudge owed later. follow_up is cancelled, never turned into a chase email. */
+export const creatorReminders = pgTable(
+  "creator_reminders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    campaignInfluencerId: uuid("campaign_influencer_id").notNull().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // follow_up | content_overdue | address | post_pending
+    dueAt: tz("due_at").notNull(),
+    status: text("status").notNull().default("scheduled"), // scheduled | fired | cancelled
+    note: text("note"),
+    createdBy: text("created_by").notNull().default("tick"),
+    firedAt: tz("fired_at"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("creator_reminders_due").on(t.campaignId, t.status, t.dueAt), index("creator_reminders_creator").on(t.campaignInfluencerId)],
 );
 
 /** When an approved draft may call Gmail. First touches wait on the brand's pace. Replies do not. */
@@ -1270,6 +1308,7 @@ export const emailThreads = pgTable(
     campaignInfluencerId: uuid("campaign_influencer_id").notNull().unique().references(() => campaignInfluencers.id, { onDelete: "cascade" }),
     gmailThreadId: text("gmail_thread_id"),
     emailConnectionId: uuid("email_connection_id").references(() => emailConnections.id, { onDelete: "set null" }),
+    lastCheckedAt: tz("last_checked_at"),
     lastMessageAt: tz("last_message_at"),
     status: text("status").notNull().default("active"),
     createdAt: tz("created_at").notNull().defaultNow(),
@@ -1295,4 +1334,68 @@ export const emailMessages = pgTable(
     createdAt: tz("created_at").notNull().defaultNow(),
   },
   (t) => [index("email_messages_thread").on(t.threadId), index("email_messages_connection").on(t.emailConnectionId, t.receivedAt)],
+);
+
+/** A Gmail push waiting to be read. The cron pulls history for `mailbox_connection_id`. */
+export const outreachInboundJobs = pgTable(
+  "outreach_inbound_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mailboxConnectionId: uuid("mailbox_connection_id").references(() => emailConnections.id, { onDelete: "cascade" }),
+    historyId: text("history_id"),
+    kind: text("kind").notNull().default("sync"),
+    status: text("status").notNull().default("queued"), // queued | running | done | failed
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    lastError: text("last_error"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("outreach_inbound_jobs_status").on(t.status, t.createdAt)],
+);
+
+/** Hermes agent chat. The Python process owns the rows; the app only stores them. */
+export const gatewaySessions = pgTable(
+  "gateway_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionKey: text("session_key").notNull().unique(),
+    sessionId: text("session_id").notNull(),
+    platform: text("platform").notNull().default("slack"),
+    chatType: text("chat_type").notNull(),
+    chatId: text("chat_id").notNull(),
+    threadId: text("thread_id"),
+    userId: text("user_id"),
+    campaignId: uuid("campaign_id").references(() => kayCampaigns.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("active"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("gateway_sessions_session").on(t.sessionId), index("gateway_sessions_campaign").on(t.campaignId), index("gateway_sessions_status").on(t.status)],
+);
+
+export const gatewayMessages = pgTable(
+  "gateway_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: text("session_id").notNull(),
+    role: text("role").notNull(),
+    content: text("content").notNull(),
+    slackMessageTs: text("slack_message_ts"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("gateway_messages_session").on(t.sessionId), index("gateway_messages_created").on(t.createdAt)],
+);
+
+export const gatewayMemory = pgTable(
+  "gateway_memory",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionKey: text("session_key").notNull(),
+    namespace: text("namespace").notNull(),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("gateway_memory_key").on(t.sessionKey, t.namespace, t.key), index("gateway_memory_session").on(t.sessionKey, t.namespace)],
 );

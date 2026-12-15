@@ -3,9 +3,17 @@ import { getBrand } from "@/lib/queries/brands";
 import { requireTeam } from "@/lib/auth";
 import { Bar } from "@/components/shell/parts";
 import { getKayBoard, listKayCampaigns } from "@/lib/creators/kay";
-import { CampaignBoard, type CampaignTab, type Lane } from "./board";
+import { getCampaignBrief } from "@/lib/creators/form";
+import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
+import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
+import type { StageKey } from "../funnel";
+
+const STAGES = ["sent", "replied", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
 
 export const metadata = { title: "Creator campaign" };
+export const instant = false;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const usd = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(v));
 
@@ -15,14 +23,29 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const sp = await searchParams;
   await requireTeam();
   const brand = await getBrand(slug);
-  const [board, all] = await Promise.all([getKayBoard(brand.id, id), listKayCampaigns(brand.id)]);
+  const reply = typeof sp.reply === "string" && UUID.test(sp.reply) ? sp.reply : null;
+  const [board, all, replies, open, brief] = await Promise.all([
+    getKayBoard(brand.id, id),
+    listKayCampaigns(brand.id),
+    campaignWaiting(brand.id, id),
+    reply ? campaignThread(brand.id, id, reply) : Promise.resolve(null),
+    getCampaignBrief(brand.id, id),
+  ]);
   if (!board) notFound();
   const tab = (["brief", "people", "ops", "content", "performance"].includes(String(sp.tab)) ? sp.tab : "ops") as CampaignTab;
-  const lanes: Record<Lane, typeof board.people> = { outreach: [], contract: [], seed: [], review: [] };
+  const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : "sent";
+  const waiting = new Set(replies.map((r) => r.id));
+  const roster: PersonCard[] = board.people.map((person) => ({
+    id: person.id, name: person.name, handle: person.handle, followers: person.followers, fee: person.fee, status: person.status, tone: person.tone,
+    waiting: waiting.has(person.id) || person.action === "review_reply", funnel: person.funnel, sentence: person.sentence, action: person.action, next: person.next, inbounds: person.inbounds,
+  }));
+  const lanes: Record<Lane, PersonCard[]> = { outreach: [], contract: [], seed: [], review: [] };
   let declined = 0;
   for (const person of board.people) {
+    const card = roster.find((r) => r.id === person.id);
+    if (!card) continue;
     if (!person.lane) { declined++; continue; }
-    lanes[person.lane].push(person);
+    lanes[person.lane].push(card);
   }
   const base = `/brands/${slug}/creators`;
   return (
@@ -52,6 +75,12 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         approved={board.people.filter((p) => p.lane === "review" && p.tone === "green").length}
         review={board.people.filter((p) => p.lane === "review" && p.tone !== "green").length}
         uploads={[]}
+        replies={replies}
+        open={open}
+        drafts={board.drafts}
+        stage={stage}
+        roster={roster}
+        brief={brief}
       />
     </>
   );

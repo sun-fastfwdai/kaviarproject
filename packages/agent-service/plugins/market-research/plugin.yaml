@@ -1,0 +1,38 @@
+name: market-research
+version: 0.2.0
+description: "Market Research Analyst: one brand URL becomes a cited US market brief — brand, US shelf position and price band, Instagram/TikTok/Amazon activity, competitors split into K-brands already in the US / US brands doing the same job / substitutes, three customer segments with reasons to buy and not to buy, US sales-readiness compliance (product class, import blockers, labeling, claims, Prop 65, FTC), English messaging angles and real voice-of-customer quotes. market_research_run is the whole pipeline in one call; the research_* tools are the same pipeline split into collection primitives, per-row recording tools validated at write time, and a commit gate."
+author: sunchoi
+provides_tools:
+  # The whole pipeline in one call — Kay (CM) and the HTTP form.
+  - market_research_run
+  # Collection primitives — the code answers these.
+  - research_fetch_page
+  - research_check_presence
+  - research_search
+  - research_classify
+  - research_queries
+  # The draft.
+  - research_draft_open
+  # Recording — the model judges, the tool checks at write time.
+  - research_set_headline
+  - research_set_brand
+  - research_set_position
+  - research_set_product_class
+  - research_set_prop65
+  - research_set_ftc
+  - research_add_presence
+  - research_add_competitor
+  - research_add_segment
+  - research_grade_claim
+  - research_add_blocker
+  - research_add_labeling_flag
+  - research_add_angle
+  - research_add_voc
+  - research_add_source
+  - research_add_gap
+  # Gate & read.
+  - research_draft_check
+  - research_draft_get
+  - research_commit
+  - research_get_section
+  - research_list

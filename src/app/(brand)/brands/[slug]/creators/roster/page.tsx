@@ -5,6 +5,7 @@ import { listInfluencers } from "@/lib/creators/kay";
 import { RosterView } from "./view";
 
 export const metadata = { title: "Creator Pool" };
+export const instant = false;
 
 /** Creators · Creators: everyone a brief can go to. Example people until the real creator list is connected. */
 export default async function RosterPage({ params }: PageProps<"/brands/[slug]/creators/roster">) {

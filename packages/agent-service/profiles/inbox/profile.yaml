@@ -1,0 +1,35 @@
+name: inbox
+description: Inbox chat — one campaign's creator and retailer threads, drafting the next reply for a person to send.
+
+chat_type: inbox
+
+# ``thread_id`` on an inbox session is a campaign id: the inbox is already per
+# campaign, so the runner binds it the same way it binds the CM's.
+thread_role: campaign
+
+# Environment block of the prompt: the bound campaign and its brief snapshot,
+# the same one the CM reads.
+env: campaign_macro
+
+# No skill library, no plugins: drafting inbox replies is the whole job.
+# Outreach copy rules live in SOUL.md (same idea as Kaya's Outreach drafts
+# section), so the prompt stays about this one task.
+skills: none
+plugins: none
+
+# Reading a thread, its context, and writing or fixing a draft is a handful of
+# calls; a repair after a refused draft is two more. 24 leaves room without the
+# turn dying mid-reply.
+max_iterations: 24
+
+# The inbox set is reads, then the draft — free and autonomous, because a person
+# still sends it. There is no send tool in the set on purpose, and no order or
+# shipping tools: that is the logistics chat.
+toolsets:
+  - inbox
+
+tools:
+  # Chat plumbing.
+  - clarify
+  - memory
+  - todo

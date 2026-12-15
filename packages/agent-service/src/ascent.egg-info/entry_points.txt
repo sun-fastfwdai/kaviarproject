@@ -1,0 +1,2 @@
+[console_scripts]
+ascent = ascent.__main__:main

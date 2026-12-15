@@ -1,0 +1,9 @@
+name: commerce
+version: 0.1.0
+description: "Channel shop tools: read products and orders on a brand's Shopify, Amazon, and TikTok Shop, and set inventory when a person asks."
+author: sunchoi
+provides_tools:
+  - get_channel_connections
+  - list_channel_products
+  - list_channel_orders
+  - set_channel_inventory

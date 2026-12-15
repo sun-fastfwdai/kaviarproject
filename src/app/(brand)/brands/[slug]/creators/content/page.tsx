@@ -5,6 +5,7 @@ import { listContent } from "@/lib/creators/data";
 import { ContentView } from "./view";
 
 export const metadata = { title: "Content Library" };
+export const instant = false;
 
 /** Creators · Content: every video creators sent in. Approve it, or ask for changes with notes pinned to a moment in the video. */
 export default async function ContentPage({ params, searchParams }: PageProps<"/brands/[slug]/creators/content">) {

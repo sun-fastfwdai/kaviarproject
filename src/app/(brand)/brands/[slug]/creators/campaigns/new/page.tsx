@@ -6,6 +6,7 @@ import { listKayCampaigns } from "@/lib/creators/kay";
 import { CampaignComposer } from "../composer";
 
 export const metadata = { title: "New creator campaign" };
+export const instant = false;
 
 export default async function NewCampaignPage({ params }: PageProps<"/brands/[slug]/creators/campaigns/new">) {
   const { slug } = await params;

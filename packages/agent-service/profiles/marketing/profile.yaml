@@ -1,0 +1,41 @@
+name: marketing
+description: Marketing chat — one committed brief becomes a kit of missions (assets, creators, retailers) that all move through propose → person ok → execute → review.
+
+chat_type: marketing
+
+# ``thread_id`` on a marketing session is the brief id — one kit per brief,
+# one conversation per kit. The runner must not bind it as a campaign.
+thread_role: brief
+
+# Environment block of the prompt: which brief this chat markets, whether a
+# kit exists, and which missions are waiting on the person.
+env: marketing_kit
+
+# No skill library: the kit tools are the whole job, same reasoning as the
+# research profile. ``plugins: none`` keeps every other plugin's tools out —
+# the four research reads below are named explicitly.
+skills: none
+plugins: none
+
+# A first kit is ~10 recording calls plus brief reads; sourcing adds search
+# rounds and a candidate write per find. 40 leaves room to repair refused rows
+# without the turn dying mid-kit.
+max_iterations: 40
+
+# The marketing plugin's set, whole: the kit, the proposals, the person's
+# decisions, creative and sourcing execution, history.
+toolsets:
+  - marketing
+
+tools:
+  # Borrowed from market-research, four reads only — the brief is this chat's
+  # raw material, and search and fetch are how candidates get evidence URLs.
+  # The recording tools and `market_research_run` belong to the analyst.
+  - research_get_section
+  - research_list
+  - research_search
+  - research_fetch_page
+  # Chat plumbing.
+  - clarify
+  - memory
+  - todo

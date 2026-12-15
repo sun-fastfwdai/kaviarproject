@@ -1,0 +1,99 @@
+name: Deploy agent-service
+
+# Railway's git integration reads a repo-root railway.toml. This repo does
+# not commit one. The checkout gets packages/agent-service/railway.toml at
+# the root, then `railway up` builds packages/agent-service/Dockerfile with
+# the repo root as context. That file is not committed.
+#
+#   dev, develop → Railway environment "develop"
+#   main         → Railway environment "production"
+#
+# Production is not dispatched from any branch but main.
+# Do not point this service at a Medusa railway.toml.
+#
+# Required repo secrets:
+#   RAILWAY_API_TOKEN              token for the develop environment
+#   RAILWAY_API_TOKEN_PRODUCTION   token for production
+#   RAILWAY_PROJECT_ID             Kaviar Railway project
+#   RAILWAY_SERVICE                optional; defaults to agent-service
+
+on:
+  push:
+    branches: [dev, develop, main]
+    paths:
+      - packages/agent-service/**
+      - .github/workflows/deploy-agent.yml
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment to deploy
+        type: choice
+        options: [develop, production]
+        default: develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-agent-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+  RAILWAY_SERVICE: ${{ secrets.RAILWAY_SERVICE }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target environment
+        id: target
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            target="${{ inputs.environment }}"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            target=production
+          else
+            target=develop
+          fi
+          if [ "$target" = "production" ] && [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "Production deploy runs from main."
+            exit 1
+          fi
+          echo "env=$target" >> "$GITHUB_OUTPUT"
+
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli@latest
+
+      - name: Use the agent's railway.toml as the build config
+        run: |
+          set -euo pipefail
+          # Match everything, so this deploy always builds. Dropping the key is
+          # not enough: the service keeps its stored patterns, Railway skips the
+          # upload as "no changes to watched files", and `--ci` then waits
+          # forever for build logs.
+          sed 's/^watchPatterns.*/watchPatterns = ["**"]/' packages/agent-service/railway.toml > railway.toml
+          grep -q '^watchPatterns = \["\*\*"\]' railway.toml
+
+      - name: Deploy
+        env:
+          RAILWAY_API_TOKEN: ${{ steps.target.outputs.env == 'production' && secrets.RAILWAY_API_TOKEN_PRODUCTION || secrets.RAILWAY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$RAILWAY_API_TOKEN" || { echo "RAILWAY_API_TOKEN is empty"; exit 1; }
+          test -n "$RAILWAY_PROJECT_ID" || { echo "RAILWAY_PROJECT_ID is empty"; exit 1; }
+          export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
+          service="${RAILWAY_SERVICE:-agent-service}"
+          # Variable changes do not count as a watched-file change, so Railway
+          # skips the upload and leaves the old container up. A fresh file under
+          # the agent's watch pattern forces this upload through.
+          date -u +%Y-%m-%dT%H:%M:%SZ > packages/agent-service/.deploy-stamp
+          railway up \
+            --ci \
+            --project "$RAILWAY_PROJECT_ID" \
+            --service "$service" \
+            --environment "${{ steps.target.outputs.env }}" \
+            --message "deploy ${{ github.sha }} from GitHub Actions"

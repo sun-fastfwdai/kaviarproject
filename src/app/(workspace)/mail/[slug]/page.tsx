@@ -6,6 +6,7 @@ import { Bar } from "@/components/shell/parts";
 import { assignMailbox, saveMailLimits, unassignMailbox } from "../actions";
 
 export const metadata = { title: "Mail" };
+export const instant = false;
 
 /** One brand’s assigned addresses and send pace. Team only. */
 export default async function MailBrandPage({ params }: { params: Promise<{ slug: string }> }) {

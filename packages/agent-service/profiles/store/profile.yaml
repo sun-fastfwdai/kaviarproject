@@ -1,0 +1,36 @@
+name: store
+description: Store chat — build one shop from a brand URL, read it, keep changing it.
+
+chat_type: store
+
+# ``thread_id`` on a store session is the shop's slug, not a campaign id: the
+# runner must not bind it.
+thread_role: slug
+
+# Environment block of the prompt: which shop this chat is about.
+env: store_slug
+
+# Deliberately off. The store toolset is the whole job, and a long prompt about
+# other work only invites the model to attempt it.
+skills: none
+plugins: none
+
+# A build, then a gap for every product, then a readback. 24 ended that turn
+# before the sheet was full.
+max_iterations: 40
+
+# The store set, whole: the build stage by stage and the one-call recipe,
+# lifecycle, reads, the catalogue, presentation, the landing page, and the two
+# commerce settings that are a person's call. No file or shell tools are in it
+# on purpose — this agent edits stores, not the codebase.
+toolsets:
+  - store
+
+# One order's detail is the logistics chat's read. This chat lists orders to see
+# whether the shop is selling; it does not work a single one.
+exclude:
+  - get_order
+
+tools:
+  - memory
+  - todo

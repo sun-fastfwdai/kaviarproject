@@ -1,8 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { CreatorRow } from "./roster";
+import { playbookFor, type OfferKind } from "./form";
+import { deriveCreatorOps, type ActionKind, type Funnel, type StatusDetail } from "./status";
 import type { Handle } from "./types";
 
 const C = schema.kayCampaigns;
@@ -36,12 +38,12 @@ export async function listKayCampaigns(brandId: string): Promise<KayCampaignRow[
   });
 }
 
-export async function createKayCampaign(brandId: string, memberId: string, v: { name: string; product: string; goal: string; budget: number; weeks: number; offer: "gifted" | "paid" | "paid_affiliate"; fee: number | null }): Promise<string> {
+export async function createKayCampaign(brandId: string, memberId: string, v: { name: string; product: string; goal: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<string> {
   const id = randomUUID();
   const due = new Date();
   due.setUTCDate(due.getUTCDate() + v.weeks * 7);
-  const playbook = v.offer === "gifted" ? "product_seeding" : v.offer === "paid_affiliate" ? "affiliate" : "paid_direct";
-  await db.insert(C).values({ id, brandId, createdBy: memberId, name: v.name, playbook });
+  const intake = { product: v.product, objective: v.goal, budget: v.budget, weeks: v.weeks, offer: v.offer, fee: v.fee };
+  await db.insert(C).values({ id, brandId, createdBy: memberId, name: v.name, playbook: playbookFor(v.offer) });
   await db.insert(B).values({
     campaignId: id,
     objective: v.goal,
@@ -49,7 +51,8 @@ export async function createKayCampaign(brandId: string, memberId: string, v: { 
     productInfo: { name: v.product },
     timeline: { due: due.toISOString().slice(0, 10), weeks: v.weeks },
     compensation: { fee: v.fee, offer: v.offer } satisfies BriefJson,
-    ready: true,
+    intake,
+    ready: false,
   });
   return id;
 }
@@ -57,23 +60,25 @@ export async function createKayCampaign(brandId: string, memberId: string, v: { 
 export type BoardPerson = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue";
   lane: "outreach" | "contract" | "seed" | "review" | null;
+  funnel: Funnel; detail: StatusDetail | null; sentence: string; action: ActionKind | null; rowLabel: string; next: string; inbounds: number;
 };
+export type BoardDraft = { id: string; personId: string; name: string; handle: string; group: string; subject: string; preview: string };
 export type KayBoard = {
   id: string; title: string; stage: string; product: string | null; goal: string; offer: string; due: string | null; fee: number | null; budget: number | null; ships: boolean;
   people: BoardPerson[];
+  drafts: BoardDraft[];
 };
 
 const followers = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, "")}K` : String(n));
+const M = schema.emailMessages;
+const Thread = schema.emailThreads;
+const Draft = schema.outreachDrafts;
+const Pay = schema.creatorPayments;
 
-function lane(agreement: string | null, delivery: string | null, posted: boolean): BoardPerson["lane"] {
-  if (agreement === "declined" || agreement === "unsubscribed") return null;
-  if (posted) return "review";
-  if (delivery === "pending" || delivery === "in_transit") return "seed";
-  if (agreement === "agreed" || agreement === "verbally_agreed" || agreement === "negotiating") return "contract";
-  return "outreach";
-}
-const toneOf = (agreement: string | null, posted: boolean): BoardPerson["tone"] =>
-  posted ? "green" : agreement === "negotiating" ? "amber" : agreement === "agreed" || agreement === "verbally_agreed" ? "blue" : "";
+const laneOf = (funnel: Funnel): BoardPerson["lane"] =>
+  funnel === "closed" ? null : funnel === "posted" || funnel === "completed" ? "review" : funnel === "shipped" || funnel === "delivered" ? "seed" : funnel === "accepted" ? "contract" : "outreach";
+const toneOf = (funnel: Funnel, action: ActionKind | null): BoardPerson["tone"] =>
+  action ? "amber" : funnel === "completed" || funnel === "posted" ? "green" : funnel === "closed" ? "red" : funnel === "accepted" ? "blue" : "";
 
 export async function getKayBoard(brandId: string, id: string): Promise<KayBoard | null> {
   const [row] = await db.select({
@@ -81,22 +86,68 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, id), eq(C.brandId, brandId))).limit(1);
   if (!row) return null;
   const people = await db.select({
-    id: P.id, stage: P.stage, handle: I.handle, name: I.name, followers: I.followers, platform: I.platform,
-    agreement: D.agreementStatus, delivery: S.deliveryStatus,
-    posted: sql<boolean>`exists (select 1 from content_posts cp where cp.campaign_influencer_id = ${P.id} and cp.status in ('submitted', 'approved', 'posted'))`,
-  }).from(P).innerJoin(I, eq(I.id, P.influencerId)).leftJoin(D, eq(D.campaignInfluencerId, P.id)).leftJoin(S, eq(S.campaignInfluencerId, P.id)).where(eq(P.campaignId, id));
+    id: P.id, approval: P.approvalStatus, contact: P.contactStatus, appliedAt: P.appliedAt,
+    handle: I.handle, name: I.name, followers: I.followers,
+    agreement: D.agreementStatus, formCompletedAt: D.formCompletedAt,
+    tracking: S.trackingNumber, carrier: S.carrier, delivery: S.deliveryStatus, deliveredAt: S.deliveredAt, address: S.address,
+    payStatus: Pay.status, payAmount: Pay.amount,
+  }).from(P).innerJoin(I, eq(I.id, P.influencerId)).leftJoin(D, eq(D.campaignInfluencerId, P.id)).leftJoin(S, eq(S.campaignInfluencerId, P.id)).leftJoin(Pay, eq(Pay.campaignInfluencerId, P.id)).where(eq(P.campaignId, id));
+  const ids = people.map((p) => p.id);
+  const posts = ids.length ? await db.select({ ci: Post.campaignInfluencerId, status: Post.status, deadline: Post.deadline }).from(Post).where(inArray(Post.campaignInfluencerId, ids)) : [];
+  const mail = ids.length ? await db.select({
+    ci: Thread.campaignInfluencerId, direction: M.direction, at: M.receivedAt,
+    body: sql<string>`case when ${M.direction} = 'inbound' then left(${M.bodyText}, 2000) else '' end`,
+  }).from(M).innerJoin(Thread, eq(Thread.id, M.threadId)).where(inArray(Thread.campaignInfluencerId, ids)).orderBy(asc(M.receivedAt)) : [];
+  const drafts = await db.select({
+    id: Draft.id, personId: Draft.campaignInfluencerId, group: Draft.uiGroup, subject: Draft.subject, body: Draft.body,
+    mode: Draft.threadMode, at: Draft.createdAt, focus: Draft.focusKeys,
+  }).from(Draft).where(and(eq(Draft.campaignId, id), eq(Draft.status, "pending_approval")));
+  const today = new Date().toISOString().slice(0, 10);
+  const postsOf = new Map<string, { status: string; overdue: boolean; deadline: string | null }[]>();
+  for (const post of posts) {
+    const deadline = post.deadline;
+    const list = postsOf.get(post.ci) ?? [];
+    list.push({ status: post.status, deadline, overdue: Boolean(deadline && deadline < today && post.status !== "posted") });
+    postsOf.set(post.ci, list);
+  }
+  const mailOf = new Map<string, { direction: "inbound" | "outbound"; at: Date; body: string }[]>();
+  for (const line of mail) {
+    const list = mailOf.get(line.ci) ?? [];
+    list.push({ direction: line.direction === "inbound" ? "inbound" : "outbound", at: line.at, body: line.body });
+    mailOf.set(line.ci, list);
+  }
+  const draftOf = new Map(drafts.map((d) => [d.personId, d]));
   const pay = row.compensation as { fee?: number | null; offer?: string } | null;
   const time = row.timeline as { due?: string } | null;
   const fee = pay?.fee ?? null;
   const usd = (n: number | null) => (n == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n));
+  const ships = row.playbook !== "paid_direct";
+  const named = new Map(people.map((p) => [p.id, p]));
   return {
     id: row.id, title: row.title, stage: row.stage, product: (row.productInfo as { name?: string } | null)?.name ?? null,
-    goal: row.objective ?? "", offer: pay?.offer ?? row.playbook, due: time?.due ?? null, fee, budget: row.budget, ships: row.playbook !== "paid_direct",
-    people: people.map((p) => ({
-      id: p.id, name: p.name || p.handle, handle: `@${p.handle}`, followers: followers(p.followers), fee: usd(fee),
-      status: p.posted ? "Content in" : p.agreement && p.agreement !== "none" ? p.agreement.replaceAll("_", " ") : p.stage,
-      tone: toneOf(p.agreement, p.posted), lane: lane(p.agreement, p.delivery, p.posted),
-    })),
+    goal: row.objective ?? "", offer: pay?.offer ?? row.playbook, due: time?.due ?? null, fee, budget: row.budget, ships,
+    people: people.map((p) => {
+      const pending = draftOf.get(p.id);
+      const ops = deriveCreatorOps({
+        approval: p.approval, contact: p.contact, appliedAt: p.appliedAt, thread: mailOf.get(p.id) ?? [],
+        pending: pending ? { uiGroup: pending.group, threadMode: pending.mode, createdAt: pending.at, focusKeys: pending.focus ?? [] } : null,
+        deal: p.agreement ? { agreementStatus: p.agreement, formCompletedAt: p.formCompletedAt } : null,
+        shipment: p.delivery || p.tracking || p.address ? { trackingNumber: p.tracking, carrier: p.carrier, deliveryStatus: p.delivery ?? "pending", deliveredAt: p.deliveredAt, address: p.address } : null,
+        posts: postsOf.get(p.id) ?? [],
+        payment: p.payStatus ? { status: p.payStatus, amount: Number(p.payAmount ?? 0) } : null,
+        ships,
+      });
+      return {
+        id: p.id, name: p.name || p.handle, handle: `@${p.handle}`, followers: followers(p.followers), fee: usd(fee),
+        status: ops.rowLabel, tone: toneOf(ops.funnel, ops.action), lane: laneOf(ops.funnel),
+        funnel: ops.funnel, detail: ops.detail, sentence: ops.sentence, action: ops.action, rowLabel: ops.rowLabel, next: ops.next,
+        inbounds: (mailOf.get(p.id) ?? []).filter((m) => m.direction === "inbound").length,
+      };
+    }),
+    drafts: drafts.map((d) => {
+      const who = named.get(d.personId);
+      return { id: d.id, personId: d.personId, name: who?.name || who?.handle || "Creator", handle: who ? `@${who.handle}` : "", group: d.group, subject: d.subject, preview: d.body.replace(/\s+/g, " ").trim().slice(0, 140) };
+    }),
   };
 }
 

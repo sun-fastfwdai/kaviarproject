@@ -1,11 +1,11 @@
 import "server-only";
 import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { decrypt, encrypt } from "../crypto";
-import { env } from "../env";
 import { MAILBOX_DAILY_CAP } from "./data";
 import { brandDay } from "./day";
 import { isGmailRateLimit, newMessageId, postGmail, stripRe } from "./mime";
+import { gmailAccess } from "./tokens";
+import { firstTouchHasForm, replyFormUrl } from "../creators/form";
 
 const CREATOR_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const GMAIL_RATE_WAIT_MS = 70_000;
@@ -37,28 +37,6 @@ export interface MailQueueReport {
 
 const empty = (): MailQueueReport => ({ sent: 0, failed: 0, skipped: 0, cancelled: 0, deferred: 0 });
 
-async function refreshAccess(connectionId: string): Promise<{ token: string; email: string }> {
-  const [conn] = await db.select().from(C).where(eq(C.id, connectionId)).limit(1);
-  if (!conn || conn.status !== "connected") throw new Error("That mailbox is not connected");
-  if (conn.expiresAt && conn.accessToken && conn.expiresAt.getTime() > Date.now() + 120_000) {
-    return { token: decrypt(conn.accessToken), email: conn.email };
-  }
-  if (!conn.refreshToken) throw new Error("Gmail sign-in has expired. Connect the mailbox again.");
-  if (!env.googleConfigured()) throw new Error("Google sign-in is not configured");
-  const { clientId, clientSecret } = env.google();
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: decrypt(conn.refreshToken), grant_type: "refresh_token" }),
-    cache: "no-store",
-  });
-  const body = await res.json();
-  if (!res.ok || body.error) throw new Error(`Gmail refresh failed: ${body.error_description ?? body.error ?? res.status}`);
-  const expiresAt = new Date(Date.now() + (body.expires_in ?? 3600) * 1000);
-  await db.update(C).set({ accessToken: encrypt(body.access_token), expiresAt, updatedAt: new Date() }).where(eq(C.id, conn.id));
-  return { token: body.access_token as string, email: conn.email };
-}
-
 async function firstTouchesSince(since: Date, connectionId?: string, brandId?: string): Promise<number> {
   const sent = [eq(M.direction, "outbound"), eq(M.intent, "first_touch"), gte(M.receivedAt, since), ...(connectionId ? [eq(M.emailConnectionId, connectionId)] : [])];
   const [row] = brandId
@@ -79,6 +57,7 @@ export async function enqueueOutreach(v: {
   const subject = v.subject.trim().slice(0, 200);
   const body = v.body.trim().slice(0, 20000);
   if (!subject || !body) return { error: "Add a subject and a message." };
+  if (intent === "first_touch" && firstTouchHasForm(body)) return { error: "The first email cannot include the signup form." };
   const [row] = await db.select({
     ciId: CI.id, campaignId: CI.campaignId, brandId: Camp.brandId, email: I.email, agreement: Deal.agreementStatus,
   }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(I, eq(I.id, CI.influencerId)).leftJoin(Deal, eq(Deal.campaignInfluencerId, CI.id)).where(eq(CI.id, v.campaignInfluencerId)).limit(1);
@@ -151,11 +130,14 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const join = draft.threadMode !== "new" && Boolean(thread?.gmailThreadId);
   const canonical = prior.find((m) => m.subject)?.subject ?? null;
   const subject = join ? `Re: ${stripRe(canonical || draft.subject)}` : draft.subject;
+  if (kind === "first_touch" && firstTouchHasForm(draft.body)) throw new Error("The first email cannot include the signup form.");
+  const formUrl = kind === "reply" ? await replyFormUrl(draft.campaignInfluencerId) : null;
+  const text = formUrl && !firstTouchHasForm(draft.body) ? `${draft.body.trim()}\n\n${formUrl}` : draft.body;
   const refs = prior.map((m) => m.rfc).filter((id): id is string => Boolean(id));
   const rfc = newMessageId();
-  const live = await refreshAccess(box.id);
+  const live = await gmailAccess(box.id);
   const sent = await postGmail({
-    accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text: draft.body, messageId: rfc,
+    accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text, messageId: rfc,
     threadId: join ? thread?.gmailThreadId : null, inReplyTo: join ? refs.at(-1) ?? null : null, references: join ? refs : undefined,
   });
   const now = new Date();
@@ -164,8 +146,12 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
     : await db.insert(T).values({ campaignInfluencerId: draft.campaignInfluencerId, gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).returning({ id: T.id });
   await db.insert(M).values({
     threadId: savedThread.id, direction: "outbound", intent: kind, gmailMessageId: sent.id, rfcMessageId: rfc,
-    fromAddr: live.email, toAddr: to, subject, bodyText: draft.body, emailConnectionId: box.id, receivedAt: now,
+    fromAddr: live.email, toAddr: to, subject, bodyText: text, emailConnectionId: box.id, receivedAt: now,
   });
+  await db.update(CI).set({
+    contactStatus: sql`case when ${CI.contactStatus} in ('not_contacted', 'contacted') then 'contacted' else ${CI.contactStatus} end`,
+    lastContactedAt: now, updatedAt: now,
+  }).where(eq(CI.id, draft.campaignInfluencerId));
   if (assigned) await db.update(A).set({ lastSentAt: now, emailConnectionId: box.id }).where(eq(A.id, assigned.id));
   else await db.insert(A).values({ brandId: job.brandId, creatorEmail: to, influencerId: person.influencerId, emailConnectionId: box.id, lastSentAt: now });
   if (kind === "first_touch") await db.update(C).set({ lastSentAt: now, updatedAt: now }).where(eq(C.id, box.id));

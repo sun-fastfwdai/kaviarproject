@@ -1,0 +1,34 @@
+name: ads
+description: Performance ads chat — one brand's paid campaigns. Reads the Meta connection and what is running on the ad account; buying and pausing are not here.
+
+chat_type: ads
+
+# ``thread_id`` on an ads session is a brand id: the ad account is already per
+# brand, same as logistics. The runner must not bind it as a campaign.
+thread_role: brand
+
+# Environment block of the prompt: the brand, whether Meta is connected, and
+# which ad account is selected — so the chat never asks what settings knows.
+env: ads_brand
+
+# No skill library: reading one ad account is the whole job, and a long prompt
+# about other work only invites the model to attempt it. ``plugins: none``
+# keeps every other plugin's tools out; the ads set is taken whole below.
+skills: none
+plugins: none
+
+# A read, a refusal, and the repair after it are a handful of calls. 24 leaves
+# room without the turn dying mid-answer.
+max_iterations: 24
+
+# The ads set, whole: the connection, the campaigns on it, and pointing the
+# brand at an account. No create/produce tools (that is the marketing chat),
+# no inbox drafts, no orders. Spend and pause tools are absent on purpose —
+# they are not in the repo yet.
+toolsets:
+  - ads
+
+tools:
+  - clarify
+  - memory
+  - todo

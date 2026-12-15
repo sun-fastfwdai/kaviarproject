@@ -3,10 +3,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Select } from "@/components/select";
+import type { Funnel } from "@/lib/creators/status";
+import { BriefForm } from "../brief-form";
+import { CampaignFunnel, stageKey, type StageKey } from "../funnel";
 
 export type CampaignTab = "brief" | "people" | "ops" | "content" | "performance";
 export type Lane = "outreach" | "contract" | "seed" | "review";
-export type PersonCard = { id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue" };
+export type PersonCard = {
+  id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue"; waiting?: boolean;
+  funnel: Funnel; sentence: string; action: string | null; next: string; inbounds: number;
+};
+export type DraftCard = { id: string; personId: string; name: string; handle: string; group: string; subject: string; preview: string };
+export type WaitingReply = { id: string; name: string; handle: string; preview: string };
+export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
 const TABS: [CampaignTab, string][] = [["brief", "Brief"], ["people", "Creators & budget"], ["ops", "Ops"], ["content", "Content"], ["performance", "Performance"]];
 const LANES: [Lane, string, string][] = [
@@ -21,6 +30,9 @@ export function CampaignBoard(p: {
   due: string | null; fee: string; budget: string; ships: boolean; usage: string; usageDays: number | null; briefHref: string;
   lanes: Record<Lane, PersonCard[]>; declined: number; approved: number; review: number;
   uploads: { id: string; creator: string; name: string; status: string }[];
+  replies: WaitingReply[]; open: OpenReply | null;
+  drafts: DraftCard[]; stage: StageKey; roster: PersonCard[];
+  brief: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId"> | null;
 }) {
   const router = useRouter();
   const go = (tab: CampaignTab) => router.push(`/brands/${p.slug}/creators/campaigns/${p.id}?tab=${tab}`);
@@ -50,15 +62,7 @@ export function CampaignBoard(p: {
           ))}
         </div>
 
-        {p.tab === "brief" && (
-          <div className="card col g12" style={{ padding: 16, maxWidth: 720 }}>
-            <span className="xs i3">Assigned from Creative Studio</span>
-            <span className="sm w5">{p.angle}</span>
-            <span className="sm i2">{p.goal}</span>
-            {!!p.hooks.length && <span className="col g4">{p.hooks.map((h) => <span key={h} className="sm">· {h}</span>)}</span>}
-            <Link className="btn sm" href={p.briefHref} style={{ alignSelf: "flex-start" }}>Edit brief<Icon name="arrow-r" size={12} /></Link>
-          </div>
-        )}
+        {p.tab === "brief" && p.brief && <BriefForm slug={p.slug} campaignId={p.id} {...p.brief} />}
 
         {p.tab === "people" && (
           <div className="card col" style={{ overflow: "hidden", maxWidth: 720 }}>
@@ -69,8 +73,8 @@ export function CampaignBoard(p: {
             {!people && <span className="sm i3" style={{ padding: 16 }}>No one has been asked yet. Add creators from the brief.</span>}
             {LANES.flatMap(([k]) => p.lanes[k]).map((c) => (
               <div key={c.id} className="row g12" style={{ padding: "10px 14px", borderBottom: "1px solid var(--line)" }}>
-                <span className="col fill" style={{ minWidth: 0 }}><span className="sm w5 ell">{c.name}</span><span className="xs i3 ell">{c.handle} · {c.followers}</span></span>
-                <span className={`pill ${c.tone}`}>{c.status}</span>
+                <span className="col fill" style={{ minWidth: 0 }}>{c.waiting ? <Link className="sm w5 ell" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stageKey(c, p.ships)}&reply=${c.id}`}>{c.name}</Link> : <span className="sm w5 ell">{c.name}</span>}<span className="xs i3 ell">{c.handle} · {c.followers}</span></span>
+                <span className={`pill ${c.waiting ? "amber" : c.tone}`}>{c.waiting ? "Needs a reply" : c.status}</span>
                 <span className="sm tnum" style={{ width: 64, textAlign: "right" }}>{c.fee}</span>
               </div>
             ))}
@@ -78,25 +82,7 @@ export function CampaignBoard(p: {
         )}
 
         {p.tab === "ops" && (
-          <>
-            <div className="notice"><Icon name="info" size={15} color="#8B8883" /><span className="fill">This board is where the campaign runs. A creator moves from outreach, to the agreement, to seeding and shipping, then to review — when they reply, accept, or send a video. {p.ships ? "This brief ships a product." : "This brief does not ship a product."}</span><Link className="btn sm" href={p.briefHref}>Assigned brief</Link></div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(200px, 1fr))", gap: 12, alignItems: "start" }}>
-              {LANES.map(([k, title, hint]) => (
-                <div key={k} className="col g8" style={{ background: "var(--tray)", borderRadius: 12, padding: 10, minHeight: 180 }}>
-                  <div className="row between"><span className="sm w5">{title}</span><span className="xs i3 tnum">{p.lanes[k].length}</span></div>
-                  <span className="xs i3">{hint}</span>
-                  {p.lanes[k].map((c) => (
-                    <div key={c.id} className="col g4" style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-                      <span className="sm w5 ell">{c.handle}</span>
-                      <span className="xs i3 ell">{c.name} · {c.followers}</span>
-                      <span className="row between"><span className={`pill ${c.tone}`}>{c.status}</span><span className="xs tnum i2">{c.fee}</span></span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-            {p.declined > 0 && <span className="xs i3">{p.declined} declined, not on the board.</span>}
-          </>
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} />
         )}
 
         {p.tab === "content" && (

@@ -1,9 +1,16 @@
 import "server-only";
 import { env } from "../env";
 
-/** Send mail, and read the address of the account that signed in. */
+/** Send mail, read the inbox the reply comes back to, and read the address that signed in. */
 export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
-export const GMAIL_SCOPE = `${GMAIL_SEND_SCOPE} https://www.googleapis.com/auth/userinfo.email`;
+export const GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+export const GMAIL_SCOPE = `${GMAIL_SEND_SCOPE} ${GMAIL_READ_SCOPE} https://www.googleapis.com/auth/userinfo.email`;
+
+/** True when this mailbox's stored grant can read INBOX. Send-only tokens cannot. */
+export function gmailCanRead(scope: string | null | undefined): boolean {
+  if (!scope) return false;
+  return scope.includes("gmail.readonly") || scope.includes("gmail.modify") || scope.includes("https://mail.google.com/");
+}
 /** The redirect registered on the local Google client (the same one Kay uses). */
 export const gmailRedirectUri = () => `${env.appUrl()}/api/auth/oauth/google/callback`;
 const redirectUri = gmailRedirectUri;

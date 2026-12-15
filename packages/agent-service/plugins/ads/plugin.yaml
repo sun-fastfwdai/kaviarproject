@@ -1,0 +1,13 @@
+name: ads
+version: 0.1.0
+description: "Ads chat tools: the brand's Meta connection, the campaigns on its ad account, and building a new ad from the shop's own photos — always paused. Starting one is a person's click, not a tool."
+author: sunchoi
+provides_tools:
+  - ads_context_get
+  - get_ads_connection
+  - list_ad_campaigns
+  - select_ad_account
+  - list_ad_pages
+  - select_ad_page
+  - draft_ad
+  - get_ad_insights

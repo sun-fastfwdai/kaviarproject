@@ -1,0 +1,12 @@
+name: inbox
+version: 0.1.0
+description: "Inbox chat tools: read threads and draft replies via Kay HTTP."
+author: sunchoi
+provides_tools:
+  - list_inbox
+  - get_conversation
+  - get_inbox_context
+  - list_drafts
+  - create_draft
+  - create_drafts
+  - update_draft

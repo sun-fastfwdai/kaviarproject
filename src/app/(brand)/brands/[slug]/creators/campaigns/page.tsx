@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { listKayCampaigns } from "@/lib/creators/kay";
 
 export const metadata = { title: "Creator Campaigns" };
+export const instant = false;
 
 const usd = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(v));
 

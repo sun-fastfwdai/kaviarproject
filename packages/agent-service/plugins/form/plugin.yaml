@@ -1,0 +1,8 @@
+name: form
+version: 0.1.0
+description: "Read-only surface forms. A caller presents a finished document (for creator-campaign, the final brief) and the center page renders it. The plugin does not invent field values."
+author: sunchoi
+provides_tools:
+  - form_present
+  - form_get
+  - form_clear

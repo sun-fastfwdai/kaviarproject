@@ -1,0 +1,12 @@
+name: logistics
+version: 0.1.0
+description: "Logistics chat tools: creator seeding shipments via Kay HTTP."
+author: sunchoi
+provides_tools:
+  - list_shipments
+  - get_shipment
+  - create_shipment
+  - update_shipment
+  - validate_shipment_address
+  - track_shipment
+  - track_shipments

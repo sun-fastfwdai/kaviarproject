@@ -1,0 +1,109 @@
+{
+  "_comment": "Eval cases for the intake specialist. Each turn carries the user message plus the extraction a scripted model returns offline; --live ignores `scripted` and asks a real model. `site` names a fixture in tests/intake/fixtures/sites/.",
+  "cases": [
+    {
+      "id": "beauty-url-budget",
+      "about": "The headline case: URL + budget only. The site should fill category, audience, tone and formats as inferred.",
+      "site": "beauty",
+      "turns": [
+        {
+          "message": "Our site is https://glowlab.example and the budget is $2,500.",
+          "scripted": {
+            "explicit": { "product_url": "https://glowlab.example", "budget": 2500.0 },
+            "inferred": {
+              "product_category": "skincare",
+              "target_audience": "women in their 20s and 30s with sensitive skin",
+              "brand_tone": "calm and genuine, no exaggerated claims",
+              "desired_content_formats": ["get-ready-with-me", "skin diaries"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "tech-url-budget-goal",
+      "about": "URL + budget + a stated goal. Site fills the rest of the context.",
+      "site": "tech",
+      "turns": [
+        {
+          "message": "https://notely.example — $5,000 budget, we want app signups.",
+          "scripted": {
+            "explicit": {
+              "product_url": "https://notely.example",
+              "budget": 5000.0,
+              "campaign_goal": "app signups"
+            },
+            "inferred": {
+              "product_category": "productivity software",
+              "target_audience": "startup teams, product managers and busy professionals",
+              "brand_tone": "smart, practical, slightly nerdy",
+              "desired_content_formats": ["productivity reviews", "workflow deep dives"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "pet-two-turns",
+      "about": "URL in turn one, targeting answers in turn two. The cache must carry the site across turns.",
+      "site": "pet",
+      "turns": [
+        {
+          "message": "We sell dog treats at https://barkbites.example, budget around $1,200.",
+          "scripted": {
+            "explicit": { "product_url": "https://barkbites.example", "budget": 1200.0 },
+            "inferred": {
+              "product_category": "pet food",
+              "target_audience": "dog parents who film training and daily life",
+              "brand_tone": "warm, playful, family-friendly"
+            }
+          }
+        },
+        {
+          "message": "US only, Instagram and TikTok. Goal is sales of the monthly box.",
+          "scripted": {
+            "explicit": {
+              "target_country": "US",
+              "platforms": ["INSTAGRAM", "TIKTOK"],
+              "campaign_goal": "sales of the monthly treat box"
+            },
+            "inferred": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-url-baseline",
+      "about": "No URL anywhere — the pre-extension behaviour. Nothing may be inferred from a site that was never fetched.",
+      "site": null,
+      "turns": [
+        {
+          "message": "Budget is $800 for a skincare seeding campaign in the US.",
+          "scripted": {
+            "explicit": {
+              "budget": 800.0,
+              "product_category": "skincare",
+              "target_country": "US",
+              "campaign_goal": "seeding"
+            },
+            "inferred": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": "dead-site",
+      "about": "The URL times out. The turn must still land the stated fields and note the failure.",
+      "site": "error",
+      "turns": [
+        {
+          "message": "https://down.example is our site, budget $2,000.",
+          "scripted": {
+            "explicit": { "product_url": "https://down.example", "budget": 2000.0 },
+            "inferred": {}
+          }
+        }
+      ]
+    }
+  ]
+}

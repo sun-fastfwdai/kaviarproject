@@ -1,0 +1,16 @@
+name: tiktok-shop-agent
+version: 0.1.0
+description: "TikTok Shop creator tools for a tiktok_shop_agent campaign: find affiliate or seeding creators, open a conversation, send a message, and read replies. Other campaign types are refused."
+author: sunchoi
+provides_tools:
+  - tts_search_creators
+  - tts_lookup_creator
+  - tts_create_collaboration
+  - tts_collaboration_link
+  - tts_open_conversation
+  - tts_send_text
+  - tts_send_collaboration_card
+  - tts_list_conversations
+  - tts_latest_unread
+  - tts_get_messages
+  - tts_mark_read

@@ -1,0 +1,26 @@
+name: marketing
+version: 0.1.0
+description: "Marketing kit: one committed research brief becomes selling points and missions — creative asset briefs, creator sourcing proposals, retailer sourcing proposals — that all move through propose → person ok → execute → review. Production (Gemini stills, mock video) is gated on approval at write time; sourcing candidates fill a proposed mission's pool for the person to pick from; every English text is screened against the brief's banned wording; published history carries the future paid-ads slot."
+author: sunchoi
+provides_tools:
+  - marketing_kit_open
+  - marketing_set_goal
+  - marketing_add_selling_point
+  - marketing_kit_get
+  - marketing_add_asset_brief
+  - marketing_add_creator_proposal
+  - marketing_add_retailer_proposal
+  - marketing_mark_approved
+  - marketing_mark_reviewed
+  - marketing_drop_mission
+  - marketing_produce_still
+  - marketing_produce_video
+  - marketing_set_final_caption
+  - marketing_add_creator
+  - marketing_add_retailer
+  - marketing_mark_collected
+  - marketing_mark_candidate
+  - marketing_set_creator_message
+  - marketing_set_retailer_pitch
+  - marketing_mark_published
+  - marketing_add_gap

@@ -1,0 +1,21 @@
+# The agent-service's own config-as-code, pointed at from the service's
+# settings. The root railway.toml stays aimed at the Medusa backend, so this
+# service cannot read the default one.
+#
+# dockerfilePath is relative to the repository root because the Dockerfile
+# copies `packages/agent-service/...`, which only resolves when the build
+# context is the root.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "packages/agent-service/Dockerfile"
+# Only rebuild when the agent's own files move; otherwise every web-only commit
+# on the branch rebuilds the Python image. Deliberately the whole folder rather
+# than the paths the Dockerfile copies: a list kept in sync with the COPY lines
+# by hand goes stale quietly, and a stale deploy is what this is here to stop.
+# `railway up` ignores watch patterns, so manual deploys are unaffected.
+watchPatterns = ["packages/agent-service/**"]
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"

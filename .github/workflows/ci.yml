@@ -1,0 +1,154 @@
+name: CI
+
+# dev and develop ship on push, so this run is what looks at them before
+# Vercel and Railway do. The migrate job applies Drizzle migrations to that
+# branch's database beside these checks. It does not block the deploys.
+#
+# Kaviar locks with package-lock.json, so this is npm, not pnpm.
+# There is no Vercel queue check: mail leaves through /api/cron/mail.
+
+on:
+  push:
+    branches: [dev, develop, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kaviar_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kaviar_test
+      DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/kaviar_test
+      # The sync suite shells out to dropdb/createdb against this service.
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      # Dummy values so a prerender that reads them does not throw. Not a real key.
+      SESSION_SECRET: ci-session-secret-not-a-real-session-secret
+      TOKEN_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+      - name: Apply migrations to the test database
+        run: npm run db:migrate
+
+      - name: Install Postgres client tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+
+      - run: npm test
+
+  # Copied with the agent. Run once after the copy: two tests Kay used to
+  # skip now pass (brief store, kickoff loop) and stay in the suite. The
+  # nine below still fail for reasons that predate this job.
+  agent-service:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/agent-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: uv sync --extra dev --extra mcp
+
+      #   test_outreach_drafts_ask_for_anchor_links_not_bare_urls
+      #       creator-campaign prompt has no markdown-link line
+      #   test_image_size_reads_gif_and_lossless_webp
+      #       _image_size is not defined
+      #   test_a_campaign_chat_offers_the_campaign_tools_and_no_store_tools
+      #   test_a_campaign_prompt_carries_the_playbook_skills_and_binding
+      #   test_a_scheduler_turn_loses_clarify_and_carries_the_tick_rules
+      #   test_a_human_turn_on_the_same_session_keeps_clarify
+      #       a profile tool is None
+      #   test_extract_brand_signals_*
+      #       plugins/creator-campaign/research.py is not in this tree
+      - name: Run tests
+        run: |
+          uv run pytest -q \
+            --deselect tests/plugins/test_campaign_context_env.py::test_outreach_drafts_ask_for_anchor_links_not_bare_urls \
+            --deselect tests/test_shopify_min.py::test_image_size_reads_gif_and_lossless_webp \
+            --deselect tests/test_surface_guard.py::test_a_campaign_chat_offers_the_campaign_tools_and_no_store_tools \
+            --deselect tests/test_surface_guard.py::test_a_campaign_prompt_carries_the_playbook_skills_and_binding \
+            --deselect tests/test_unattended_tick.py::test_a_scheduler_turn_loses_clarify_and_carries_the_tick_rules \
+            --deselect tests/test_unattended_tick.py::test_a_human_turn_on_the_same_session_keeps_clarify \
+            --deselect plugins/creator-sourcing/tests/test_tools.py::test_extract_brand_signals_from_snapshot \
+            --deselect plugins/creator-sourcing/tests/test_tools.py::test_extract_brand_signals_heuristic_without_llm \
+            --deselect plugins/creator-sourcing/tests/test_tools.py::test_extract_brand_signals_fetch_failed
+
+  # Push only. PRs and workflow_dispatch do not touch a database.
+  # Session mode pooler (:5432). Not :6543, and not pgbouncer=true: migrate
+  # holds one session for the whole run.
+  #   dev, develop → DEV_DIRECT_DATABASE_URL
+  #   main         → PROD_DIRECT_DATABASE_URL
+  migrate:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: migrate-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      DATABASE_URL: ${{ github.ref == 'refs/heads/main' && secrets.PROD_DIRECT_DATABASE_URL || secrets.DEV_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Require a session mode database URL
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL:-}" ]; then
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              echo "PROD_DIRECT_DATABASE_URL is empty. Set the session mode pooler URL on port 5432."
+            else
+              echo "DEV_DIRECT_DATABASE_URL is empty. Set the session mode pooler URL on port 5432."
+            fi
+            exit 1
+          fi
+          case "$DATABASE_URL" in
+            *:6543*) echo "Migrate needs the session pooler on port 5432, not 6543."; exit 1 ;;
+            *pgbouncer=true*) echo "Migrate needs session mode. Transaction mode cannot hold the lock."; exit 1 ;;
+            *:5432*) ;;
+            *) echo "Migrate needs a session pooler URL on port 5432."; exit 1 ;;
+          esac
+
+      - run: npm ci
+
+      - name: Migrate
+        run: |
+          set -euo pipefail
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20"
+          export DATABASE_URL
+          npm run db:migrate

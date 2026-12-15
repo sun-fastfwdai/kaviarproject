@@ -1,0 +1,11 @@
+name: creator-sourcing
+version: 0.2.0
+description: "Creator sourcing loop: brand-signal extraction, campaign candidates drawn from the TikTok graph we collected ourselves (one query per keyword so an empty keyword is visible), swipe feedback, and a persistent tier funnel model that turns budget into a candidate target. The InsightIQ discovery handlers remain in the source but are no longer registered."
+author: sunchoi
+provides_tools:
+  - extract_brand_signals
+  - search_own_creators
+  - process_swipe_feedback
+  - calculate_top_up
+  - funnel_model_get
+  - funnel_model_update

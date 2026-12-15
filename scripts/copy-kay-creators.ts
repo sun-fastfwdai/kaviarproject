@@ -26,8 +26,8 @@ function pipe(query: string, dest: string) {
   execFileSync("docker", ["exec", CONTAINER, "bash", "-lc", `psql -U postgres -d creator_test -v ON_ERROR_STOP=1 -c ${JSON.stringify(out)} | psql -U postgres -d kaviar -v ON_ERROR_STOP=1 -c ${JSON.stringify(inn)}`], { stdio: "inherit" });
 }
 function stage(name: string, ddl: string, query: string, insert: string) {
+  sql("kaviar", `DROP TABLE IF EXISTS ${name}`);
   sql("kaviar", ddl);
-  sql("kaviar", `TRUNCATE ${name}`);
   pipe(query, name);
   sql("kaviar", insert);
 }
@@ -106,9 +106,13 @@ stage("kay_stg_form_rows", "CREATE TABLE IF NOT EXISTS kay_stg_form_rows (id uui
   "SELECT id, campaign_form_id, campaign_id, campaign_influencer_id, full_name, email, phone, handle, platform, payment_details, address, timeline_ok, timeline_note, compensation_snapshot, agreed, submitted_at, future_campaigns, channels, via FROM campaign_form_submissions",
   "INSERT INTO campaign_form_submissions SELECT * FROM kay_stg_form_rows WHERE campaign_id IN (SELECT id FROM campaigns) AND campaign_form_id IN (SELECT id FROM campaign_forms) ON CONFLICT (id) DO NOTHING");
 
-stage("kay_stg_email", "CREATE TABLE IF NOT EXISTS kay_stg_email (id uuid, provider text, email text, access_token text, refresh_token text, expires_at timestamp, scope text, status text, oauth_client_id text, last_sent_at timestamp, created_at timestamp, updated_at timestamp)",
-  "SELECT id, provider, email, access_token, refresh_token, expires_at, scope, status, oauth_client_id, last_sent_at, created_at, updated_at FROM email_connections",
-  "INSERT INTO email_connections (id, provider, email, access_token, refresh_token, expires_at, scope, status, oauth_client_id, last_sent_at, created_at, updated_at) SELECT * FROM kay_stg_email ON CONFLICT (id) DO NOTHING");
+stage("kay_stg_email", "CREATE TABLE IF NOT EXISTS kay_stg_email (id uuid, provider text, email text, access_token text, refresh_token text, expires_at timestamp, scope text, status text, oauth_client_id text, gmail_history_id text, gmail_watch_expires_at timestamp, last_sent_at timestamp, created_at timestamp, updated_at timestamp)",
+  "SELECT id, provider, email, access_token, refresh_token, expires_at, scope, status, oauth_client_id, gmail_history_id, gmail_watch_expires_at, last_sent_at, created_at, updated_at FROM email_connections",
+  `INSERT INTO email_connections (id, provider, email, access_token, refresh_token, expires_at, scope, status, oauth_client_id, gmail_history_id, gmail_watch_expires_at, last_sent_at, created_at, updated_at)
+   SELECT * FROM kay_stg_email
+   ON CONFLICT (id) DO UPDATE SET
+     gmail_history_id = COALESCE(email_connections.gmail_history_id, EXCLUDED.gmail_history_id),
+     gmail_watch_expires_at = COALESCE(email_connections.gmail_watch_expires_at, EXCLUDED.gmail_watch_expires_at)`);
 
 stage("kay_stg_pins", "CREATE TABLE IF NOT EXISTS kay_stg_pins (brand_id uuid, email_connection_id uuid, created_at timestamp)",
   "SELECT brand_id, email_connection_id, created_at FROM brand_outreach_mailboxes",
@@ -124,7 +128,9 @@ stage("kay_stg_creator_box", "CREATE TABLE IF NOT EXISTS kay_stg_creator_box (id
 stage("kay_stg_drafts", "CREATE TABLE IF NOT EXISTS kay_stg_drafts (id uuid, campaign_id uuid, campaign_influencer_id uuid, intent text, thread_mode text, subject text, body text, status text, approved_at timestamp, sent_at timestamp, gmail_message_id text, created_at timestamp, updated_at timestamp)",
   "SELECT id, campaign_id, campaign_influencer_id, intent, thread_mode, subject, body, status, approved_at, sent_at, gmail_message_id, created_at, updated_at FROM outreach_drafts",
   `INSERT INTO outreach_drafts (id, campaign_id, campaign_influencer_id, intent, thread_mode, subject, body, status, approved_at, sent_at, gmail_message_id, created_at, updated_at)
-   SELECT id, campaign_id, campaign_influencer_id, CASE WHEN intent = 'first_touch' THEN 'first_touch' ELSE 'reply' END, COALESCE(thread_mode, 'reply'), subject, body, status, approved_at, sent_at, gmail_message_id, created_at, updated_at
+   SELECT id, campaign_id, campaign_influencer_id, CASE WHEN intent = 'first_touch' THEN 'first_touch' ELSE 'reply' END, COALESCE(thread_mode, 'reply'), subject, body,
+     CASE WHEN status = 'pending_approval' THEN 'pending_approval' WHEN status = 'sent' THEN 'sent' ELSE status END,
+     approved_at, sent_at, gmail_message_id, created_at, updated_at
    FROM kay_stg_drafts WHERE campaign_id IN (SELECT id FROM campaigns) AND campaign_influencer_id IN (SELECT id FROM campaign_influencers) AND subject IS NOT NULL AND body IS NOT NULL
    ON CONFLICT (id) DO NOTHING`);
 
@@ -134,12 +140,13 @@ stage("kay_stg_jobs", "CREATE TABLE IF NOT EXISTS kay_stg_jobs (id uuid, draft_i
    SELECT * FROM kay_stg_jobs WHERE draft_id IN (SELECT id FROM outreach_drafts) AND campaign_id IN (SELECT id FROM campaigns) AND brand_id IN (SELECT id FROM brands)
    ON CONFLICT (id) DO NOTHING`);
 
-stage("kay_stg_threads", "CREATE TABLE IF NOT EXISTS kay_stg_threads (id uuid, campaign_influencer_id uuid, gmail_thread_id text, email_connection_id uuid, last_message_at timestamp, status text)",
-  "SELECT id, campaign_influencer_id, gmail_thread_id, email_connection_id, last_message_at, status FROM email_threads",
-  `INSERT INTO email_threads (id, campaign_influencer_id, gmail_thread_id, email_connection_id, last_message_at, status)
-   SELECT id, campaign_influencer_id, gmail_thread_id, CASE WHEN email_connection_id IN (SELECT id FROM email_connections) THEN email_connection_id ELSE NULL END, last_message_at, COALESCE(status, 'active')
+stage("kay_stg_threads", "CREATE TABLE IF NOT EXISTS kay_stg_threads (id uuid, campaign_influencer_id uuid, gmail_thread_id text, email_connection_id uuid, last_checked_at timestamp, last_message_at timestamp, status text)",
+  "SELECT id, campaign_influencer_id, gmail_thread_id, email_connection_id, last_checked_at, last_message_at, status FROM email_threads",
+  `INSERT INTO email_threads (id, campaign_influencer_id, gmail_thread_id, email_connection_id, last_checked_at, last_message_at, status)
+   SELECT id, campaign_influencer_id, gmail_thread_id, CASE WHEN email_connection_id IN (SELECT id FROM email_connections) THEN email_connection_id ELSE NULL END, last_checked_at, last_message_at, COALESCE(status, 'active')
    FROM kay_stg_threads WHERE campaign_influencer_id IN (SELECT id FROM campaign_influencers)
-   ON CONFLICT (id) DO NOTHING`);
+   ON CONFLICT (id) DO UPDATE SET
+     last_checked_at = COALESCE(email_threads.last_checked_at, EXCLUDED.last_checked_at)`);
 
 stage("kay_stg_messages", "CREATE TABLE IF NOT EXISTS kay_stg_messages (id uuid, thread_id uuid, direction text, gmail_message_id text, rfc_message_id text, from_addr text, to_addr text, subject text, body_text text, email_connection_id uuid, source_draft_id uuid, received_at timestamp, created_at timestamp)",
   "SELECT id, thread_id, direction, gmail_message_id, rfc_message_id, from_addr, to_addr, subject, body_text, email_connection_id, source_draft_id, received_at, created_at FROM email_messages",
@@ -149,7 +156,39 @@ stage("kay_stg_messages", "CREATE TABLE IF NOT EXISTS kay_stg_messages (id uuid,
    WHERE m.thread_id IN (SELECT id FROM email_threads)
    ON CONFLICT (id) DO NOTHING`);
 
-sql("kaviar", "DROP TABLE IF EXISTS kay_stg_campaigns, kay_stg_briefs, kay_stg_forms, kay_stg_oncamp, kay_stg_deals, kay_stg_ship, kay_stg_posts, kay_stg_scores, kay_stg_pay, kay_stg_contracts, kay_stg_subs, kay_stg_form_rows, kay_stg_brands, kay_stg_email, kay_stg_pins, kay_stg_creator_box, kay_stg_drafts, kay_stg_jobs, kay_stg_threads, kay_stg_messages");
-process.stdout.write(ask("kaviar", "SELECT 'influencers ' || count(*) || E'\\n' FROM influencers UNION ALL SELECT 'kalodata ' || count(*) || E'\\n' FROM tiktok_kalodata_creators UNION ALL SELECT 'campaigns ' || count(*) || E'\\n' FROM campaigns UNION ALL SELECT 'on_campaign ' || count(*) || E'\\n' FROM campaign_influencers UNION ALL SELECT 'drafts ' || count(*) || E'\\n' FROM outreach_drafts UNION ALL SELECT 'threads ' || count(*) || E'\\n' FROM email_threads UNION ALL SELECT 'messages ' || count(*) || E'\\n' FROM email_messages UNION ALL SELECT 'mailboxes ' || count(*) || E'\\n' FROM email_connections"));
-process.stdout.write(ask("creator_test", "SELECT 'source campaigns ' || b.name || ' (' || b.slug || ') ' || count(*) || E'\\n' FROM campaigns c JOIN brands b ON b.id = c.brand_id GROUP BY b.name, b.slug"));
+stage("kay_stg_reminders", "CREATE TABLE IF NOT EXISTS kay_stg_reminders (id uuid, campaign_id uuid, campaign_influencer_id uuid, kind text, due_at timestamp, status text, note text, created_by text, fired_at timestamp, created_at timestamp, updated_at timestamp)",
+  "SELECT id, campaign_id, campaign_influencer_id, kind, due_at, status, note, created_by, fired_at, created_at, updated_at FROM creator_reminders",
+  `INSERT INTO creator_reminders (id, campaign_id, campaign_influencer_id, kind, due_at, status, note, created_by, fired_at, created_at, updated_at)
+   SELECT * FROM kay_stg_reminders WHERE campaign_id IN (SELECT id FROM campaigns) AND campaign_influencer_id IN (SELECT id FROM campaign_influencers)
+   ON CONFLICT (id) DO NOTHING`);
+
+sql("kaviar", "DROP TABLE IF EXISTS kay_stg_campaigns, kay_stg_briefs, kay_stg_forms, kay_stg_oncamp, kay_stg_deals, kay_stg_ship, kay_stg_posts, kay_stg_scores, kay_stg_pay, kay_stg_contracts, kay_stg_subs, kay_stg_form_rows, kay_stg_brands, kay_stg_email, kay_stg_pins, kay_stg_creator_box, kay_stg_drafts, kay_stg_jobs, kay_stg_threads, kay_stg_messages, kay_stg_reminders");
+
+const counted = [
+  ["influencers", "influencers"],
+  ["kalodata", "tiktok_kalodata_creators"],
+  ["campaigns", "campaigns"],
+  ["on_campaign", "campaign_influencers"],
+  ["briefs", "campaign_briefs"],
+  ["forms", "campaign_forms"],
+  ["submissions", "campaign_form_submissions"],
+  ["reminders", "creator_reminders"],
+  ["drafts", "outreach_drafts"],
+  ["threads", "email_threads"],
+  ["messages", "email_messages"],
+  ["mailboxes", "email_connections"],
+] as const;
+for (const [label, table] of counted) {
+  const source = ask("creator_test", `SELECT count(*) FROM ${table}`).trim();
+  const kaviar = ask("kaviar", `SELECT count(*) FROM ${table}`).trim();
+  process.stdout.write(`${label}\tsource ${source}\tkaviar ${kaviar}\n`);
+}
+process.stdout.write(ask("creator_test", "SELECT 'source drafts ' || status || ' ' || count(*) || E'\\n' FROM outreach_drafts GROUP BY status ORDER BY status"));
+process.stdout.write(ask("kaviar", "SELECT 'kaviar drafts ' || status || ' ' || count(*) || E'\\n' FROM outreach_drafts GROUP BY status ORDER BY status"));
+process.stdout.write(ask("creator_test", "SELECT 'source history ' || count(*) FILTER (WHERE gmail_history_id IS NOT NULL) || ' of ' || count(*) || E'\\n' FROM email_connections"));
+process.stdout.write(ask("kaviar", "SELECT 'kaviar history ' || count(*) FILTER (WHERE gmail_history_id IS NOT NULL) || ' of ' || count(*) || E'\\n' FROM email_connections"));
+const sourceCampaigns = ask("creator_test", "SELECT c.id::text || ' ' || b.slug FROM campaigns c JOIN brands b ON b.id = c.brand_id ORDER BY 1").trim().split("\n").filter(Boolean);
+const kaviarCampaigns = new Set(ask("kaviar", "SELECT id::text FROM campaigns").trim().split("\n").filter(Boolean));
+const missing = sourceCampaigns.filter((line) => !kaviarCampaigns.has(line.split(" ")[0]));
+process.stdout.write(missing.length ? `source campaigns missing in kaviar: ${missing.map((line) => line.split(" ").slice(1).join(" ")).join(", ")}\n` : "source campaigns all present in kaviar\n");
 if (!pairs.length) console.log("No brand map in scripts/kay-brand-map.json — Kay campaigns were not copied.");

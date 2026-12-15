@@ -1,0 +1,261 @@
+import "server-only";
+import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { db, schema } from "../db";
+import { safeEqual } from "../crypto";
+import { env } from "../env";
+import { gmailCanRead } from "./gmail";
+import { matchThreadToCreator, ourAddressSet, type KnownThread, type Recipient } from "./match";
+import { fetchGmailThread, GmailHistoryGapError, GmailNotFoundError, listGmailHistory, listGmailThreadIdsSince, watchGmailMailbox, type GmailLetter } from "./read";
+import { gmailAccess } from "./tokens";
+
+const LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
+const RENEW_BEFORE_MS = 24 * 60 * 60 * 1000;
+const STALE_RUNNING_MS = 10 * 60 * 1000;
+
+const C = schema.emailConnections;
+const T = schema.emailThreads;
+const M = schema.emailMessages;
+const CI = schema.campaignInfluencers;
+const Camp = schema.kayCampaigns;
+const I = schema.influencers;
+const Jobs = schema.outreachInboundJobs;
+
+type BrandBook = { brandId: string; known: KnownThread[]; recipients: Recipient[] };
+
+async function booksFor(connectionId: string): Promise<BrandBook[]> {
+  const threads = await db.select({
+    brandId: Camp.brandId, campaignInfluencerId: T.campaignInfluencerId, gmailThreadId: T.gmailThreadId,
+  }).from(T).innerJoin(CI, eq(CI.id, T.campaignInfluencerId)).innerJoin(Camp, eq(Camp.id, CI.campaignId)).where(eq(T.emailConnectionId, connectionId));
+  const brandIds = [...new Set(threads.map((t) => t.brandId))];
+  if (!brandIds.length) return [];
+  const people = await db.select({
+    id: CI.id, brandId: Camp.brandId, email: I.email,
+  }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(I, eq(I.id, CI.influencerId)).where(inArray(Camp.brandId, brandIds));
+  return brandIds.map((brandId) => ({
+    brandId,
+    known: threads.filter((t) => t.brandId === brandId && t.gmailThreadId).map((t) => ({ gmailThreadId: t.gmailThreadId!, campaignInfluencerId: t.campaignInfluencerId })),
+    recipients: people.filter((p) => p.brandId === brandId && p.email).map((p) => ({ campaignInfluencerId: p.id, email: p.email! })),
+  }));
+}
+
+async function ours(): Promise<ReadonlySet<string>> {
+  const rows = await db.select({ email: C.email }).from(C).where(eq(C.status, "connected"));
+  return ourAddressSet(rows.map((r) => r.email));
+}
+
+async function storeThread(connectionId: string, gmailThreadId: string, messages: GmailLetter[], campaignInfluencerId: string, our: ReadonlySet<string>, now: Date) {
+  const [existing] = await db.select({ id: T.id, emailConnectionId: T.emailConnectionId }).from(T).where(eq(T.campaignInfluencerId, campaignInfluencerId)).limit(1);
+  const thread = existing
+    ? existing
+    : (await db.insert(T).values({ campaignInfluencerId, gmailThreadId, emailConnectionId: connectionId, lastMessageAt: messages.at(-1)?.internalDate ?? now }).returning({ id: T.id, emailConnectionId: T.emailConnectionId }))[0];
+  if (!thread) return 0;
+  if (existing && !existing.emailConnectionId) {
+    await db.update(T).set({ emailConnectionId: connectionId }).where(eq(T.id, existing.id));
+  }
+  const rows = messages.map((message) => {
+    const outbound = Boolean(message.from) && our.has(message.from!.toLowerCase());
+    return {
+      threadId: thread.id,
+      direction: outbound ? "outbound" : "inbound",
+      gmailMessageId: message.id,
+      rfcMessageId: message.rfcMessageId,
+      fromAddr: message.from,
+      toAddr: message.to,
+      subject: message.subject?.slice(0, 500) ?? null,
+      bodyText: message.bodyText || "",
+      emailConnectionId: outbound ? connectionId : null,
+      receivedAt: message.internalDate,
+    };
+  });
+  const ids = rows.map((r) => r.gmailMessageId);
+  const existingMessages = ids.length
+    ? await db.select({ gmailMessageId: M.gmailMessageId }).from(M).where(inArray(M.gmailMessageId, ids))
+    : [];
+  const have = new Set(existingMessages.map((m) => m.gmailMessageId));
+  const fresh = rows.filter((r) => !have.has(r.gmailMessageId));
+  if (fresh.length) await db.insert(M).values(fresh).onConflictDoNothing();
+  for (const row of rows) {
+    if (!have.has(row.gmailMessageId) || !row.rfcMessageId) continue;
+    await db.update(M).set({ rfcMessageId: row.rfcMessageId }).where(and(eq(M.gmailMessageId, row.gmailMessageId), isNull(M.rfcMessageId)));
+  }
+  const last = messages.at(-1)?.internalDate ?? null;
+  await db.update(T).set({ lastCheckedAt: now, ...(last ? { lastMessageAt: last } : {}) }).where(eq(T.id, thread.id));
+  if (rows.some((r) => r.direction === "inbound")) {
+    await db.update(CI).set({ contactStatus: "replied", updatedAt: now }).where(eq(CI.id, campaignInfluencerId));
+  }
+  return fresh.filter((r) => r.direction === "inbound").length;
+}
+
+/**
+ * Read one mailbox into the creator campaigns that already have a conversation on it.
+ * A lookback lists mail since the earlier of the oldest message and 30 days.
+ * A history push fetches only the thread ids Gmail named.
+ */
+export async function syncMailbox(connectionId: string, options: { lookback?: boolean; onlyThreadIds?: string[] } = {}): Promise<{ threads: number; inbound: number }> {
+  const [conn] = await db.select({ id: C.id, status: C.status, scope: C.scope }).from(C).where(eq(C.id, connectionId)).limit(1);
+  if (!conn || conn.status !== "connected") throw new Error("That mailbox is not connected");
+  if (!gmailCanRead(conn.scope)) throw new Error("This mailbox can't read mail. Connect it again.");
+  const books = await booksFor(connectionId);
+  if (!books.length) return { threads: 0, inbound: 0 };
+
+  const owned = await db.select({ gmailThreadId: T.gmailThreadId, lastMessageAt: T.lastMessageAt }).from(T).where(eq(T.emailConnectionId, connectionId));
+  const live = await gmailAccess(connectionId);
+  const our = await ours();
+  let ids: string[];
+  if (options.onlyThreadIds) ids = [...new Set(options.onlyThreadIds)];
+  else {
+    const month = Date.now() - LOOKBACK_MS;
+    const oldest = owned.map((t) => t.lastMessageAt?.getTime()).filter((n): n is number => n != null);
+    const since = new Date(oldest.length ? Math.min(month, ...oldest) : month);
+    const listed = await listGmailThreadIdsSince(live.token, since);
+    const known = owned.map((t) => t.gmailThreadId).filter((id): id is string => Boolean(id));
+    ids = [...new Set([...listed, ...known])];
+  }
+
+  const now = new Date();
+  let threads = 0;
+  let inbound = 0;
+  const seen = new Set<string>();
+  for (const gmailThreadId of ids) {
+    if (seen.has(gmailThreadId)) continue;
+    let messages: GmailLetter[];
+    try {
+      messages = await fetchGmailThread(live.token, gmailThreadId);
+    } catch (error) {
+      if (error instanceof GmailNotFoundError) continue;
+      throw error;
+    }
+    seen.add(gmailThreadId);
+    for (const book of books) {
+      const match = matchThreadToCreator(gmailThreadId, messages, book.known, book.recipients, our);
+      if (!match) continue;
+      inbound += await storeThread(connectionId, gmailThreadId, messages, match.campaignInfluencerId, our, now);
+      threads += 1;
+      if (match.matchedBy === "address") {
+        book.known.push({ gmailThreadId, campaignInfluencerId: match.campaignInfluencerId });
+      }
+      break;
+    }
+  }
+  return { threads, inbound };
+}
+
+/** Apply one push: history.list from the stored cursor, then move the cursor forward. */
+export async function applyGmailHistory(connectionId: string, notifiedHistoryId: string): Promise<{ threads: number; fallback: boolean }> {
+  const [conn] = await db.select({ id: C.id, gmailHistoryId: C.gmailHistoryId }).from(C).where(eq(C.id, connectionId)).limit(1);
+  if (!conn) return { threads: 0, fallback: false };
+  const start = conn.gmailHistoryId;
+  if (!start) {
+    const report = await syncMailbox(connectionId, { lookback: true });
+    await db.update(C).set({ gmailHistoryId: notifiedHistoryId, updatedAt: new Date() }).where(eq(C.id, connectionId));
+    return { threads: report.threads, fallback: true };
+  }
+  try {
+    const live = await gmailAccess(connectionId);
+    const listed = await listGmailHistory(live.token, start);
+    const report = listed.threadIds.length ? await syncMailbox(connectionId, { onlyThreadIds: listed.threadIds }) : { threads: 0 };
+    await db.update(C).set({ gmailHistoryId: listed.historyId || notifiedHistoryId, updatedAt: new Date() }).where(eq(C.id, connectionId));
+    return { threads: report.threads, fallback: false };
+  } catch (error) {
+    if (!(error instanceof GmailHistoryGapError)) throw error;
+    const report = await syncMailbox(connectionId, { lookback: true });
+    await db.update(C).set({ gmailHistoryId: notifiedHistoryId, updatedAt: new Date() }).where(eq(C.id, connectionId));
+    return { threads: report.threads, fallback: true };
+  }
+}
+
+function decodePush(body: string): { emailAddress: string; historyId: string } | null {
+  try {
+    const envelope = JSON.parse(body) as { message?: { data?: string } };
+    const data = envelope.message?.data;
+    if (!data) return null;
+    const note = JSON.parse(Buffer.from(data, "base64").toString("utf8")) as { emailAddress?: string; historyId?: string | number };
+    if (!note.emailAddress || note.historyId == null) return null;
+    return { emailAddress: note.emailAddress, historyId: String(note.historyId) };
+  } catch {
+    return null;
+  }
+}
+
+function databaseDown(error: unknown): boolean {
+  const code = (error as { code?: string; cause?: { code?: string } }).code ?? (error as { cause?: { code?: string } }).cause?.code;
+  return code === "ECONNREFUSED" || code === "57P01" || code === "08006" || code === "08001" || code === "53300" || code === "ETIMEDOUT";
+}
+
+/** Check the push secret, then store a sync job. Reading the inbox happens on the cron. */
+export async function acceptGmailPush(input: { body: string; authorization: string | null; token: string | null }): Promise<{ status: number; body: { queued: boolean; reason?: string } }> {
+  const secret = env.gmailPushSecret();
+  const authorized = Boolean(secret) && (safeEqual(input.authorization ?? "", `Bearer ${secret}`) || safeEqual(input.token ?? "", secret ?? ""));
+  if (!authorized) return { status: 401, body: { queued: false, reason: "Invalid push signature" } };
+  const note = decodePush(input.body);
+  if (!note) return { status: 400, body: { queued: false, reason: "Push body missing emailAddress or historyId" } };
+  try {
+    const [mailbox] = await db.select({ id: C.id }).from(C).where(and(sql`lower(${C.email}) = ${note.emailAddress.toLowerCase()}`, sql`${C.status} <> 'revoked'`)).limit(1);
+    if (!mailbox) return { status: 200, body: { queued: false, reason: "unknown mailbox" } };
+    await db.insert(Jobs).values({
+      mailboxConnectionId: mailbox.id, historyId: note.historyId, kind: "sync", dedupeKey: `sync:${mailbox.id}:${note.historyId}`,
+    }).onConflictDoNothing();
+    return { status: 200, body: { queued: true } };
+  } catch (error) {
+    if (!databaseDown(error)) throw error;
+    return { status: 200, body: { queued: false, reason: "database unavailable" } };
+  }
+}
+
+/** Work through queued Gmail pushes. */
+export async function drainInboundJobs(): Promise<{ done: number; failed: number }> {
+  const now = new Date();
+  await db.update(Jobs).set({ status: "queued", updatedAt: now }).where(and(eq(Jobs.status, "running"), lt(Jobs.updatedAt, new Date(now.getTime() - STALE_RUNNING_MS))));
+  const jobs = await db.select().from(Jobs).where(and(eq(Jobs.kind, "sync"), eq(Jobs.status, "queued"))).orderBy(asc(Jobs.createdAt)).limit(20);
+  let done = 0;
+  let failed = 0;
+  for (const job of jobs) {
+    const claimed = await db.update(Jobs).set({ status: "running", updatedAt: new Date() }).where(and(eq(Jobs.id, job.id), eq(Jobs.status, "queued"))).returning({ id: Jobs.id });
+    if (!claimed.length) continue;
+    try {
+      if (job.mailboxConnectionId && job.historyId) await applyGmailHistory(job.mailboxConnectionId, job.historyId);
+      await db.update(Jobs).set({ status: "done", lastError: null, updatedAt: new Date() }).where(eq(Jobs.id, job.id));
+      done += 1;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await db.update(Jobs).set({ status: "failed", lastError: message.slice(0, 500), updatedAt: new Date() }).where(eq(Jobs.id, job.id));
+      failed += 1;
+    }
+  }
+  return { done, failed };
+}
+
+/**
+ * Renew watches that expire within a day. The first watch for a mailbox
+ * reads the recent inbox first, so replies from before the watch are kept.
+ * No topic means this app does not take the mailbox's push from anyone else.
+ */
+export async function renewDueGmailWatches(): Promise<{ renewed: number; failed: number; skipped: number }> {
+  const topic = env.gmailPubSubTopic();
+  if (!topic) return { renewed: 0, failed: 0, skipped: 0 };
+  const soon = new Date(Date.now() + RENEW_BEFORE_MS);
+  const due = await db.select({ id: C.id, scope: C.scope, gmailHistoryId: C.gmailHistoryId }).from(C).where(and(
+    eq(C.status, "connected"),
+    or(isNull(C.gmailWatchExpiresAt), lte(C.gmailWatchExpiresAt, soon)),
+  ));
+  let renewed = 0;
+  let failed = 0;
+  let skipped = 0;
+  for (const row of due) {
+    if (!gmailCanRead(row.scope)) { skipped += 1; continue; }
+    try {
+      if (!row.gmailHistoryId) await syncMailbox(row.id, { lookback: true });
+      const live = await gmailAccess(row.id);
+      const watch = await watchGmailMailbox(live.token, topic);
+      await db.update(C).set({
+        gmailWatchExpiresAt: new Date(watch.expirationMs),
+        ...(row.gmailHistoryId ? {} : { gmailHistoryId: watch.historyId }),
+        updatedAt: new Date(),
+      }).where(eq(C.id, row.id));
+      renewed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { renewed, failed, skipped };
+}

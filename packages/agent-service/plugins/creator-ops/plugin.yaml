@@ -1,0 +1,31 @@
+name: creator-ops
+version: 0.1.0
+description: "Campaign board and creator ops for Kaya: who is on the campaign and whose turn it is (read), plus thin adapters over Kay's outreach / deal / requirements / content / payment routes. Drafts and reminders only — sending, paying, selecting and shipping stay with a person."
+author: sunchoi
+provides_tools:
+  - campaign_board_get
+  - creator_get
+  - creators_get
+  - board_stale_list
+  - candidate_explain
+  - outreach_start
+  - outreach_next_batch
+  - outreach_pulse_get
+  - outreach_capacity_get
+  - deal_get
+  - deal_update
+  - requirements_get
+  - requirements_verify
+  - request_info
+  - content_list
+  - content_review_get
+  - content_mark_posted
+  - check_posted
+  - content_request_changes
+  - payments_list
+  - campaign_report_get
+  - campaign_brief_ready
+  - creator_drop
+  - reminder_schedule
+  - reminder_cancel
+  - reminder_list

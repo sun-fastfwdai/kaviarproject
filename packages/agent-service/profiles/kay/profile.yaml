@@ -1,0 +1,34 @@
+name: kay
+description: Brand manager chat — the overseer across campaigns, stores, research, inbox, logistics, marketing and ads. Day-to-day brand questions land here; specialist work goes to the agent that owns it.
+
+# Every screen without a profile of its own talks to Kay, so this chat is
+# unbound more often than the CM's: the env block says whether a campaign
+# came with the turn, and Kay asks when it needs one.
+chat_type: kay
+
+# ``thread_id`` on a Kay session is a campaign id when the screen has one, so
+# the runner binds it the same way it binds the CM's. Unbound turns just get
+# the "no campaign bound" env line.
+thread_role: campaign
+
+# Environment block of the prompt: the bound campaign + its brief snapshot,
+# same as the CM reads — empty when nothing is bound.
+env: campaign_macro
+
+# The overseer reads the whole library: any question can land here, and the
+# skill that answers it is found the same way the CM finds it.
+skills: none
+plugins: none
+
+# An overseer turn is mostly routing plus a short answer; 24 leaves room for
+# a lookup round without the turn dying mid-answer.
+max_iterations: 24
+
+tools:
+  - clarify
+  - memory
+  - session_search
+  - todo
+  - skills_list
+  - skill_view
+  - bind_campaign

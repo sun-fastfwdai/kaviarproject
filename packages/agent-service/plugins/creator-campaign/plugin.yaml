@@ -1,0 +1,15 @@
+name: creator-campaign
+version: 0.7.0
+description: "Campaign brief: the CM asks only for a budget, proposes the rest as flowing text on the card, and on Okay creates the brief and searches — for creator-sourcing to map to search filters. Audience and positioning come from a saved market-research brief (read-only `research_list` / `research_get_section` on Kaya), not from fetching the brand page here. `campaign_context_get` and the profile's Environment block carry brand, mailbox and brief state."
+author: sunchoi
+provides_tools:
+  - campaign_context_get
+  - campaign_plan
+  - campaign_proposal_save
+  - campaign_brief_create
+  - campaign_brief_update
+  - campaign_brief_get
+  - signup_form_write
+  - signup_form_products
+  - signup_applications_list
+  - signup_application_get

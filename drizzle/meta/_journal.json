@@ -211,6 +211,34 @@
       "when": 1797300000000,
       "tag": "0029_mail_send",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797310000000,
+      "tag": "0030_mail_receive",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797320000000,
+      "tag": "0031_campaign_workflow",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797330000000,
+      "tag": "0032_campaign_form",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797340000000,
+      "tag": "0033_gateway",
+      "breakpoints": true
     }
   ]
 }

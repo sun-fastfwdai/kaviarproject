@@ -5,6 +5,9 @@ import { requireTeam } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, updateBrief, type Sent } from "@/lib/creators/data";
 import { addInfluencer, createKayCampaign } from "@/lib/creators/kay";
+import { queueCampaignReply } from "@/lib/mail/campaign";
+import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from "@/lib/creators/workflow";
+import { confirmCampaignBrief, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
 import type { RefAd } from "@/lib/creators/types";
@@ -138,6 +141,70 @@ export async function addCreatorAction(slug: string, v: z.infer<typeof NewCreato
   if ("error" in r) return r;
   fresh(slug);
   return {};
+}
+
+const Offer = z.enum(["gifted", "paid", "paid_affiliate"]);
+
+/** Save the campaign brief. The signup form stays closed until it is confirmed. */
+export async function saveBriefAction(slug: string, campaignId: string, v: { objective: string; product: string; guidelines: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<{ ok: true } | { error: string }> {
+  const { brand } = await ctx(slug);
+  if (!Offer.safeParse(v.offer).success) return { error: "Pick how you’ll work with creators." };
+  const r = await saveCampaignBrief(brand.id, campaignId, v);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+/** Confirm the brief. That creates the one signup link and marks the brief ready. */
+export async function confirmBriefAction(slug: string, campaignId: string, v: { objective: string; product: string; guidelines: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<{ ok: true; path: string } | { error: string }> {
+  const { brand } = await ctx(slug);
+  if (!Offer.safeParse(v.offer).success) return { error: "Pick how you’ll work with creators." };
+  const r = await confirmCampaignBrief(brand.id, campaignId, v);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+/** Approve a staged email. The deal changes only at this moment, then the send queue takes it. */
+export async function approveDraftAction(slug: string, draftId: string): Promise<{ ok: true } | { error: string }> {
+  const { me, brand } = await ctx(slug);
+  const r = await approveDraft(brand.id, me.id, draftId);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+export async function saveTrackingAction(slug: string, personId: string, carrier: string, tracking: string): Promise<{ ok: true } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const r = await saveTracking(brand.id, personId, carrier, tracking);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+export async function markDeliveredAction(slug: string, personId: string): Promise<{ ok: true } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const r = await markDelivered(brand.id, personId);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+export async function savePostAction(slug: string, personId: string, url: string): Promise<{ ok: true } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const r = await savePostUrl(brand.id, personId, url);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+export async function markPaidAction(slug: string, personId: string): Promise<{ ok: true } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const r = await markPaid(brand.id, personId);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+/** Queue a reply to a creator on this brand. It leaves from the mailbox that already writes them. */
+export async function replyToCreator(slug: string, campaignInfluencerId: string, subject: string, body: string): Promise<{ ok: true } | { error: string }> {
+  const { me, brand } = await ctx(slug);
+  const r = await queueCampaignReply(brand.id, me.id, campaignInfluencerId, subject, body);
+  if ("ok" in r) fresh(slug);
+  return r;
 }
 
 /** A new one-time password for a creator who lost theirs. Shown once to the team; only its hash is kept. */

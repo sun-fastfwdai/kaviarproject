@@ -1,0 +1,39 @@
+name: research
+description: Market research chat — one brand's US brief, built section by section, then questions about it.
+
+chat_type: research
+
+# ``thread_id`` on a research session is the brief id, so one conversation per
+# brand. The runner must not bind it as a campaign.
+thread_role: brief
+
+# Environment block of the prompt: the brief this chat is about (or the open
+# draft's progress), summarised.
+env: research_brief
+
+# No skill library: the research tools are the whole job, same reasoning as the
+# store profile. ``plugins: none`` keeps every *other* plugin's tools out.
+skills: none
+plugins: none
+
+# A first turn is ~40 recording calls plus searches; 60 leaves room to repair
+# rejected rows and a refused commit without the turn dying mid-brief.
+max_iterations: 60
+
+# The market-research plugin's set, whole: collection primitives, the draft, the
+# per-row recording tools, the commit gate. This analyst is what that plugin is
+# for, so a tool it gains is a tool this chat gets.
+toolsets:
+  - market_research
+
+# ``market_research_run`` is the same pipeline in one call. Kay and the HTTP form
+# keep it; this profile builds the brief step by step, and a one-call escape
+# hatch would be the step the model always takes.
+exclude:
+  - market_research_run
+
+tools:
+  # Chat plumbing.
+  - clarify
+  - memory
+  - todo
