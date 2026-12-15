@@ -12,7 +12,8 @@ import type { RefAd } from "@/lib/creators/types";
 import { AdFace, ReadFacts, Said, daysLabel } from "@/components/creators/ad";
 import { Masonry } from "@/components/creators/masonry";
 import type { More } from "@/lib/creators/discover";
-import { makeBrief, moreAdsAction, saveAdAction } from "./actions";
+import { makeBrief, moreAdsAction } from "./actions";
+import { StudioTabs } from "./studio-tabs";
 
 const MARKS = ["instagram", "tiktok", "facebook", "youtube"];
 export function Platforms({ list, size = 16 }: { list: string[]; size?: number }) {
@@ -43,7 +44,6 @@ type Filters = { q: string; format: string; platform: string; days: string };
 export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
-  const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
   const [busy, start] = useTransition();
   const [writing, setWriting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -72,23 +72,37 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
     for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
     router.push(`${base}${p.size ? `?${p}` : ""}`);
   };
-  const isSaved = (a: RefAd) => saved.includes(a.id) || a.id in kept;
-  const save = (a: RefAd) => start(async () => { setErr(null); const r = await saveAdAction(slug, a); if ("error" in r) setErr(r.error); else setKept((k) => ({ ...k, [a.id]: r.board })); });
-  const brief = (a: RefAd) => { setErr(null); setWriting(true); start(async () => { const r = await makeBrief(slug, a); if ("error" in r) { setErr(r.error); setWriting(false); } else router.push(`${base}/briefs/${r.id}`); }); };
+  const isSaved = (a: RefAd) => saved.includes(a.id);
+  const brief = (a: RefAd) => {
+    setErr(null);
+    setWriting(true);
+    start(async () => {
+      try {
+        const r = await makeBrief(slug, a);
+        if ("error" in r) setErr(r.error);
+        else router.push(`${base}/briefs/${r.id}`);
+      } catch {
+        setErr("The brief couldn’t be written. Try again.");
+      } finally {
+        setWriting(false);
+      }
+    });
+  };
   const long = ads.filter((a) => (a.days ?? 0) >= 90).length;
 
   return (
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
       <div className="col g16">
+        <StudioTabs slug={slug} tab="discover" />
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Discover</h1>
+            <span className="sm i3">Find an ad that kept running, then write the brief from it.</span>
             <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
-              {([[String(ads.length), "ads"], [String(long), "running 3 months+"], [String(saved.length + Object.keys(kept).filter((k) => !saved.includes(k)).length), "saved"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
+              {([[String(ads.length), "ads"], [String(long), "running 3 months+"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
                 <span key={l} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{v}</span><span className="xs i3">{l}</span></span>))}
             </div>
           </div>
-          <Link className="btn" href={`${base}/boards`}><Icon name="squares" size={13} />Boards</Link>
         </div>
 
         {source !== "live" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{source === "sample" ? "Example ads. Competitors’ real ads show here once the ad library is connected." : "From this brand’s market research: words only. Pictures and videos come with the ad library."}</span><span className="pill" style={{ height: 22 }}>{source === "sample" ? "Sample" : "Words only"}</span></div>}
@@ -115,9 +129,8 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
       </div>
 
       {open && (
-        <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null].filter(Boolean).join(" · ") || undefined} onClose={() => { if (!writing) setOpen(null); }} width={760}
+        <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null].filter(Boolean).join(" · ") || undefined} onClose={() => { setWriting(false); setOpen(null); }} width={760}
           footer={writing ? <span className="row g8 sm i2"><Icon name="spinner" size={14} className="spin" />Remy is writing the brief…</span> : <>
-            {isSaved(open) ? <Link className="btn" href={`${base}/boards`}><Icon name="check" size={13} color="var(--green)" />Saved{kept[open.id] ? ` · ${kept[open.id]}` : ""}</Link> : <button type="button" className="btn" disabled={busy} onClick={() => save(open)}><Icon name="plus" size={13} />Save to board</button>}
             <span className="fill" />
             <button type="button" className="btn dark" disabled={busy} onClick={() => brief(open)}><Icon name="pen" size={13} color="#fff" />Make brief</button>
           </>}>

@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/seed.ts",
+    "db:copy-kay": "tsx scripts/copy-kay-creators.ts",
     "team:add": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/team-add.ts",
     "password:set": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/password-set.ts",
     "sync": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/sync.ts",

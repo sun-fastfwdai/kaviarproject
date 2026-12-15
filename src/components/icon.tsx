@@ -1,7 +1,7 @@
 import {
   ArrowLeft, ArrowRight, ArrowSquareOut, ArrowsClockwise, Brain, CalendarBlank, CaretDown, CaretLeft, CaretRight, CaretUpDown,
   ChartBar, Check, CheckCircle, Circle, Clock, Copy, Database, DownloadSimple, Eye, Folder, Gear, House, Image, Info, Key,
-  Lightning, LinkBreak, Lock, MagnifyingGlass, Megaphone, Package, Plug, Plus, Prohibit, Pulse, Receipt, Repeat, Rows,
+  Lightning, LinkBreak, Lock, MagnifyingGlass, Megaphone, Package, Plug, Plus, Prohibit, Pulse, Receipt, Repeat, Rows, Envelope,
   SealCheck, ShoppingBag, SignOut, Sparkle, Stack, Storefront, Tag, Target, TrendDown, TrendUp, User, Users, UsersThree,
   Warning, WarningCircle, WebhooksLogo, X, Globe, UploadSimple, FilePdf, VideoCamera, PencilSimple, Paperclip, LinkSimple, ArrowUp,
   ShieldCheck, Palette, CloudArrowUp, Phone, Swatches, FileText, ArrowElbowDownLeft, SpinnerGap,
@@ -20,7 +20,7 @@ const ICONS = {
   "chart-bar": ChartBar, check: Check, "check-circle": CheckCircle, circle: Circle, clock: Clock, copy: Copy,
   database: Database, download: DownloadSimple, eye: Eye, folder: Folder, settings: Gear, home: House, image: Image,
   info: Info, key: Key, lightning: Lightning, unlink: LinkBreak, lock: Lock, search: MagnifyingGlass, megaphone: Megaphone,
-  box: Package, plug: Plug, plus: Plus, blocked: Prohibit, activity: Pulse, receipt: Receipt, repeat: Repeat, rows: Rows,
+  box: Package, plug: Plug, plus: Plus, blocked: Prohibit, activity: Pulse, receipt: Receipt, repeat: Repeat, rows: Rows, mail: Envelope,
   "seal-check": SealCheck, bag: ShoppingBag, signout: SignOut, sparkle: Sparkle, layers: Stack, store: Storefront, tag: Tag,
   target: Target, "trend-down": TrendDown, "trend-up": TrendUp, user: User, users: Users, "users-three": UsersThree,
   pointer: Cursor, hand: Hand, msg: ChatCircle, undo: ArrowCounterClockwise, redo: ArrowClockwise, monitor: Monitor, tablet: DeviceTablet, mobile: DeviceMobile,

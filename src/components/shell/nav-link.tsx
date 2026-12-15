@@ -24,6 +24,19 @@ export function NavLink({
  * One of the few tabs in the sidebar. Its pages are listed under it only while one of them is open, so the sidebar stays short:
  * the tabs, plus the pages of the tab you are in.
  */
+/** A folder inside an open section: its own row, then its pages one step further in. */
+export function NavNest({ href, label, match, children }: { href: string; label: string; match: string[]; children: React.ReactNode }) {
+  const path = usePathname();
+  // A trailing "$" matches that URL only, so "/creators$" does not also light up "/creators/campaigns".
+  const here = match.some((h) => (h.endsWith("$") ? path === h.slice(0, -1) : path === h || path.startsWith(`${h}/`)));
+  return (
+    <>
+      <Link href={href} className="ni" style={here ? { color: "var(--ink)", fontWeight: 500 } : undefined} aria-current={here ? "page" : undefined}>{label}</Link>
+      <div className="nav-sub">{children}</div>
+    </>
+  );
+}
+
 export function NavGroup({ href, icon, label, count, match, children }: { href: string; icon?: React.ReactNode; label: string; count?: React.ReactNode; match: string[]; children?: React.ReactNode }) {
   const path = usePathname();
   const open = match.some((h) => path === h || path.startsWith(`${h}/`));

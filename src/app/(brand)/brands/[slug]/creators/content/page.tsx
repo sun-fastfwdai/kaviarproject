@@ -4,7 +4,7 @@ import { Bar } from "@/components/shell/parts";
 import { listContent } from "@/lib/creators/data";
 import { ContentView } from "./view";
 
-export const metadata = { title: "Content" };
+export const metadata = { title: "Content Library" };
 
 /** Creators · Content: every video creators sent in. Approve it, or ask for changes with notes pinned to a moment in the video. */
 export default async function ContentPage({ params, searchParams }: PageProps<"/brands/[slug]/creators/content">) {
@@ -13,7 +13,7 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
   const brand = await getBrand(slug), rows = await listContent(brand.id);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Content" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Content Library" }]} />
       <ContentView slug={slug} rows={rows} brief={typeof sp.brief === "string" ? sp.brief : null} />
     </>
   );

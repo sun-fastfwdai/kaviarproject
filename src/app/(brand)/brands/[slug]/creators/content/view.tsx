@@ -22,7 +22,8 @@ export function ContentView({ slug, rows, brief }: { slug: string; rows: Content
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
       <div className="col g16">
         <div className="col g2">
-          <h1 className="h2" style={{ fontWeight: 600 }}>Content</h1>
+          <h1 className="h2" style={{ fontWeight: 600 }}>Content Library</h1>
+          <span className="sm i3">Original videos from creator campaigns. Published posts and ad results show here once those accounts are connected. Usage follows the brief: organic or ads, for the days agreed.</span>
           <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
             {([[n("review"), "to review", n("review") ? "var(--amber)" : null], [n("changes"), "changes asked", null], [n("approved"), "approved", n("approved") ? "var(--green)" : null]] as [number, string, string | null][]).map(([v, l, c], i) => (
               <span key={l} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600, color: c ?? "var(--ink)" }}>{v}</span><span className="xs i3">{l}</span></span>))}

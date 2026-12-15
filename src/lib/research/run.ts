@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { ask } from "../ai/client";
+import { ask, describeAiError } from "../ai/client";
 import { adLibraryToken, competitorAds, libError, pruneAdCopies, samePage } from "./adlib";
 import { metaLessons, storeFacts } from "./context";
 import { gatherEvidence } from "./evidence";
@@ -23,7 +23,7 @@ function tracker(id: string, steps: Step[]) {
     let n: string | undefined;
     await set(key, { state: "running" });
     try { const out = await fn((s) => { n = s; }); await set(key, { state: "done", ms: Date.now() - t, note: n }); return out; }
-    catch (e) { await set(key, { state: "error", ms: Date.now() - t, note: (e as Error).message.slice(0, 220) }); throw e; }
+    catch (e) { const msg = describeAiError(e); await set(key, { state: "error", ms: Date.now() - t, note: msg.slice(0, 220) }); throw new Error(msg); }
   };
 }
 
