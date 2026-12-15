@@ -3,19 +3,18 @@ import { getBrand } from "@/lib/queries/brands";
 import { requireTeam } from "@/lib/auth";
 import { Bar } from "@/components/shell/parts";
 import { getBrief } from "@/lib/creators/data";
-import { listCreators } from "@/lib/creators/roster";
+import { listPool } from "@/lib/creators/pool";
 import { BriefView } from "./view";
 
 export const metadata = { title: "Brief" };
 export const maxDuration = 120;
-export const instant = false;
 
 /** One brief: the ad it is modelled on, what the creator films, who it went to and how far each of them is. */
 export default async function BriefPage({ params, searchParams }: PageProps<"/brands/[slug]/creators/briefs/[id]">) {
   const { slug, id } = await params, sp = await searchParams;
   await requireTeam();
   const brand = await getBrand(slug);
-  const [brief, creators] = await Promise.all([getBrief(brand.id, id), listCreators()]);
+  const [brief, creators] = await Promise.all([getBrief(brand.id, id), listPool({ emailOnly: true })]);
   if (!brief) notFound();
   return (
     <>

@@ -12,7 +12,7 @@ import type { RefAd } from "@/lib/creators/types";
 import { AdFace, ReadFacts, Said, daysLabel } from "@/components/creators/ad";
 import { Masonry } from "@/components/creators/masonry";
 import type { More } from "@/lib/creators/discover";
-import { makeBrief, moreAdsAction } from "./actions";
+import { makeBrief, moreAdsAction, saveAdAction } from "./actions";
 import { StudioTabs } from "./studio-tabs";
 
 const MARKS = ["instagram", "tiktok", "facebook", "youtube"];
@@ -25,13 +25,16 @@ export function Platforms({ list, size = 16 }: { list: string[]; size?: number }
 const SHAPES = ["4 / 5", "3 / 4", "9 / 14", "1 / 1"];
 function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () => void }) {
   const [bad, setBad] = useState(false);
-  const pic = Boolean(ad.image) && !bad, kind = ad.kinds.length ? ad.kinds.join(" · ") : ad.format === "other" ? "Ad" : ad.format[0].toUpperCase() + ad.format.slice(1);
+  const [noFrame, setNoFrame] = useState(false);
+  const pic = Boolean(ad.image) && !bad, frame = !pic && Boolean(ad.video) && !noFrame, // a video with no thumbnail shows its own first frame
+    media = { width: "100%", height: "auto", minHeight: 140, maxHeight: 460, objectFit: "cover", display: "block" } as const, kind = ad.kinds.length ? ad.kinds.join(" · ") : ad.format === "other" ? "Ad" : ad.format[0].toUpperCase() + ad.format.slice(1);
   return (
     <div className="col g4">
       <button type="button" className="as-card" onClick={onOpen} aria-label={`Open ${ad.brand || "ad"}`}>
-        {pic ? <img src={ad.image!} alt="" loading="lazy" onError={() => setBad(true)} style={{ height: "auto", minHeight: 140, maxHeight: 460 }} />
+        {pic ? <img src={ad.image!} alt="" loading="lazy" onError={() => setBad(true)} style={media} />
+          : frame ? <video src={`${ad.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} onError={() => setNoFrame(true)} style={media} />
           : <AdFace ad={ad} radius={0} ratio={SHAPES[[...ad.id].reduce((n, c) => n + c.charCodeAt(0), 0) % SHAPES.length]} />}
-        {pic && ad.format === "video" && <span style={{ position: "absolute", left: 10, bottom: 10, width: 28, height: 28, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
+        {(pic || frame) && ad.format === "video" && <span style={{ position: "absolute", left: 10, bottom: 10, width: 28, height: 28, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
         {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
       </button>
       <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || "Advertiser"}</span>{ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}</span>
@@ -41,9 +44,10 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
 
 const STEP = 60; // ads put on the wall at a time
 type Filters = { q: string; format: string; platform: string; days: string };
-export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
+export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters, connected }: { slug: string; ads: RefAd[]; more: More; connected: boolean; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
+  const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
   const [busy, start] = useTransition();
   const [writing, setWriting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -72,7 +76,8 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
     for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
     router.push(`${base}${p.size ? `?${p}` : ""}`);
   };
-  const isSaved = (a: RefAd) => saved.includes(a.id);
+  const isSaved = (a: RefAd) => saved.includes(a.id) || a.id in kept;
+  const save = (a: RefAd) => start(async () => { setErr(null); const r = await saveAdAction(slug, a); if ("error" in r) setErr(r.error); else setKept((k) => ({ ...k, [a.id]: r.board })); });
   const brief = (a: RefAd) => {
     setErr(null);
     setWriting(true);
@@ -97,15 +102,14 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Discover</h1>
-            <span className="sm i3">Find an ad that kept running, then write the brief from it.</span>
             <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
-              {([[String(ads.length), "ads"], [String(long), "running 3 months+"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
+              {([[String(ads.length), "ads"], [String(long), "running 3 months+"], [String(saved.length + Object.keys(kept).filter((k) => !saved.includes(k)).length), "saved"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
                 <span key={l} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{v}</span><span className="xs i3">{l}</span></span>))}
             </div>
           </div>
         </div>
 
-        {source !== "live" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{source === "sample" ? "Example ads. Competitors’ real ads show here once the ad library is connected." : "From this brand’s market research: words only. Pictures and videos come with the ad library."}</span><span className="pill" style={{ height: 22 }}>{source === "sample" ? "Sample" : "Words only"}</span></div>}
+        {source !== "live" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{source === "sample" ? (connected ? "Example ads: this brand has no competitors listed yet. Search to see real ads." : "Example ads. Competitors’ real ads show here once the ad library is connected.") : "From this brand’s market research: words only. Pictures and videos come with the ad library."}</span><span className="pill" style={{ height: 22 }}>{source === "sample" ? "Sample" : "Words only"}</span></div>}
 
         <div className="row g8" style={{ flexWrap: "wrap" }}>
           <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
@@ -131,6 +135,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
       {open && (
         <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null].filter(Boolean).join(" · ") || undefined} onClose={() => { setWriting(false); setOpen(null); }} width={760}
           footer={writing ? <span className="row g8 sm i2"><Icon name="spinner" size={14} className="spin" />Remy is writing the brief…</span> : <>
+            {isSaved(open) ? <Link className="btn" href={`${base}/boards`}><Icon name="check" size={13} color="var(--green)" />Saved{kept[open.id] ? ` · ${kept[open.id]}` : ""}</Link> : <button type="button" className="btn" disabled={busy} onClick={() => save(open)}><Icon name="plus" size={13} />Save to board</button>}
             <span className="fill" />
             <button type="button" className="btn dark" disabled={busy} onClick={() => brief(open)}><Icon name="pen" size={13} color="#fff" />Make brief</button>
           </>}>

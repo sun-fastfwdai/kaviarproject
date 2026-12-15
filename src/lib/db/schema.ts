@@ -781,6 +781,21 @@ export const creatorSessions = pgTable("creator_sessions", {
   createdAt: tz("created_at").notNull().defaultNow(),
 });
 
+/** One-time sign-in codes emailed to a creator. Only a hash is kept; a code works once, for ten minutes. */
+export const creatorCodes = pgTable(
+  "creator_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    creatorId: uuid("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    tries: integer("tries").notNull().default(0),
+    expiresAt: tz("expires_at").notNull(),
+    usedAt: tz("used_at"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("creator_codes_creator").on(t.creatorId, t.createdAt)],
+);
+
 export const creatorBoards = pgTable(
   "creator_boards",
   {

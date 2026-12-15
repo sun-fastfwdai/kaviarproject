@@ -14,7 +14,7 @@ import type { RefAd } from "./types";
 export type Filters = { q?: string; format?: "video" | "image" | "carousel" | null; platform?: string | null; minDays?: number | null };
 /** Where the next ads come from: the next page of a search, or the next page of each competitor's ads. Null when there are no more. */
 export type More = { kind: "search"; cursor: string } | { kind: "rivals"; page: number } | null;
-export type Found = { ads: RefAd[]; source: RefAd["source"]; credits: number | null; searched: boolean; more: More };
+export type Found = { ads: RefAd[]; source: RefAd["source"]; credits: number | null; searched: boolean; more: More; connected: boolean };
 
 const firstLine = (t: string | null | undefined) => { const l = (t ?? "").split(/(?<=[.!?])\s|\n/)[0]?.trim() ?? ""; return l ? (l.length > 90 ? `${l.slice(0, 88)}…` : l) : null; };
 const fromFp = (a: FpAd): RefAd => ({
@@ -35,7 +35,7 @@ const match = (a: RefAd, f: Filters) =>
   (!f.format || a.format === f.format) && (!f.platform || !a.platforms.length || a.platforms.some((p) => p.toLowerCase().includes(f.platform!))) && (!f.minDays || (a.days ?? 0) >= f.minDays)
   && (!f.q || `${a.brand} ${a.text} ${a.headline ?? ""} ${a.transcript ?? ""} ${a.kinds.join(" ")}`.toLowerCase().includes(f.q.toLowerCase()));
 
-const left = async () => (await fpUsage().catch(() => null))?.left ?? fpCredits();
+const left = async (fresh = false) => (await fpUsage(fresh).catch(() => null))?.left ?? fpCredits();
 const RIVALS = 5;
 /** One page of the competitors' ads: page 0 is each one's 30 longest-running, page 1 the 30 after those, and so on. */
 async function rivalAds(brand: { id: string }, f: Filters, page: number): Promise<{ ads: RefAd[]; more: boolean }> {
@@ -50,19 +50,19 @@ export async function discover(brand: { id: string; name: string }, f: Filters):
   if (fpReady()) {
     if (q) {
       const r = await fpDiscover(brand.id, { q, format: f.format, platform: f.platform, minDays: f.minDays });
-      if (r) return { ads: r.ads.map(fromFp), source: "live", credits: await left(), searched: true, more: r.next ? { kind: "search", cursor: r.next } : null };
+      if (r) return { ads: r.ads.map(fromFp), source: "live", credits: await left(), searched: true, more: r.next ? { kind: "search", cursor: r.next } : null, connected: true };
     } else {
       // Nothing typed: the brand's own competitors, the ads each has kept running longest.
       const r = await rivalAds(brand, f, 0);
-      if (r.ads.length) return { ads: r.ads, source: "live", credits: await left(), searched: false, more: r.more ? { kind: "rivals", page: 1 } : null };
+      if (r.ads.length) return { ads: r.ads, source: "live", credits: await left(), searched: false, more: r.more ? { kind: "rivals", page: 1 } : null, connected: true };
     }
   }
   const R = schema.marketResearch;
   const rows = await db.select({ rivals: R.rivals }).from(R).where(and(eq(R.brandId, brand.id), sql`jsonb_array_length(${R.rivals}) > 0`)).orderBy(desc(R.updatedAt)).limit(2).catch(() => []);
   const seen = new Set<string>(), lib: RefAd[] = [];
   for (const r of rows) for (const rv of (r.rivals as RivalAds[]) ?? []) for (const a of rv.ads ?? []) if (!seen.has(a.id) && (a.bodies?.[0] || a.titles?.[0])) { seen.add(a.id); lib.push(fromLib(a)); }
-  if (lib.length) return { ads: lib.filter((a) => match(a, f)).sort((a, b) => (b.days ?? 0) - (a.days ?? 0)), source: "library", credits: null, searched: Boolean(q), more: null };
-  return { ads: SAMPLE_ADS.filter((a) => match(a, f)), source: "sample", credits: null, searched: Boolean(q), more: null };
+  if (lib.length) return { ads: lib.filter((a) => match(a, f)).sort((a, b) => (b.days ?? 0) - (a.days ?? 0)), source: "library", credits: null, searched: Boolean(q), more: null, connected: fpReady() };
+  return { ads: SAMPLE_ADS.filter((a) => match(a, f)), source: "sample", credits: null, searched: Boolean(q), more: null, connected: fpReady() };
 }
 
 /** The ads after the ones already shown. Each new ad costs a credit; a page already read is kept and costs nothing. */
@@ -71,10 +71,10 @@ export async function discoverMore(brand: { id: string; name: string }, f: Filte
   if (more.kind === "search") {
     const q = f.q?.trim() ?? "";
     const r = q ? await fpDiscover(brand.id, { q, format: f.format, platform: f.platform, minDays: f.minDays }, more.cursor) : null;
-    return r ? { ads: r.ads.map(fromFp), more: r.next ? { kind: "search", cursor: r.next } : null, credits: await left() } : null;
+    return r ? { ads: r.ads.map(fromFp), more: r.next ? { kind: "search", cursor: r.next } : null, credits: await left(true) } : null;
   }
   const r = await rivalAds(brand, f, more.page);
-  return { ads: r.ads, more: r.more ? { kind: "rivals", page: more.page + 1 } : null, credits: await left() };
+  return { ads: r.ads, more: r.more ? { kind: "rivals", page: more.page + 1 } : null, credits: await left(true) };
 }
 
 /** Find one ad again by its id, wherever Discover got it from. */

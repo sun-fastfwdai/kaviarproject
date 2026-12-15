@@ -13,7 +13,7 @@ const NOTE: Record<string, string> = {
   connected: "Gmail is in the pool. Assign it to a brand.",
   denied: "Google did not grant send access. Connect again and allow sending.",
   error: "Gmail didn’t connect. Try again.",
-  unconfigured: "Connect Gmail needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Daily caps can still be saved on each brand.",
+  unconfigured: "Gmail sign-in isn’t set up yet. Daily caps can still be saved on each brand.",
 };
 
 /** Team mailbox pool and each brand’s send allowance. Brand logins never reach this page. */
@@ -31,12 +31,12 @@ export default async function MailPage({ searchParams }: { searchParams: Promise
           <div className="row between g12" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
             <div className="col g4">
               <h1 className="h1">Mail</h1>
-              <p className="lead">Addresses the team can assign, and how many cold emails each brand may send.</p>
+              <p className="lead">Sending addresses, and each brand’s daily limit.</p>
             </div>
             {configured ? <a className="btn dark" href="/api/google/gmail/connect">Connect Gmail</a> : null}
           </div>
           {note && <div className={`notice${sp.gmail === "connected" ? "" : " red"}`} role="status">{note}</div>}
-          {!configured && <div className="notice">Connect Gmail needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Daily caps can still be saved on each brand.</div>}
+          {!configured && <div className="notice">Gmail sign-in isn’t set up yet. Daily caps can still be saved on each brand.</div>}
 
           <div className="card">
             <div className="row between" style={{ padding: "12px 16px", borderBottom: "1px solid var(--line)" }}>

@@ -5,7 +5,7 @@ import { db, schema } from "../db";
 import type { CreatorRow } from "./roster";
 import { playbookFor, type OfferKind } from "./form";
 import { deriveCreatorOps, type ActionKind, type Funnel, type StatusDetail } from "./status";
-import type { Handle } from "./types";
+import { SEND, type BriefBody, type BriefTerms, type Handle, type SendStatus } from "./types";
 
 const C = schema.kayCampaigns;
 const B = schema.kayCampaignBriefs;
@@ -67,6 +67,9 @@ export type KayBoard = {
   id: string; title: string; stage: string; product: string | null; goal: string; offer: string; due: string | null; fee: number | null; budget: number | null; ships: boolean;
   people: BoardPerson[];
   drafts: BoardDraft[];
+  /** The Creative Studio brief this campaign runs. Its creators and their videos show on the board. */
+  brief: { id: string; title: string; hooks: string[]; usage: string; usageDays: number | null } | null;
+  uploads: { id: string; creator: string; name: string; status: string }[];
 };
 
 const followers = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, "")}K` : String(n));
@@ -82,7 +85,7 @@ const toneOf = (funnel: Funnel, action: ActionKind | null): BoardPerson["tone"] 
 
 export async function getKayBoard(brandId: string, id: string): Promise<KayBoard | null> {
   const [row] = await db.select({
-    id: C.id, title: C.name, stage: C.stage, budget: B.budget, productInfo: B.productInfo, timeline: B.timeline, compensation: B.compensation, objective: B.objective, playbook: C.playbook,
+    id: C.id, title: C.name, stage: C.stage, budget: B.budget, productInfo: B.productInfo, timeline: B.timeline, compensation: B.compensation, objective: B.objective, playbook: C.playbook, briefId: B.studioBriefId,
   }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, id), eq(C.brandId, brandId))).limit(1);
   if (!row) return null;
   const people = await db.select({
@@ -121,8 +124,9 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   const time = row.timeline as { due?: string } | null;
   const fee = pay?.fee ?? null;
   const usd = (n: number | null) => (n == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n));
-  const ships = row.playbook !== "paid_direct";
+  const ships = row.playbook !== "paid_direct" && row.playbook !== "affiliate";
   const named = new Map(people.map((p) => [p.id, p]));
+  const studio = row.briefId ? await studioSide(brandId, row.briefId, usd) : null;
   return {
     id: row.id, title: row.title, stage: row.stage, product: (row.productInfo as { name?: string } | null)?.name ?? null,
     goal: row.objective ?? "", offer: pay?.offer ?? row.playbook, due: time?.due ?? null, fee, budget: row.budget, ships,
@@ -143,12 +147,50 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
         funnel: ops.funnel, detail: ops.detail, sentence: ops.sentence, action: ops.action, rowLabel: ops.rowLabel, next: ops.next,
         inbounds: (mailOf.get(p.id) ?? []).filter((m) => m.direction === "inbound").length,
       };
-    }),
+    }).concat(studio?.people ?? []),
     drafts: drafts.map((d) => {
       const who = named.get(d.personId);
       return { id: d.id, personId: d.personId, name: who?.name || who?.handle || "Creator", handle: who ? `@${who.handle}` : "", group: d.group, subject: d.subject, preview: d.body.replace(/\s+/g, " ").trim().slice(0, 140) };
     }),
+    brief: studio?.brief ?? null,
+    uploads: studio?.uploads ?? [],
   };
+}
+
+const BR = schema.creatorBriefs, SD = schema.creatorSends, CR = schema.creators, UP = schema.creatorUploads;
+/** The brief a campaign runs: the creators it was sent to, placed in the same four lanes, and the videos they sent in. */
+async function studioSide(brandId: string, briefId: string, usd: (n: number | null) => string): Promise<Pick<KayBoard, "people" | "uploads"> & { brief: NonNullable<KayBoard["brief"]> } | null> {
+  const [b] = await db.select({ id: BR.id, title: BR.title, body: BR.body, terms: BR.terms }).from(BR).where(and(eq(BR.id, briefId), eq(BR.brandId, brandId))).limit(1);
+  if (!b) return null;
+  const body = b.body as BriefBody, terms = b.terms as BriefTerms;
+  const sends = await db.select({ id: SD.id, status: SD.status, fee: SD.fee, name: CR.name, email: CR.email, handles: CR.handles }).from(SD).innerJoin(CR, eq(CR.id, SD.creatorId)).where(eq(SD.briefId, briefId));
+  const ups = sends.length
+    ? await db.select({ id: UP.id, sendId: UP.sendId, name: UP.name, status: UP.status }).from(UP).where(sql`${UP.sendId} in (${sql.join(sends.map((s) => sql`${s.id}::uuid`), sql`, `)})`).orderBy(desc(UP.createdAt))
+    : [];
+  const laneOf = (s: SendStatus): BoardPerson["lane"] => (s === "declined" ? null : s === "sent" || s === "opened" ? "outreach" : s === "accepted" ? (terms.ships ? "seed" : "contract") : "review");
+  return {
+    brief: { id: b.id, title: b.title, hooks: body.hooks.filter((h) => h.trim()), usage: terms.usage, usageDays: terms.usageDays },
+    people: sends.map((s) => {
+      const top = [...(s.handles as Handle[])].sort((x, y) => (y.followers ?? 0) - (x.followers ?? 0))[0];
+      const funnel: Funnel = s.status === "declined" ? "closed" : s.status === "sent" || s.status === "opened" ? "awaiting_reply" : s.status === "accepted" ? "accepted" : "posted";
+      return {
+        id: s.id, name: s.name, handle: top ? `@${top.handle}` : s.email, followers: top?.followers != null ? followers(top.followers) : "—", fee: usd(s.fee ?? terms.fee),
+        status: SEND[s.status].label, tone: SEND[s.status].tone, lane: laneOf(s.status),
+        funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0,
+      };
+    }),
+    uploads: ups.map((u) => ({ id: u.id, creator: sends.find((s) => s.id === u.sendId)?.name ?? "", name: u.name, status: u.status === "review" ? "To review" : u.status === "changes" ? "Changes asked" : "Approved" })),
+  };
+}
+
+/** Give a campaign its brief, or take it off (null). Both must belong to the brand. */
+export async function assignBrief(brandId: string, campaignId: string, briefId: string | null): Promise<boolean> {
+  const [c] = await db.select({ id: C.id }).from(C).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  if (!c) return false;
+  if (briefId) { const [b] = await db.select({ id: BR.id }).from(BR).where(and(eq(BR.id, briefId), eq(BR.brandId, brandId))).limit(1); if (!b) return false; }
+  await db.update(B).set({ studioBriefId: briefId, updatedAt: new Date() }).where(eq(B.campaignId, campaignId));
+  await db.update(C).set({ updatedAt: new Date() }).where(eq(C.id, campaignId));
+  return true;
 }
 
 /** Add one roster row per handle. The pool lists these rows. */

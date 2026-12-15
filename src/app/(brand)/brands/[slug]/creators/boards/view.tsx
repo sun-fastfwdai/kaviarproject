@@ -43,7 +43,6 @@ export function BoardsView({ slug, boards }: { slug: string; boards: Board[] }) 
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Boards</h1>
-            <span className="sm i3">References grouped by the kind of ad: the problem, the proof, the demo, the testimonial. A brief is written from one of these, then assigned to a campaign.</span>
             <span className="row g6" style={{ marginTop: 6, alignItems: "baseline" }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{total}</span><span className="xs i3">saved ads</span></span>
           </div>
           <div className="row g8"><button type="button" className="btn" onClick={() => { setErr(null); setName(""); setAdding(true); }}><Icon name="plus" size={13} />New board</button><Link className="btn dark" href={`${base}/discover`}><Icon name="search" size={13} color="#fff" />Find ads</Link></div>

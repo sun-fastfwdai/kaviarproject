@@ -6,7 +6,7 @@ import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import type { BriefView as Brief, SendView, Sent } from "@/lib/creators/data";
-import type { CreatorRow } from "@/lib/creators/roster";
+import type { PoolRow as CreatorRow } from "@/lib/creators/pool";
 import { SEND, STAGES, STEPS, followersShort, stepIndex, type BriefBody, type BriefTerms, type Shot } from "@/lib/creators/types";
 import { AdFace, Said, daysLabel } from "@/components/creators/ad";
 import { Platforms } from "../../discover-view";
@@ -69,8 +69,8 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
         {!ready && (
           <div className="notice" style={{ alignItems: "center" }}>
             <Icon name="info" size={15} color="#8B8883" />
-            <span className="fill">A creator brief is written from an ad in Discover. What you send is the shot list, the opening lines, and the terms.</span>
-            <Link className="btn sm" href={`${base}/discover`}>Discover</Link>
+            <span className="fill">Needs an ad, an opening line and a shot before it can be sent.</span>
+            <Link className="btn sm" href={base}>Discover</Link>
           </div>
         )}
         {err && <div className="notice red" role="alert">{err}</div>}
@@ -222,7 +222,7 @@ function Creators({ slug, brief, onSend, canSend }: { slug: string; brief: Brief
               </div>
             </div>
             <div className="col g6">
-              <span className="row between"><span className="xs i3">Emails</span><span className="xs i3">Delivered, opened and clicked show here once email sending is connected</span></span>
+              <span className="xs i3">Emails</span>
               {mail.emails.map((m) => (
                 <details key={m.id} style={{ border: "1px solid var(--line)", borderRadius: 10 }}>
                   <summary className="row between g10 sm" style={{ padding: "8px 12px", cursor: "pointer", listStyle: "none" }}><span className="i1 ell">{m.subject}</span><span className={`pill ${m.status === "held" ? "amber" : "green"}`} style={{ height: 20, fontSize: 11, flexShrink: 0 }}>{m.status === "held" ? "Not sent yet" : m.status[0].toUpperCase() + m.status.slice(1)}</span></summary>
@@ -250,12 +250,12 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
   const total = picked.length * (brief.terms.fee ?? 0);
 
   if (sent) return (
-    <Modal icon={<Icon name="check" size={16} color="var(--green)" />} title={`On the brief: ${sent.filter((s) => !s.again).length}`} sub="Each email is written and kept on the brief. It leaves Kaviar once email sending is connected." onClose={onClose} width={560}
+    <Modal icon={<Icon name="check" size={16} color="var(--green)" />} title={`On the brief: ${sent.filter((s) => !s.again).length}`} sub={sent.some((s) => s.mail === "sent") ? `Emailed: ${sent.filter((s) => s.mail === "sent").length}` : "Emails are kept on the brief until email sending is connected."} onClose={onClose} width={560}
       footer={<><span className="fill" /><button type="button" className="btn dark" onClick={onClose}>Done</button></>}>
       <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
         {sent.map((s, i) => (
           <div key={s.email} className="col g4" style={{ padding: "10px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}>
-            <div className="row between g8"><span className="sm w5 i1">{s.name}</span><span className="xs i3">{s.again ? "Already on this brief" : s.sample ? "Sample · can’t sign in" : s.password ? "New sign-in" : "Has a sign-in"}</span></div>
+            <div className="row between g8"><span className="sm w5 i1">{s.name}</span><span className="xs" style={{ color: s.mail === "sent" ? "var(--green)" : s.mail === "failed" ? "var(--red)" : "var(--ink-3)" }}>{s.again ? "Already on this brief" : s.sample ? "Sample · can’t sign in" : s.mail === "sent" ? `Emailed · ${s.email}` : s.mail === "failed" ? "Email didn’t send · use Remind" : s.password ? "New sign-in" : "Has a sign-in"}</span></div>
             {s.password && <div className="row g8 xs" style={{ flexWrap: "wrap" }}><span className="i3">Sign-in, shown once:</span><code className="mono" style={{ padding: "2px 6px", borderRadius: 5, background: "var(--tray-2)" }}>{s.email}</code><code className="mono" style={{ padding: "2px 6px", borderRadius: 5, background: "var(--tray-2)" }}>{s.password}</code></div>}
           </div>))}
       </div>
@@ -271,7 +271,7 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
           <Select size="sm" variant="chip" label="Niche" prefix="Niche" value={niche} onChange={setNiche} items={[{ value: "", label: "Any" }, ...niches.map((n) => ({ value: n, label: n }))]} />
         </div>
         <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "auto", maxHeight: 360 }}>
-          {shown.map((c, i) => { const there = on.has(c.id), sel = picked.includes(c.id), top = [...c.handles].sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0))[0]; return (
+          {shown.slice(0, 100).map((c, i) => { const there = on.has(c.id), sel = picked.includes(c.id), top = [...c.handles].sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0))[0]; return (
             <button key={c.id} type="button" disabled={there} onClick={() => toggle(c.id)} className="row g10 hv" style={{ padding: "8px 12px", borderTop: i ? "1px solid var(--line)" : undefined, textAlign: "left", background: sel ? "var(--tray)" : "none", border: 0, borderTopStyle: "solid", cursor: there ? "default" : "pointer", opacity: there ? 0.5 : 1 }}>
               <span className={`check${sel || there ? " on" : ""}`}>{(sel || there) && <Icon name="check" size={10} color="#fff" weight="bold" />}</span>
               <span className="col fill" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}</span><span className="xs i3 ell">{[c.niche, c.country].filter(Boolean).join(" · ")}{there ? " · on this brief" : ""}</span></span>
@@ -279,6 +279,7 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
               <span className="sm tnum i2" style={{ width: 54, textAlign: "right" }}>{c.rate != null ? `$${c.rate}` : "—"}</span>
             </button>); })}
           {!shown.length && <span className="sm i3" style={{ padding: 16, textAlign: "center" }}>No creators match</span>}
+          {shown.length > 100 && <span className="xs i3 tnum" style={{ padding: "10px 12px", borderTop: "1px solid var(--line)" }}>100 of {shown.length.toLocaleString("en-US")} · search to narrow</span>}
         </div>
         {err && <div className="notice red" role="alert">{err}</div>}
       </div>

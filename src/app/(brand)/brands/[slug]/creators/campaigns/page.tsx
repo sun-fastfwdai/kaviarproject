@@ -25,7 +25,7 @@ export default async function CampaignsPage({ params }: PageProps<"/brands/[slug
           <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
             <div className="col g4">
               <h1 className="h2" style={{ fontWeight: 600 }}>Creator campaigns</h1>
-              <span className="sm i3">{briefs.length ? `${briefs.length} campaign${briefs.length === 1 ? "" : "s"}. Open one to run it.` : "No campaigns yet. Create one, then it stays in this list."}</span>
+              <span className="sm i3">{briefs.length ? `${briefs.length} campaign${briefs.length === 1 ? "" : "s"}` : "No campaigns yet"}</span>
             </div>
             <Link className="btn dark" href={`${base}/campaigns/new`}>New campaign<Icon name="arrow-r" size={12} color="#fff" /></Link>
           </div>

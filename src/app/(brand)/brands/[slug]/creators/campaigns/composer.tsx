@@ -3,6 +3,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { Select } from "@/components/select";
 import { createCampaignAction } from "../actions";
 
 type Goal = "videos" | "views" | "gmv" | "profit";
@@ -55,7 +56,6 @@ export function CampaignComposer({ slug, products, existing }: { slug: string; p
       <div className="col g16">
         <div className="col g2">
           <h1 className="h2" style={{ fontWeight: 600 }}>New creator campaign</h1>
-          <span className="sm i3">Product, goal, and budget. The card on the right is what that budget can buy. Nothing is sent until you add creators on the brief.</span>
         </div>
 
         {!!existing.length && (
@@ -67,14 +67,14 @@ export function CampaignComposer({ slug, products, existing }: { slug: string; p
 
         <div className="row top g16" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
           <div className="card col g16 fill" style={{ padding: 16, minWidth: 320, flexBasis: 460 }}>
-            <label className="col g6">
+            <div className="col g6">
               <span className="label">Product</span>
               {products.length ? (
-                <div className="input"><select value={product} onChange={(e) => setProduct(e.target.value)} aria-label="Product">{products.map((p) => <option key={p}>{p}</option>)}</select></div>
+                <Select label="Product" width="100%" value={product} onChange={setProduct} items={products.map((p) => ({ value: p, label: p }))} />
               ) : (
                 <div className="input"><input value={custom} placeholder="Product name" onChange={(e) => setCustom(e.target.value)} /></div>
               )}
-            </label>
+            </div>
 
             <div className="col g6">
               <span className="label">Goal</span>
@@ -88,10 +88,10 @@ export function CampaignComposer({ slug, products, existing }: { slug: string; p
                 <span className="label">Budget</span>
                 <div className="input"><input inputMode="numeric" placeholder="$4,000" value={budget ? `$${Number(budget).toLocaleString("en-US")}` : ""} onChange={(e) => setBudget(e.target.value.replace(/[^0-9]/g, ""))} /></div>
               </label>
-              <label className="col g6" style={{ width: 140 }}>
+              <div className="col g6" style={{ width: 140 }}>
                 <span className="label">Length</span>
-                <div className="input"><select value={weeks} aria-label="Length" onChange={(e) => setWeeks(Number(e.target.value))}>{WEEKS.map((w) => <option key={w} value={w}>{w} weeks</option>)}</select></div>
-              </label>
+                <Select label="Length" width="100%" value={String(weeks)} onChange={(v) => setWeeks(Number(v))} items={WEEKS.map((w) => ({ value: String(w), label: `${w} weeks` }))} />
+              </div>
             </div>
 
             <div className="col g6">
@@ -132,9 +132,9 @@ export function CampaignComposer({ slug, products, existing }: { slug: string; p
                 {[["Videos", String(videos)], ["People to contact", String(sends)], ["Length", `${weeks} weeks`], ["Cost", money(cost)]].map(([k, v]) => (
                   <div key={k} className="row between"><span className="sm i3">{k}</span><span className="sm w5 tnum">{v}</span></div>
                 ))}
-                <span className="xs i3">Assumes 10% reply and 65% of those upload. Not this brand’s own record.</span>
+                <span className="xs i3">Estimate: 10% reply, 65% of those upload</span>
               </>
-            ) : <span className="sm i3">Set a budget and how you’ll pay, and the estimate shows here.</span>}
+            ) : <span className="sm i3">Set a budget to see the estimate</span>}
           </div>
         </div>
       </div>

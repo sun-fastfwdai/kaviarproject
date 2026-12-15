@@ -4,7 +4,7 @@ import { changePassword, saveProfile, type CreatorState } from "../../actions";
 
 const Note = ({ s }: { s: CreatorState }) => (s?.error ? <div key={s.at} className="notice red" role="alert">{s.error}</div> : s?.ok ? <span key={s.at} className="sm" style={{ color: "var(--green)" }}>{s.ok}</span> : null);
 
-export function AccountForms({ name, email, address }: { name: string; email: string; address: string }) {
+export function AccountForms({ name, email, address, hasPassword }: { name: string; email: string; address: string; hasPassword: boolean }) {
   const [p, save, saving] = useActionState<CreatorState, FormData>(saveProfile, undefined);
   const [w, change, changing] = useActionState<CreatorState, FormData>(changePassword, undefined);
   return (
@@ -21,10 +21,10 @@ export function AccountForms({ name, email, address }: { name: string; email: st
       <form action={change} className="cr-card cr-sec" key={w?.ok ? w.at : "pw"}>
         <h2>Password</h2>
         <div className="row g10" style={{ flexWrap: "wrap" }}>
-          <label className="col g6 fill" style={{ minWidth: 200 }}><span className="label">Current</span><div className="input"><input name="current" type="password" autoComplete="current-password" required /></div></label>
+          {hasPassword && <label className="col g6 fill" style={{ minWidth: 200 }}><span className="label">Current</span><div className="input"><input name="current" type="password" autoComplete="current-password" required /></div></label>}
           <label className="col g6 fill" style={{ minWidth: 200 }}><span className="label">New · 10 characters or more</span><div className="input"><input name="next" type="password" autoComplete="new-password" required minLength={10} /></div></label>
         </div>
-        <div className="row g10"><button className="btn" disabled={changing}>{changing ? "Changing…" : "Change password"}</button><Note s={w} /></div>
+        <div className="row g10"><button className="btn" disabled={changing}>{changing ? "Saving…" : hasPassword ? "Change password" : "Set a password"}</button><Note s={w} /></div>
       </form>
     </>
   );

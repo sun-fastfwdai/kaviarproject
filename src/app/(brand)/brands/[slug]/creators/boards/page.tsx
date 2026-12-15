@@ -6,7 +6,6 @@ import { BoardsView } from "./view";
 
 export const metadata = { title: "Boards" };
 export const maxDuration = 120;
-export const instant = false;
 
 /** Creators · Boards: the ads saved for this brand, sorted by the kind of ad each one is. */
 export default async function BoardsPage({ params }: PageProps<"/brands/[slug]/creators/boards">) {

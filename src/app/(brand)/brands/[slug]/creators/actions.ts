@@ -4,12 +4,13 @@ import { z } from "zod";
 import { requireTeam } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, updateBrief, type Sent } from "@/lib/creators/data";
-import { addInfluencer, createKayCampaign } from "@/lib/creators/kay";
+import { addInfluencer, assignBrief, createKayCampaign } from "@/lib/creators/kay";
 import { queueCampaignReply } from "@/lib/mail/campaign";
 import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from "@/lib/creators/workflow";
 import { confirmCampaignBrief, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
+import { enlist } from "@/lib/creators/pool";
 import type { RefAd } from "@/lib/creators/types";
 import { discoverMore, type More } from "@/lib/creators/discover";
 
@@ -47,6 +48,15 @@ export async function createCampaignAction(slug: string, v: { name: string; prod
   const id = await createKayCampaign(brand.id, me.id, { ...v, name, product, fee: v.offer === "gifted" ? null : v.fee });
   fresh(slug);
   return { id };
+}
+
+/** Put a Creative Studio brief on a campaign, or take it off. */
+export async function assignBriefAction(slug: string, campaignId: string, briefId: string | null): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  const ok = z.string().uuid().safeParse(campaignId).success && (briefId === null || z.string().uuid().safeParse(briefId).success);
+  if (!ok || !(await assignBrief(brand.id, campaignId, briefId))) return { error: "That brief couldn’t be assigned." };
+  fresh(slug);
+  return {};
 }
 
 export async function saveAdAction(slug: string, ad: RefAd): Promise<{ board: string } | { error: string }> {
@@ -109,10 +119,11 @@ export async function deleteBriefAction(slug: string, id: string) { const { bran
 
 export async function sendAction(slug: string, id: string, creatorIds: string[]): Promise<{ sent: Sent[] } | { error: string }> {
   const { brand } = await ctx(slug);
-  const ids = z.array(z.string().uuid()).min(1).max(50).safeParse(creatorIds);
+  const ids = z.array(z.string().regex(/^(roster:)?[0-9a-f-]{36}$/i)).min(1).max(50).safeParse(creatorIds);
   if (!ids.success) return { error: "Pick at least one creator." };
-  const app = (process.env.APP_URL ?? "").replace(/\/$/, "") || "https://kaviarproject.vercel.app";
-  const sent = await sendBrief(brand, id, ids.data, app);
+  const people = await enlist(ids.data); // someone picked from the roster becomes a creator with a sign-in
+  if (!people.length) return { error: "Those creators have no email." };
+  const sent = await sendBrief(brand, id, people);
   fresh(slug);
   return { sent };
 }

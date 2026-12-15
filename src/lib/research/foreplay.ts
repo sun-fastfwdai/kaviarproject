@@ -69,8 +69,8 @@ const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j a
 
 let usage: { left: number; total: number; at: number } | null = null;
 /** Credits left this billing month, asked from Foreplay (a free call), kept ten minutes. */
-export async function fpUsage(): Promise<{ left: number; total: number } | null> {
-  if (usage && Date.now() - usage.at < 600_000) return usage;
+export async function fpUsage(fresh = false): Promise<{ left: number; total: number } | null> {
+  if (!fresh && usage && Date.now() - usage.at < 600_000) return usage;
   const j = await get<{ data?: { remaining_credits?: number; total_credits?: number } }>("/api/usage", {}).catch(() => null);
   const left = j?.data?.remaining_credits, total = j?.data?.total_credits;
   if (typeof left !== "number") return credits ? { left: credits.left, total: 0 } : null;

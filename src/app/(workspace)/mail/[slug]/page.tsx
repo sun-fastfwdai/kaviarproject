@@ -21,7 +21,7 @@ export default async function MailBrandPage({ params }: { params: Promise<{ slug
         <div className="col g20" style={{ padding: "28px 32px", maxWidth: 720 }}>
           <div className="col g4">
             <h1 className="h1">{brand.name}</h1>
-            <p className="lead">{brand.connected} connected. Queued first touches go out on this pace. Replies go on the next run and do not spend the day. The day resets at midnight in {brand.timezone}. Each address can send {MAILBOX_DAILY_CAP} cold emails a day across every brand.</p>
+            <p className="lead">{brand.connected} connected · {MAILBOX_DAILY_CAP} a day per address · day resets at midnight, {brand.timezone}</p>
           </div>
 
           <form action={saveMailLimits} className="card col g16" style={{ padding: 16 }}>
@@ -41,7 +41,7 @@ export default async function MailBrandPage({ params }: { params: Promise<{ slug
                 <div className="input" style={{ width: 120 }}><input name="every" type="number" min={1} max={60} defaultValue={brand.sendEveryMinutes} required /></div>
               </label>
             </div>
-            <span className="xs i3">First touches only. Replies do not wait and do not use the daily cap. Adding an address spreads this daily number; it does not raise it.</span>
+            <span className="xs i3">First emails only. Replies don’t count toward the daily limit.</span>
             <button type="submit" className="btn dark" style={{ alignSelf: "flex-start" }}>Save</button>
           </form>
 

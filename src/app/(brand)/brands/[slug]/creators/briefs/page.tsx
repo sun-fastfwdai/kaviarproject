@@ -5,7 +5,6 @@ import { listBriefs } from "@/lib/creators/data";
 import { BriefsView } from "./view";
 
 export const metadata = { title: "Briefs" };
-export const instant = false;
 
 /** Same brief list as Creative Studio. A redirect here used to abort the navigation after a brief was written. */
 export default async function BriefsPage({ params }: PageProps<"/brands/[slug]/creators/briefs">) {
