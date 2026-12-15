@@ -1,17 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getMember } from "@/lib/auth";
+import { canSee, getMember } from "@/lib/auth";
 import { getCreator } from "@/lib/creators/auth";
 import { uploadBytes, uploadFile } from "@/lib/creators/data";
 import { viewLink } from "@/lib/creators/files";
 
-/** One uploaded file: for the creator who sent it, and for the Kaviar team. Stored files play from a one-hour link. */
+/** One uploaded file: for the creator who sent it, the Kaviar team, and the brand it was made for. Stored files play from a one-hour link. */
 export async function GET(req: NextRequest, { params }: RouteContext<"/api/creator/file/[id]">) {
   const { id } = await params;
   const [creator, member] = await Promise.all([getCreator(), getMember()]);
   if (!creator && !member) return new NextResponse(null, { status: 401 });
   const f = await uploadFile(id);
-  const team = Boolean(member && member.brands === null);
-  if (!f || !(team || creator?.id === f.creatorId)) return new NextResponse(null, { status: 404 });
+  if (!f || !((member && canSee(member, f.brandId)) || creator?.id === f.creatorId)) return new NextResponse(null, { status: 404 });
   if (f.stored) return NextResponse.redirect(await viewLink(f.stored), { status: 302, headers: { "Cache-Control": "private, no-store" } });
   const data = await uploadBytes(id);
   if (!data) return new NextResponse(null, { status: 404 });

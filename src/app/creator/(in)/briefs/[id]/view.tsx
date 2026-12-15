@@ -6,8 +6,8 @@ import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { AdFace, Said } from "@/components/creators/ad";
 import type { MySend, UploadView } from "@/lib/creators/data";
-import { clock } from "@/lib/creators/types";
-import { markOpened, respondAction, submitAction } from "../../../actions";
+import { SHIP, agreementLines, clock, trackUrl } from "@/lib/creators/types";
+import { declineAction, markOpened, receivedAction, signAction, submitAction } from "../../../actions";
 
 type Up = Omit<UploadView, "createdAt"> & { createdAt: string };
 type Send = Omit<MySend, "uploads"> & { uploads: Up[] };
@@ -24,6 +24,9 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
   const [err, setErr] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [declining, setDeclining] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [signature, setSignature] = useState("");
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState(false);
   const { body, terms, status } = send;
@@ -31,7 +34,16 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
   useEffect(() => { if (status === "sent") void markOpened(send.sendId); }, [status, send.sendId]);
   const up = (slot: number) => send.uploads.find((u) => u.slot === slot);
   const ready = body.deliverables.every((_, i) => { const u = up(i); return u && u.status !== "changes"; });
-  const answer = (accept: boolean) => start(async () => { setErr(null); const r = await respondAction(send.sendId, accept); if (r.error) setErr(r.error); else { setDeclining(false); router.refresh(); } });
+  const decline = () => start(async () => { setErr(null); const r = await declineAction(send.sendId); if (r.error) setErr(r.error); else { setDeclining(false); router.refresh(); } });
+  const sign = () => start(async () => { setErr(null); const r = await signAction(send.sendId, signature); if (r.error) setErr(r.error); else { setSigning(false); router.refresh(); } });
+  const gotIt = () => start(async () => { setErr(null); const r = await receivedAction(send.sendId); if (r.error) setErr(r.error); else router.refresh(); });
+  const toSign = () => { setErr(null); setSigning(true); };
+  const unsigned = !send.agreement && !isNew && status !== "declined"; // accepted before agreements existed
+  const terms0 = send.agreement?.lines ?? agreementLines(send.brand, send.title, body, terms, send.fee);
+  const ship = send.shipping, track = ship ? trackUrl(ship.carrier, ship.tracking) : null;
+  // The product's three steps. Once it is shipped, "Delivered" is the step it is waiting on.
+  const shipSteps = ship ? [{ label: "Preparing", done: ship.status !== "preparing", at: null as string | null }, { label: "Shipped", done: ship.status !== "preparing", at: ship.shippedAt }, { label: "Delivered", done: ship.status === "delivered", at: ship.deliveredAt }] : [];
+  const shipNow = shipSteps.findIndex((x) => !x.done);
   const submit = () => start(async () => { setErr(null); const r = await submitAction(send.sendId, note); if (r.error) setErr(r.error); else { setSending(false); router.refresh(); } });
   const total = body.shots.reduce((n, s) => n + s.seconds, 0);
   const fee = money(send.fee, terms.currency);
@@ -50,7 +62,7 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
 
   const actions = isNew ? (
     <>
-      <button type="button" className="btn dark lg" disabled={busy} onClick={() => answer(true)} style={{ justifyContent: "center", width: "100%" }}>Accept brief · {fee}</button>
+      <button type="button" className="btn dark lg" disabled={busy} onClick={toSign} style={{ justifyContent: "center", width: "100%" }}>Accept brief · {fee}</button>
       <button type="button" className="btn quiet" disabled={busy} onClick={() => { setErr(null); setDeclining(true); }} style={{ justifyContent: "center", width: "100%" }}>Decline</button>
     </>
   ) : working ? (
@@ -70,10 +82,39 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
         </div>
         <span className={`pill ${tone}`} style={{ height: 26, padding: "0 10px" }}>{pill}</span>
       </div>
-      {err && !sending && !declining && <div className="notice red" role="alert">{err}</div>}
+      {err && !sending && !declining && !signing && <div className="notice red" role="alert">{err}</div>}
+      {unsigned && (
+        <div className="notice" style={{ alignItems: "center" }}>
+          <Icon name="pen" size={15} color="#8B8883" /><span className="fill">The agreement for this brief isn’t signed yet.</span>
+          <button type="button" className="btn dark sm" onClick={toSign}>Sign</button>
+        </div>)}
 
       <div className="cr-grid">
         <div className="cr-col">
+          {ship && (
+            <section className="cr-card cr-sec">
+              <div className="row between g8"><h2>Your product</h2><span className={`pill ${SHIP[ship.status].tone}`} style={{ height: 22 }}>{SHIP[ship.status].label}</span></div>
+              <div className="cr-trackh">
+                {shipSteps.map((x, i) => (
+                  <span key={x.label} className={x.done ? "done" : i === shipNow ? "now" : undefined}>
+                    <span className="row" style={{ alignItems: "center" }}><span className="cr-dot">{x.done && <Icon name="check" size={10} color="#fff" weight="bold" />}</span>{i < shipSteps.length - 1 && <span className={`ln${shipSteps[i + 1].done ? " on" : ""}`} />}</span>
+                    <span>{x.label}{x.done && x.at && <span className="i3 tnum" style={{ fontWeight: 400 }}> · {day(x.at)}</span>}</span>
+                  </span>))}
+              </div>
+              {ship.tracking ? (
+                <div className="row between g10" style={{ padding: "10px 12px", borderRadius: 10, background: "var(--tray)", flexWrap: "wrap" }}>
+                  <span className="col" style={{ minWidth: 0 }}><span className="xs i3">{ship.carrier ?? "Tracking number"}</span><span className="sm w5 i1 tnum ell">{ship.tracking}</span></span>
+                  <span className="row g8">
+                    {track && <a className="btn sm" href={track} target="_blank" rel="noreferrer">Track<Icon name="external" size={12} /></a>}
+                    {ship.status === "shipped" && <button type="button" className="btn dark sm" disabled={busy} onClick={gotIt}>I got it</button>}
+                  </span>
+                </div>
+              ) : ship.status === "shipped" ? <div><button type="button" className="btn dark sm" disabled={busy} onClick={gotIt}>I got it</button></div> : null}
+              {ship.status === "preparing" && (send.address
+                ? <span className="row top g8 sm i2" style={{ lineHeight: "20px" }}><Icon name="home" size={14} color="#8B8883" style={{ marginTop: 3, flexShrink: 0 }} /><span className="fill" style={{ whiteSpace: "pre-wrap" }}>{send.address}</span><Link className="lnk" href="/creator/account">Change</Link></span>
+                : <div className="cr-state amber"><Icon name="info" size={14} /><span className="fill">Add your address so it can be sent</span><Link className="btn sm" href="/creator/account">Add address</Link></div>)}
+            </section>)}
+
           {status !== "sent" && status !== "opened" && status !== "declined" && (
             <section className="cr-card cr-sec">
               <div className="row between g8"><h2>Your {body.deliverables.length === 1 && !body.raw ? "video" : "videos"}</h2>{notes > 0 && <span className="pill amber" style={{ height: 22 }}>{notes} note{notes === 1 ? "" : "s"}</span>}</div>
@@ -152,7 +193,8 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
               <div className="cr-fact"><Icon name="calendar" size={14} color="#8B8883" /><span>Due</span><span className="tnum">{terms.due ? day(terms.due) : "—"}{open && daysLeft != null && <span style={{ color: daysLeft < 0 ? "var(--red)" : daysLeft <= 2 ? "var(--amber)" : "var(--ink-3)" }}> · {leftLabel(daysLeft)}</span>}</span></div>
               <div className="cr-fact"><Icon name="video" size={14} color="#8B8883" /><span>Send</span><span className="col">{body.deliverables.map((d, i) => <span key={i} className="tnum">{body.deliverables.length > 1 ? `${d.label} · ` : "1 video · "}{d.seconds}s · {d.ratio}</span>)}{body.raw && <span>Raw footage</span>}</span></div>
               <div className="cr-fact"><Icon name="megaphone" size={14} color="#8B8883" /><span>Used for</span><span>{terms.usage === "ads" ? "Ads and social" : "Social posts"}{terms.usageDays ? <span className="i3 tnum"> · {terms.usageDays} days</span> : null}</span></div>
-              {terms.ships && <div className="cr-fact"><Icon name="box" size={14} color="#8B8883" /><span>Product</span><span>Shipped to you · <Link className="lnk" href="/creator/account">Address</Link></span></div>}
+              {terms.ships && <div className="cr-fact"><Icon name="box" size={14} color="#8B8883" /><span>Product</span><span>{ship ? SHIP[ship.status].label : "Sent to you free"}</span></div>}
+              {send.agreement && <div className="cr-fact"><Icon name="pen" size={14} color="#8B8883" /><span>Agreement</span><span>Signed {day(send.agreement.at)} · <button type="button" className="lnk" onClick={() => setReading(true)} style={{ background: "none", border: 0, padding: 0, cursor: "pointer", font: "inherit" }}>View</button></span></div>}
             </div>
 
             {status !== "declined" && (
@@ -186,7 +228,7 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
       {isNew && (
         <div className="cr-bar cr-narrow"><div>
           <button type="button" className="btn lg" disabled={busy} onClick={() => { setErr(null); setDeclining(true); }}>Decline</button>
-          <button type="button" className="btn dark lg fill" disabled={busy} onClick={() => answer(true)} style={{ justifyContent: "center" }}>Accept · {fee}</button>
+          <button type="button" className="btn dark lg fill" disabled={busy} onClick={toSign} style={{ justifyContent: "center" }}>Accept · {fee}</button>
         </div></div>)}
       {working && (
         <div className="cr-bar cr-narrow"><div>
@@ -200,9 +242,28 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
           <label className="col g6"><span className="label">Note · optional</span><textarea className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={600} placeholder="Anything they should know" style={{ height: "auto", padding: "8px 10px", resize: "vertical", lineHeight: "20px" }} /></label>
           {err && <div className="notice red" role="alert" style={{ marginTop: 10 }}>{err}</div>}
         </Modal>)}
+      {signing && (
+        <Modal icon={<Icon name="pen" size={16} />} title="Agreement" sub={`${send.brand} · ${send.title}`} onClose={() => setSigning(false)} width={520}
+          footer={<><span className="fill" /><button type="button" className="btn" onClick={() => setSigning(false)}>Cancel</button><button type="button" className="btn dark" disabled={busy || signature.trim().length < 2} onClick={sign}>{busy ? "Signing…" : isNew ? `Sign and accept · ${fee}` : "Sign"}</button></>}>
+          <div className="col g12">
+            <div className="col g8">{terms0.map((l, i) => <span key={i} className="row top g8 sm i1" style={{ lineHeight: "20px" }}><span className="cr-num" style={{ flexShrink: 0 }}>{i + 1}</span>{l}</span>)}</div>
+            <label className="col g6"><span className="label">Type your full name to sign</span><div className="input"><input value={signature} onChange={(e) => setSignature(e.target.value)} maxLength={80} autoComplete="name" autoFocus /></div></label>
+            {err && <div className="notice red" role="alert">{err}</div>}
+          </div>
+        </Modal>)}
+      {reading && send.agreement && (
+        <Modal icon={<Icon name="pen" size={16} />} title="Agreement" sub={`${send.brand} · ${send.title}`} onClose={() => setReading(false)} width={520}>
+          <div className="col g12">
+            <div className="col g8">{send.agreement.lines.map((l, i) => <span key={i} className="row top g8 sm i1" style={{ lineHeight: "20px" }}><span className="cr-num" style={{ flexShrink: 0 }}>{i + 1}</span>{l}</span>)}</div>
+            <div className="row between g10" style={{ padding: "10px 12px", borderRadius: 10, background: "var(--tray)", flexWrap: "wrap" }}>
+              <span className="col"><span className="xs i3">Signed by</span><span className="w5 i1" style={{ fontSize: 15 }}>{send.agreement.name}</span></span>
+              <span className="sm i2 tnum">{new Date(send.agreement.at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+            </div>
+          </div>
+        </Modal>)}
       {declining && (
         <Modal icon={<Icon name="x" size={16} />} title="Decline this brief?" sub={`${send.brand} · ${send.title}`} onClose={() => setDeclining(false)} width={420}
-          footer={<><span className="fill" /><button type="button" className="btn" onClick={() => setDeclining(false)}>Keep it</button><button type="button" className="btn dark" disabled={busy} onClick={() => answer(false)}>{busy ? "Declining…" : "Decline"}</button></>}>
+          footer={<><span className="fill" /><button type="button" className="btn" onClick={() => setDeclining(false)}>Keep it</button><button type="button" className="btn dark" disabled={busy} onClick={decline}>{busy ? "Declining…" : "Decline"}</button></>}>
           <span className="sm i2">{send.brand} is told you passed. This can’t be undone.</span>
           {err && <div className="notice red" role="alert" style={{ marginTop: 10 }}>{err}</div>}
         </Modal>)}

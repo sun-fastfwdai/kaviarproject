@@ -25,7 +25,7 @@ export async function emailFromLink(k: string | undefined): Promise<string | nul
 
 export type Posted = "sent" | "held" | "failed";
 /** Keep an email on the brief and send it if email is connected. The button, when there is one, opens the creator's sign-in. */
-export async function post(v: { creatorId: string; sendId: string | null; kind: "invite" | "reminder" | "changes" | "approved"; to: string; subject: string; lines: string[]; button?: string }): Promise<Posted> {
+export async function post(v: { creatorId: string; sendId: string | null; kind: "invite" | "reminder" | "changes" | "approved" | "shipped"; to: string; subject: string; lines: string[]; button?: string }): Promise<Posted> {
   const mail = layout({ lines: v.lines, button: v.button ? { label: v.button, href: signInLink(v.creatorId) } : undefined });
   const [row] = await db.insert(E).values({ creatorId: v.creatorId, sendId: v.sendId, kind: v.kind, toEmail: v.to, subject: v.subject, body: [...v.lines, "", "Kaviar"].join("\n") }).returning({ id: E.id });
   if (!emailReady() || sampleAddress(v.to)) return "held";

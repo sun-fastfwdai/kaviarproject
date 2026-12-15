@@ -28,10 +28,41 @@ export type BriefBody = {
   raw: boolean; // the creator also sends the raw footage
   caption: string;
 };
-export type BriefTerms = { fee: number | null; currency: string; due: string | null; usage: "organic" | "ads"; usageDays: number | null; ships: boolean };
+export type BriefTerms = { fee: number | null; currency: string; due: string | null; usage: "organic" | "ads"; usageDays: number | null; ships: boolean; extra?: string }; // extra: the team's own agreement terms, one a line
 
 export type SendStatus = "sent" | "opened" | "accepted" | "declined" | "submitted" | "changes" | "approved";
-export type SendEvent = { at: string; kind: SendStatus | "reminder" | "resubmitted"; note?: string };
+export type SendEvent = { at: string; kind: SendStatus | "reminder" | "resubmitted" | "signed" | "shipped" | "delivered"; note?: string };
+
+/** The product sent to a creator. Kaviar doesn't read carriers: the team sets where it is, and the creator can say it arrived. */
+export type ShipStatus = "preparing" | "shipped" | "delivered";
+export type Shipping = { status: ShipStatus; carrier: string | null; tracking: string | null; shippedAt: string | null; deliveredAt: string | null };
+export const SHIP: Record<ShipStatus, { label: string; tone: "" | "blue" | "green" }> = { preparing: { label: "Preparing", tone: "" }, shipped: { label: "Shipped", tone: "blue" }, delivered: { label: "Delivered", tone: "green" } };
+export const CARRIERS = ["UPS", "USPS", "FedEx", "DHL", "Other"] as const;
+/** The carrier's own tracking page for a parcel, when the carrier is one we know. */
+export function trackUrl(carrier: string | null, tracking: string | null): string | null {
+  const n = (tracking ?? "").replace(/\s+/g, "");
+  if (!n) return null;
+  const q = encodeURIComponent(n);
+  return carrier === "UPS" ? `https://www.ups.com/track?tracknum=${q}` : carrier === "USPS" ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${q}`
+    : carrier === "FedEx" ? `https://www.fedex.com/fedextrack/?trknbr=${q}` : carrier === "DHL" ? `https://www.dhl.com/en/express/tracking.html?AWB=${q}` : null;
+}
+
+/** What a creator signed when they accepted: the terms as they stood that day, their typed name, and when. */
+export type Agreement = { name: string; at: string; lines: string[]; ip: string | null };
+const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+/** The agreement for a brief, built from its terms; the team's own extra terms come last. */
+export function agreementLines(brand: string, title: string, body: BriefBody, terms: BriefTerms, fee: number | null): string[] {
+  const pay = fee == null ? null : new Intl.NumberFormat("en-US", { style: "currency", currency: terms.currency, maximumFractionDigits: 0 }).format(fee);
+  const videos = body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", ");
+  return [
+    `Work: ${videos || "one video"} for ${brand}, following the brief “${title}”${body.raw ? ", plus the raw footage" : ""}.`,
+    terms.due ? `Due: ${longDate(terms.due)}.` : "",
+    pay ? `Fee: ${pay}, for the approved ${body.deliverables.length > 1 ? "videos" : "video"}.` : "",
+    `Use: ${brand} may use the ${body.deliverables.length > 1 ? "videos" : "video"} ${terms.usage === "ads" ? "in ads and on its social accounts" : "on its social accounts"}${terms.usageDays ? ` for ${terms.usageDays} days` : ""}.`,
+    terms.ships ? "Product: sent to you free, to film with." : "",
+    ...(terms.extra ?? "").split("\n").map((l) => l.trim()),
+  ].filter(Boolean);
+}
 export type UploadStatus = "review" | "changes" | "approved";
 export type UploadNote = { at: string; t: number | null; text: string; by: string }; // t: where in the video, in seconds
 

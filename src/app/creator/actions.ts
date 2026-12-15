@@ -1,12 +1,13 @@
 "use server";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { createCreatorSession, destroyCreatorSession, requireCreator } from "@/lib/creators/auth";
-import { mySend, respond, submit } from "@/lib/creators/data";
+import { decline, mySend, received, sign, submit } from "@/lib/creators/data";
 import { checkCode, sendCode } from "@/lib/creators/email";
 
 const C = schema.creators;
@@ -51,9 +52,26 @@ export async function creatorSignOut() { await destroyCreatorSession(); redirect
 /** The creator opened the brief: the first step the team sees after "sent". */
 export async function markOpened(sendId: string) { const me = await requireCreator(); await mySend(me.id, sendId, true); }
 
-export async function respondAction(sendId: string, accept: boolean): Promise<{ error?: string }> {
+export async function declineAction(sendId: string): Promise<{ error?: string }> {
   const me = await requireCreator();
-  if (!(await respond(me.id, sendId, accept))) return { error: "This brief can’t be answered any more." };
+  if (!(await decline(me.id, sendId))) return { error: "This brief can’t be answered any more." };
+  revalidatePath("/creator", "layout");
+  return {};
+}
+
+/** Accept a brief by signing its agreement: the creator types their name. */
+export async function signAction(sendId: string, name: string): Promise<{ error?: string }> {
+  const me = await requireCreator(), typed = name.trim();
+  if (typed.length < 2) return { error: "Type your full name to sign." };
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 60) || null;
+  if (!(await sign(me.id, sendId, typed, ip))) return { error: "This agreement can’t be signed any more." };
+  revalidatePath("/creator", "layout");
+  return {};
+}
+
+export async function receivedAction(sendId: string): Promise<{ error?: string }> {
+  const me = await requireCreator();
+  if (!(await received(me.id, sendId))) return { error: "That couldn’t be saved." };
   revalidatePath("/creator", "layout");
   return {};
 }

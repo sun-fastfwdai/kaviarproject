@@ -6,11 +6,13 @@ import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import type { BriefView as Brief, SendView, Sent } from "@/lib/creators/data";
+import type { UgcAd, UgcSource } from "@/lib/creators/ugc";
 import type { PoolRow as CreatorRow } from "@/lib/creators/pool";
-import { SEND, STAGES, STEPS, followersShort, stepIndex, type BriefBody, type BriefTerms, type Shot } from "@/lib/creators/types";
+import { CARRIERS, SEND, SHIP, STAGES, STEPS, agreementLines, followersShort, stepIndex, trackUrl, type BriefBody, type BriefTerms, type ShipStatus, type Shot } from "@/lib/creators/types";
 import { AdFace, Said, daysLabel } from "@/components/creators/ad";
 import { Platforms } from "../../discover-view";
-import { deleteBriefAction, remindAction, rewriteBrief, saveBrief, sendAction } from "../../actions";
+import { deleteBriefAction, remindAction, rewriteBrief, saveBrief, sendAction, shippingAction } from "../../actions";
+import { Ads } from "./ads";
 
 const area = { height: "auto", padding: "8px 10px", resize: "vertical", lineHeight: "20px", width: "100%" } as const;
 const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
@@ -22,7 +24,7 @@ const Card = ({ title, right, children }: { title: string; right?: React.ReactNo
   </section>);
 const Field = ({ label, children, width }: { label: string; children: React.ReactNode; width?: number | string }) => <label className="col g6" style={{ width, minWidth: 0, flex: width ? undefined : 1 }}><span className="xs i3">{label}</span>{children}</label>;
 
-export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: string; brand: string; brief: Brief; creators: CreatorRow[]; tab: "brief" | "creators" }) {
+export function BriefView({ slug, brand, brief, creators, ads, sources, from, tab: tab0 }: { slug: string; brand: string; brief: Brief; creators: CreatorRow[]; ads: UgcAd[]; sources: UgcSource[]; from: string | null; tab: "brief" | "creators" | "ads" }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [busy, start] = useTransition();
   const [tab, setTab] = useState(tab0);
@@ -65,6 +67,7 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
         <div className="tabs">
           <button type="button" className={`tab${tab === "brief" ? " on" : ""}`} onClick={() => setTab("brief")}>Brief</button>
           <button type="button" className={`tab${tab === "creators" ? " on" : ""}`} onClick={() => setTab("creators")}>Creators<span className="n">{brief.sends.length}</span>{review > 0 && <span className="pill amber" style={{ height: 18, fontSize: 11 }}>{review} to review</span>}</button>
+          <button type="button" className={`tab${tab === "ads" ? " on" : ""}`} onClick={() => setTab("ads")}>Ads<span className="n">{ads.length}</span></button>
         </div>
         {!ready && (
           <div className="notice" style={{ alignItems: "center" }}>
@@ -145,9 +148,15 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
                   <button type="button" className="row g8 sm i2" onClick={() => setTerms({ ...terms, ships: !terms.ships })} style={{ background: "none", border: 0, cursor: "pointer", height: 36 }}><span role="switch" aria-checked={terms.ships} className={`switch${terms.ships ? " on" : ""}`}><span className="k" /></span>Product is shipped</button>
                 </div>
               </Card>
+
+              <Card title="Agreement" right={<span className="xs i3">Signed when a creator accepts</span>}>
+                <div className="col g6">{agreementLines(brand, title, body, { ...terms, extra: "" }, terms.fee).map((l, i) => <span key={i} className="row top g8 sm i1" style={{ lineHeight: "20px" }}><span className="xs i3 tnum" style={{ width: 14, flexShrink: 0, paddingTop: 1 }}>{i + 1}</span>{l}</span>)}</div>
+                <Field label="Your own terms · one a line"><textarea className="input" rows={3} value={terms.extra ?? ""} maxLength={1200} onChange={(e) => setTerms({ ...terms, extra: e.target.value })} placeholder="Payment within 14 days of approval" style={area} /></Field>
+              </Card>
             </div>
           </div>
-        ) : <Creators slug={slug} brief={brief} onSend={() => setSending(true)} canSend={!dirty && ready} />}
+        ) : tab === "ads" ? <Ads slug={slug} briefId={brief.id} ads={ads} sources={sources} from={from} />
+          : <Creators slug={slug} brand={brand} brief={brief} onSend={() => setSending(true)} canSend={!dirty && ready} />}
       </div>
 
       {dirty && (
@@ -168,10 +177,14 @@ export function BriefView({ slug, brand, brief, creators, tab: tab0 }: { slug: s
 }
 
 /** Every creator on the brief: a line of steps, what happened last, and the emails written to them. */
-function Creators({ slug, brief, onSend, canSend }: { slug: string; brief: Brief; onSend: () => void; canSend: boolean }) {
+function Creators({ slug, brand, brief, onSend, canSend }: { slug: string; brand: string; brief: Brief; onSend: () => void; canSend: boolean }) {
   const base = `/brands/${slug}/creators`;
   const [busy, start] = useTransition();
   const [mail, setMail] = useState<SendView | null>(null);
+  const [ship, setShip] = useState<SendView | null>(null);
+  const [signed, setSigned] = useState<SendView | null>(null);
+  const ships = brief.terms.ships, cols = `minmax(200px, 1.3fr) minmax(280px, 2fr) 120px 96px${ships ? " 116px" : ""} 150px`;
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   if (!brief.sends.length) return (
     <div className="card col g10" style={{ padding: "44px 16px", alignItems: "center" }}>
       <span className="sm i2">Not sent to anyone yet</span>
@@ -180,12 +193,12 @@ function Creators({ slug, brief, onSend, canSend }: { slug: string; brief: Brief
   return (
     <>
       <div className="card" style={{ overflow: "hidden" }}>
-        <div style={{ overflowX: "auto" }}><div style={{ minWidth: 880 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(200px, 1.3fr) minmax(300px, 2fr) 130px 130px 150px", gap: 12, padding: "0 14px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
-            {["Creator", "Progress", "Status", "Last step", ""].map((h, i) => <span key={i} className="xs i3">{h}</span>)}
+        <div style={{ overflowX: "auto" }}><div style={{ minWidth: ships ? 1040 : 920 }}>
+          <div style={{ display: "grid", gridTemplateColumns: cols, gap: 12, padding: "0 14px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
+            {["Creator", "Progress", "Status", "Agreement", ...(ships ? ["Product"] : []), ""].map((h, i) => <span key={i} className="xs i3">{h}</span>)}
           </div>
           {brief.sends.map((s) => { const at = stepIndex(s.status), last = s.events[s.events.length - 1], st = SEND[s.status], mailed = s.emails.some((m) => m.status !== "held"); return (
-            <div key={s.id} style={{ display: "grid", gridTemplateColumns: "minmax(200px, 1.3fr) minmax(300px, 2fr) 130px 130px 150px", gap: 12, padding: "10px 14px", minHeight: 64, alignItems: "center", borderBottom: "1px solid var(--line)" }}>
+            <div key={s.id} style={{ display: "grid", gridTemplateColumns: cols, gap: 12, padding: "10px 14px", minHeight: 64, alignItems: "center", borderBottom: "1px solid var(--line)" }}>
               <span className="row g10" style={{ minWidth: 0 }}>
                 <span className="av l" style={{ background: "#6B6862" }}>{initials(s.creator.name)}</span>
                 <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{s.creator.name}</span>{s.creator.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}</span><span className="xs i3 ell">{s.creator.email}</span></span>
@@ -200,8 +213,9 @@ function Creators({ slug, brief, onSend, canSend }: { slug: string; brief: Brief
                     <span className="xs ell" style={{ color: cur ? "var(--ink)" : "var(--ink-3)", fontWeight: cur ? 500 : 400 }}>{p.label}</span>
                   </span>); })}
               </span>
-              <span><span className={`pill ${st.tone}`} style={{ height: 22 }}>{st.label}</span></span>
-              <span className="xs i3">{last ? when(last.at) : "—"}</span>
+              <span className="col g2"><span><span className={`pill ${st.tone}`} style={{ height: 22 }}>{st.label}</span></span><span className="xs i3">{last ? when(last.at) : ""}</span></span>
+              <span>{s.agreement ? <button type="button" className="btn quiet sm" onClick={() => setSigned(s)} style={{ paddingLeft: 6 }}><Icon name="check" size={12} color="var(--green)" weight="bold" />{day(s.agreement.at)}</button> : <span className="xs i4">—</span>}</span>
+              {ships && <span>{working(s.status) ? <button type="button" className="btn quiet sm" onClick={() => setShip(s)} style={{ paddingLeft: 6 }}><Icon name="box" size={12} color={s.shipping?.status === "delivered" ? "var(--green)" : undefined} />{SHIP[s.shipping?.status ?? "preparing"].label}</button> : <span className="xs i4">—</span>}</span>}
               <span className="row g6" style={{ justifyContent: "flex-end" }}>
                 {s.status === "submitted" ? <Link className="btn dark sm" href={`${base}/content?brief=${brief.id}`}>Review</Link>
                   : ["sent", "opened", "accepted", "changes"].includes(s.status) ? <button type="button" className="btn sm" disabled={busy} onClick={() => start(() => remindAction(slug, s.id))}>Remind</button> : null}
@@ -212,13 +226,24 @@ function Creators({ slug, brief, onSend, canSend }: { slug: string; brief: Brief
       </div>
       <div><button type="button" className="btn sm" disabled={!canSend} onClick={onSend}><Icon name="plus" size={12} />Add creators</button></div>
 
+      {ship && <ShipModal key={ship.id} slug={slug} send={ship} onClose={() => setShip(null)} />}
+      {signed?.agreement && (
+        <Modal icon={<Icon name="pen" size={16} />} title="Agreement" sub={`${signed.creator.name} · ${brand}`} onClose={() => setSigned(null)} width={560}>
+          <div className="col g12">
+            <div className="col g8">{signed.agreement.lines.map((l, i) => <span key={i} className="row top g8 sm i1" style={{ lineHeight: "20px" }}><span className="xs i3 tnum" style={{ width: 14, flexShrink: 0, paddingTop: 1 }}>{i + 1}</span>{l}</span>)}</div>
+            <div className="row between g10" style={{ padding: "10px 12px", borderRadius: 10, background: "var(--tray)", flexWrap: "wrap" }}>
+              <span className="col"><span className="xs i3">Signed by</span><span className="w5 i1" style={{ fontSize: 15 }}>{signed.agreement.name}</span></span>
+              <span className="sm i2 tnum">{when(signed.agreement.at)}</span>
+            </div>
+          </div>
+        </Modal>)}
       {mail && (
         <Modal icon={<Icon name="msg" size={16} />} title={mail.creator.name} sub={mail.creator.email} onClose={() => setMail(null)} width={620}>
           <div className="col g14" style={{ gap: 14 }}>
             <div className="col g6">
               <span className="xs i3">What happened</span>
               <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
-                {mail.events.map((e, i) => <div key={i} className="row between g10 sm" style={{ padding: "7px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}><span className="i1">{e.kind === "reminder" ? "Reminder written" : e.kind === "resubmitted" ? "Sent a new version" : e.kind === "changes" ? "Changes asked" : e.kind === "opened" ? "Opened the brief" : e.kind[0].toUpperCase() + e.kind.slice(1)}{e.note ? <span className="i3"> · {e.note}</span> : null}</span><span className="xs i3 tnum">{when(e.at)}</span></div>)}
+                {mail.events.map((e, i) => <div key={i} className="row between g10 sm" style={{ padding: "7px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}><span className="i1">{e.kind === "reminder" ? "Reminder written" : e.kind === "resubmitted" ? "Sent a new version" : e.kind === "changes" ? "Changes asked" : e.kind === "opened" ? "Opened the brief" : e.kind === "accepted" ? "Accepted and signed" : e.kind === "signed" ? "Signed the agreement" : e.kind === "shipped" ? "Product shipped" : e.kind === "delivered" ? "Product delivered" : e.kind[0].toUpperCase() + e.kind.slice(1)}{e.note ? <span className="i3"> · {e.note}</span> : null}</span><span className="xs i3 tnum">{when(e.at)}</span></div>)}
               </div>
             </div>
             <div className="col g6">
@@ -232,6 +257,42 @@ function Creators({ slug, brief, onSend, canSend }: { slug: string; brief: Brief
           </div>
         </Modal>)}
     </>
+  );
+}
+
+const working = (s: SendView["status"]) => s === "accepted" || s === "changes" || s === "submitted" || s === "approved";
+
+/** Where one creator's product is: the address to send it to, the carrier, the tracking number. Marking it shipped emails the creator. */
+function ShipModal({ slug, send, onClose }: { slug: string; send: SendView; onClose: () => void }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [status, setStatus] = useState<ShipStatus>(send.shipping?.status ?? "preparing");
+  const [carrier, setCarrier] = useState(send.shipping?.carrier ?? "");
+  const [tracking, setTracking] = useState(send.shipping?.tracking ?? "");
+  const [err, setErr] = useState<string | null>(null);
+  const link = trackUrl(carrier || null, tracking);
+  const first = status === "shipped" && (send.shipping?.status ?? "preparing") === "preparing";
+  const save = () => start(async () => {
+    setErr(null);
+    const r = await shippingAction(slug, send.id, { status, carrier: (carrier || null) as (typeof CARRIERS)[number] | null, tracking: tracking.trim() || null });
+    if (r.error) setErr(r.error); else { router.refresh(); onClose(); }
+  });
+  return (
+    <Modal icon={<Icon name="box" size={16} />} title="Product" sub={send.creator.name} onClose={onClose} width={480}
+      footer={<><span className="sm i3">{first ? "The creator is emailed" : ""}</span><span className="fill" /><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn dark" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></>}>
+      <div className="col g12">
+        <div className="col g4" style={{ padding: "10px 12px", borderRadius: 10, background: "var(--tray)" }}>
+          <span className="xs i3">Ship to</span>
+          {send.creator.address ? <span className="sm i1" style={{ whiteSpace: "pre-wrap", lineHeight: "20px" }}>{send.creator.address}</span> : <span className="sm" style={{ color: "var(--amber)" }}>No address yet</span>}
+        </div>
+        <div className="row g12" style={{ flexWrap: "wrap" }}>
+          <div className="col g6" style={{ width: 150 }}><span className="xs i3">Status</span><Select label="Status" value={status} onChange={(v) => setStatus(v as ShipStatus)} items={(Object.keys(SHIP) as ShipStatus[]).map((k) => ({ value: k, label: SHIP[k].label }))} /></div>
+          <div className="col g6" style={{ width: 130 }}><span className="xs i3">Carrier</span><Select label="Carrier" value={carrier} onChange={setCarrier} placeholder="—" items={CARRIERS.map((c) => ({ value: c, label: c }))} /></div>
+        </div>
+        <label className="col g6"><span className="xs i3">Tracking number</span><div className="input"><input value={tracking} onChange={(e) => setTracking(e.target.value)} maxLength={60} className="tnum" />{link && <a className="lnk xs" href={link} target="_blank" rel="noreferrer">Track</a>}</div></label>
+        {err && <div className="notice red" role="alert">{err}</div>}
+      </div>
+    </Modal>
   );
 }
 
