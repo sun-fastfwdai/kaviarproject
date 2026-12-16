@@ -1,8 +1,18 @@
+import { Suspense } from "react";
 import { ProfileScreen } from "@/components/dropship/screens";
 
 export const metadata = { title: "Brand profile" };
+export const instant = false;
 
-export default async function ProfilePage({ params }: PageProps<"/portal/[slug]/profile">) {
+async function Screen({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   return <ProfileScreen slug={slug} login="/portal/login" />;
+}
+
+export default function ProfilePage({ params }: PageProps<"/portal/[slug]/profile">) {
+  return (
+    <Suspense fallback={<div className="scroll"><div className="skel" style={{ margin: 32, height: 280 }} /></div>}>
+      <Screen params={params} />
+    </Suspense>
+  );
 }
