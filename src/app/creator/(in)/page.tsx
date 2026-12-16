@@ -2,11 +2,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { requireCreator } from "@/lib/creators/auth";
-import { myBriefs, type MyBrief } from "@/lib/creators/data";
-import { openCampaigns } from "@/lib/creators/open";
+import { myCampaigns, type AssignedBrief, type MyBrief, type MyCampaign } from "@/lib/creators/data";
 import { Icon, type IconName } from "@/components/icon";
 
-export const metadata = { title: "Your briefs" };
+export const metadata = { title: "Your campaigns" };
 
 const money = (v: number | null, cur: string) => (v == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(v));
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -45,8 +44,8 @@ function Row({ b }: { b: MyBrief }) {
   );
 }
 
-/** Nothing sent yet: a brief on its way to a phone. */
-function Empty({ open }: { open: boolean }) {
+/** Nothing assigned yet. */
+function Empty() {
   return (
     <div className="cr-card col g12" style={{ padding: "44px 20px", alignItems: "center", textAlign: "center" }}>
       <svg width="148" height="96" viewBox="0 0 148 96" fill="none" aria-hidden>
@@ -58,18 +57,24 @@ function Empty({ open }: { open: boolean }) {
         <rect x="102" y="12" width="34" height="72" rx="6" fill="#EFEEEB" />
         <circle cx="119" cy="48" r="9" fill="#fff" /><path d="M116.5 43.8v8.4l7-4.2-7-4.2Z" fill="#121212" />
       </svg>
-      <div className="col g2"><span className="w5 i1">No briefs yet</span><span className="sm i3">{open ? "Apply below. If you are picked, the brief shows here." : "New briefs arrive by email and show here."}</span></div>
+      <div className="col g2"><span className="w5 i1">No campaigns yet</span><span className="sm i3">When a campaign is assigned to you, it shows here. The brief shows inside it once one is assigned.</span></div>
     </div>
   );
 }
 
+const asBrief = (c: MyCampaign, b: AssignedBrief & { sendId: string; status: MyBrief["status"] }): MyBrief => ({
+  sendId: b.sendId, title: b.title, brand: c.brand, product: b.product, status: b.status, fee: b.fee, currency: b.currency, due: b.due, tone: b.tone, image: b.image, hook: null, at: new Date(0), shipping: b.shipping,
+});
+
 async function Briefs() {
-  const me = await requireCreator(), [all, open] = await Promise.all([myBriefs(me.id), openCampaigns()]);
-  const needs = all.filter((b) => b.status in NEXT), review = all.filter((b) => b.status === "submitted"), done = all.filter((b) => b.status === "approved" || b.status === "declined");
-  const approved = all.filter((b) => b.status === "approved"), earned = approved.reduce((t, b) => t + (b.fee ?? 0), 0);
+  const me = await requireCreator(), campaigns = await myCampaigns(me.id);
+  const work = campaigns.flatMap((c) => (c.brief?.sendId && c.brief.status ? [asBrief(c, c.brief as AssignedBrief & { sendId: string; status: MyBrief["status"] })] : []));
+  const needs = work.filter((b) => b.status in NEXT);
+  const approved = work.filter((b) => b.status === "approved"), earned = approved.reduce((t, b) => t + (b.fee ?? 0), 0);
+  const briefs = campaigns.filter((c) => c.brief).length;
   const tiles: [string, string | number, IconName, boolean][] = [
-    ["Needs you", needs.length, "lightning", needs.length > 0], ["In review", review.length, "clock", false],
-    ["Approved", approved.length, "check-circle", false], ["Approved fees", money(earned, all[0]?.currency ?? "USD"), "receipt", false],
+    ["Campaigns", campaigns.length, "megaphone", false], ["Briefs", briefs, "file", false],
+    ["Needs you", needs.length, "lightning", needs.length > 0], ["Approved fees", money(earned, work[0]?.currency ?? "USD"), "receipt", false],
   ];
   return (
     <>
@@ -81,23 +86,33 @@ async function Briefs() {
             <span className="cr-tile-n">{value}</span>
           </div>))}
       </div>
-      {!all.length && <Empty open={open.length > 0} />}
-      {([["Needs you", needs], ["In review", review], ["Done", done]] as [string, MyBrief[]][]).filter(([, list]) => list.length).map(([label, list]) => (
-        <section key={label} className="col g10">
-          <span className="row g6"><h2 className="cr-h2">{label}</h2><span className="xs i3 tnum">{list.length}</span></span>
-          {list.map((b) => <Row key={b.sendId} b={b} />)}
-        </section>))}
-      {open.length > 0 && (
-        <section className="col g10">
-          <span className="row g6"><h2 className="cr-h2">Open campaigns</h2><span className="xs i3 tnum">{open.length}</span></span>
-          <div className="cr-card col" style={{ padding: "0 16px" }}>
-            {open.map((c, i) => (
-              <Link key={c.token} href={`/f/c/${c.token}`} className="row between g12" style={{ minHeight: 64, borderTop: i ? "1px solid var(--line)" : undefined }}>
-                <span className="col" style={{ minWidth: 0 }}><span className="w5 i1 ell">{c.product}</span><span className="xs i3 ell">{c.brand} · {c.paid ? "Paid" : "Free product"}</span></span>
-                <span className="btn sm">Apply</span>
-              </Link>))}
-          </div>
-        </section>)}
+      {!campaigns.length && <Empty />}
+      {campaigns.map((c) => {
+        const brief = c.brief?.sendId && c.brief.status ? asBrief(c, c.brief as AssignedBrief & { sendId: string; status: MyBrief["status"] }) : null;
+        return (
+          <section key={c.id} className="col g10">
+            <span className="col g2">
+              <h2 className="cr-h2">{c.title}</h2>
+              <span className="xs i3">{c.brand}{c.product ? ` · ${c.product}` : ""}</span>
+            </span>
+            {brief ? <Row b={brief} /> : c.brief ? (
+              <div className="cr-card cr-brief">
+                <span className="cr-poster" style={c.brief.tone ? { background: c.brief.tone } : undefined}>
+                  {c.brief.image && <img src={c.brief.image} alt="" loading="lazy" />}
+                  <span className="cr-play"><Icon name="play" size={10} color="#121212" weight="fill" /></span>
+                </span>
+                <span className="cr-brief-body">
+                  <span className="xs i3 ell">{c.brand}{c.brief.product ? ` · ${c.brief.product}` : ""}</span>
+                  <span className="cr-brief-title ell">{c.brief.title}</span>
+                  <span className="sm i3">Assigned to this campaign</span>
+                </span>
+              </div>
+            ) : (
+              <div className="cr-card" style={{ padding: "16px 18px" }}><span className="sm i3">No brief assigned yet</span></div>
+            )}
+          </section>
+        );
+      })}
     </>
   );
 }
