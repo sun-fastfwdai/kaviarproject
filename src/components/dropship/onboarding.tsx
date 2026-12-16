@@ -1,210 +1,149 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
-import { Select } from "@/components/select";
 import type { DropshipProfile } from "@/lib/db/schema";
-import { FIELDS, FIELD_LABEL, itemsOf, type Field, type Item, type Mapping, type Table } from "@/lib/portal/items";
-import { fillProduct, readSheet, saveSheet, submitDropship } from "@/app/portal/[slug]/actions";
+import { fillProduct, submitDropship } from "@/app/portal/[slug]/actions";
 import { ProfileStep } from "@/app/portal/setup/[slug]/retailer";
 import { missingRetail, retailValue, type DropshipProduct } from "@/lib/portal/dropship";
 
-const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("Brand,Product Name,SKU,UPC / EAN,Department,Category,Subcategory,Size / Volume,Color / Scent,MSRP (USD),Wholesale / First Cost (USD),Product Description / Selling Points,Key Ingredients / Materials,Full Ingredients / Materials,How to Use / Care,Country of Origin,Item Dimensions (in),Shipping Weight (g),Ship Speed,Main Image URL,Additional Image URLs\n")}`;
-const FIELD_ITEMS = [{ value: "skip", label: "Not used" }, ...FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f] }))];
-const CHIPS: [string, string][] = [
-  ["Download template", "Get the standard workbook"],
-  ["Upload file", "Add the completed linesheet"],
-  ["Map columns", "Match product fields"],
-  ["Validate data", "Review errors"],
-  ["Import products", "Create products"],
-];
-const GUIDE: [string, string][] = [
-  ["Vendor SKU and product name", "Use a unique SKU for every product."],
-  ["UPC or GTIN", "Format the column as text to preserve leading zeros."],
-  ["Wholesale and retail price", "Enter numbers without currency symbols."],
-  ["Case pack · MOQ · Lead time", "Provide accurate ordering and fulfillment details."],
-  ["Description and category", "Use customer-facing product information."],
-];
-
-function needOf(it: Item): string[] {
-  const gaps: string[] = [];
-  if (it.wholesale == null) gaps.push("wholesale");
-  if (it.retail == null) gaps.push("retail");
-  if (!it.image) gaps.push("image");
-  if (it.casePack == null) gaps.push("case pack");
-  if (it.moq == null) gaps.push("MOQ");
-  if (it.leadTime == null) gaps.push("lead time");
-  if (!it.description) gaps.push("description");
-  if (!it.category) gaps.push("category");
-  return gaps;
-}
+/** The live workbook. It is updated in place, so the download is always the current sheet, not a copy checked into the app. */
+const STANDARD_LINESHEET = "https://docs.google.com/spreadsheets/d/1fBKpuaQEQtDrbcqXz3ooMl-URtbwn1I6vuAspmMTsO4/export?format=xlsx&gid=1125712056";
 
 function LinesheetUpload({ slug, onImported }: { slug: string; onImported: () => void }) {
-  const [busy, start] = useTransition();
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [file, setFile] = useState<string | null>(null);
-  const [read, setRead] = useState<{ fileId: string; file: string; table: Table; tab: string | null; tabs: string[]; note?: string } | null>(null);
-  const [mapping, setMapping] = useState<Mapping>([]);
-  const [source, setSource] = useState<{ file?: File; link?: string } | null>(null);
-  const [phase, setPhase] = useState<"upload" | "map" | "check" | "done">("upload");
-  const [saved, setSaved] = useState(0);
-  const items = useMemo(() => (read ? itemsOf(read.table, mapping) : []), [read, mapping]);
-  const active = phase === "upload" ? 0 : phase === "map" ? 2 : phase === "check" ? 3 : 4;
+  const [note, setNote] = useState<string | null>(null);
+  const [live, setLive] = useState("");
+  const readBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { readBox.current?.scrollTo({ top: readBox.current.scrollHeight }); }, [live]);
 
-  const run = (src: { file?: File; link?: string }, tab?: string) => {
+  const run = (f: File) => {
     setErr(null);
-    setFile(src.file?.name ?? "Google Sheet");
-    setSource(src);
+    setNote(null);
+    setLive("");
+    setFile(f.name);
+    setBusy(true);
     const fd = new FormData();
-    if (src.file) fd.set("file", src.file);
-    if (src.link) fd.set("link", src.link);
-    if (tab && read) { fd.set("tab", tab); fd.set("fileId", read.fileId); }
-    start(async () => {
-      const r = await readSheet(slug, fd);
-      if ("error" in r) { setErr(r.error); return; }
-      setRead({ fileId: r.fileId, file: r.file, table: r.table, tab: r.tab, tabs: r.tabs, note: r.note });
-      setMapping(r.mapping);
-      setPhase("map");
-    });
+    fd.set("file", f);
+    void (async () => {
+      try {
+        const res = await fetch(`/portal/${slug}/linesheet/read`, { method: "POST", body: fd });
+        if (!res.ok || !res.body) { setErr("Couldn’t read that file"); return; }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const msg = JSON.parse(line) as { t: string; v?: string; note?: string };
+            if (msg.t === "text" && msg.v) setLive((s) => s + msg.v);
+            if (msg.t === "error") { setErr(msg.v || "Couldn’t read that file"); return; }
+            if (msg.t === "done") { setNote(msg.note ?? null); onImported(); }
+          }
+        }
+      } catch {
+        setErr("Couldn’t read that file");
+      } finally {
+        setBusy(false);
+      }
+    })();
   };
-  const setCol = (i: number, v: string) => setMapping((m) => m.map((f, j) => (j === i ? (v === "skip" ? null : (v as Field)) : f === v ? null : f)));
-  const save = () => {
-    if (!read) return;
-    start(async () => {
-      const r = await saveSheet(slug, { fileId: read.fileId, file: read.file, columns: read.table.columns, rows: read.table.rows, mapping });
-      if (r.error) setErr(r.error);
-      else { setSaved(r.saved ?? 0); setPhase("done"); }
-    });
-  };
-  const mapped = mapping.includes("name") || mapping.includes("sku");
-  const gaps = items.map((it) => ({ name: it.name, sku: it.sku, need: needOf(it) })).filter((r) => r.need.length);
 
   return (
     <div className="col g16">
       <div className="col g6">
-        <span className="eyebrow">Kaviar / Linesheet upload</span>
-        <h1 className="h1">Linesheet upload</h1>
-        <p className="lead">Upload your product file, map each column, and validate required data before adding products to your catalog.</p>
+        <span className="eyebrow">Kaviar / Linesheet</span>
+        <h1 className="h1">Add your products</h1>
+        <p className="lead">Upload the linesheet. Kaviar creates the products from it, then you can fill anything the file left blank.</p>
       </div>
-      <div className="card" style={{ display: "flex", flexDirection: "row", alignItems: "stretch", padding: 0, overflow: "hidden" }}>
-        {CHIPS.map(([title, hint], i) => (
-          <div key={title} className="col g4" style={{ flex: "1 1 0", padding: "14px 16px", borderLeft: i ? "1px solid var(--line)" : undefined, minWidth: 0 }}>
-            <span className="row g8"><span style={{ width: 22, height: 22, borderRadius: 99, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600, background: i === active ? "var(--ink)" : "transparent", color: i === active ? "#fff" : "var(--ink-3)", border: i === active ? 0 : "1px solid var(--line-2)" }}>{i + 1}</span><span className="sm w5" style={{ color: i === active ? "var(--ink)" : "var(--ink-3)" }}>{title}</span></span>
-            <span className="xs i3">{hint}</span>
+      <div className="card col g8" style={{ padding: 20 }}>
+        <div className="row between" style={{ gap: 16 }}>
+          <span className="sm i3">One row per product. A workbook with a packing tab and a price tab is read as one list.</span>
+          <a className="btn sm" href={STANDARD_LINESHEET}>Standard linesheet</a>
+        </div>
+        <label className="col" style={{ alignItems: "center", justifyContent: "center", gap: 8, minHeight: 160, borderRadius: 14, border: `1.5px dashed ${over ? "var(--ink-3)" : "var(--line-2)"}`, background: over ? "#F4F2EE" : "var(--tray)", textAlign: "center", cursor: "pointer" }}
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) run(f); }}>
+          <input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) run(f); }} />
+          <Icon name="upload" size={18} color="var(--ink-3)" />
+          <span className="sm w5">{busy ? `Creating products from ${file}` : "Choose a file or drag and drop it here"}</span>
+          <span className="xs i3">XLSX, XLS, or CSV · up to 4 MB</span>
+        </label>
+        {(busy || live) && (
+          <div ref={readBox} className="col" style={{ maxHeight: 160, overflowY: "auto", padding: "4px 2px" }}>
+            <p className="sm" style={{ margin: 0, whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+              {live}
+              {busy && <span style={{ display: "inline-block", width: 7, height: 14, marginLeft: 2, background: "var(--ink)", verticalAlign: "text-bottom", animation: "kaviar-caret 1s steps(1) infinite" }} />}
+            </p>
+            <style>{`@keyframes kaviar-caret { 50% { opacity: 0 } }`}</style>
           </div>
-        ))}
+        )}
+        {note && <div className="notice amber">{note}</div>}
+        {err && <div className="notice red">{err}</div>}
       </div>
-
-      {phase === "upload" && (
-        <div style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 16 }}>
-          <div className="card col fill" style={{ padding: 0, minWidth: 0 }}>
-            <div className="row between" style={{ padding: 20, gap: 16 }}>
-              <div className="col g6">
-                <span className="eyebrow">Step 1</span>
-                <span className="h3">Download the standard template</span>
-                <span className="sm i3">Use the Kaviar workbook as a starting point, then complete your product information without changing the sheet structure.</span>
-              </div>
-              <a className="btn" href={TEMPLATE} download="kaviar-line-sheet.csv">Download template</a>
-            </div>
-            <div className="col g8" style={{ padding: 20, borderTop: "1px solid var(--line)" }}>
-              <span className="eyebrow">Step 2</span>
-              <span className="h3">Upload your completed linesheet</span>
-              <span className="sm i3">Kaviar will identify its columns and check the information required for retailer submission.</span>
-              <label className="col" style={{ alignItems: "center", justifyContent: "center", gap: 8, minHeight: 160, marginTop: 8, borderRadius: 14, border: `1.5px dashed ${over ? "var(--ink-3)" : "var(--line-2)"}`, background: over ? "#F4F2EE" : "var(--tray)", textAlign: "center", cursor: "pointer" }}
-                onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-                onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) run({ file: f }); }}>
-                <input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) run({ file: f }); }} />
-                <Icon name="upload" size={18} color="var(--ink-3)" />
-                <span className="sm w5">{busy ? `Reading ${file}` : "Choose a file or drag and drop it here"}</span>
-                <span className="xs i3">XLSX, XLS, or CSV · up to 4 MB</span>
-              </label>
-              {err && <div className="notice red">{err}</div>}
-            </div>
-          </div>
-          <aside className="card col g12" style={{ width: 280, flexShrink: 0, padding: 18 }}>
-            <span className="eyebrow">Preparation guide</span>
-            <span className="sm w5">Before you upload</span>
-            <span className="xs i3">Use one row per product and keep clear field names in the first row of the product table.</span>
-            {GUIDE.map(([title, body]) => (
-              <div key={title} className="row top g8">
-                <Icon name="check" size={13} color="#1F8A5B" weight="bold" style={{ marginTop: 2 }} />
-                <span className="col g2"><span className="xs w5">{title}</span><span className="xs i3">{body}</span></span>
-              </div>
-            ))}
-          </aside>
-        </div>
-      )}
-
-      {phase === "map" && read && (
-        <div className="card col g14" style={{ padding: 20 }}>
-          <span className="eyebrow">Step 3</span>
-          <span className="h3">Map columns</span>
-          <span className="sm i3">{read.file} · {items.length} products</span>
-          {read.note && <div className="notice amber">{read.note}</div>}
-          {read.tabs.length > 1 && source && (
-            <Select label="Tab" items={read.tabs.map((t) => ({ value: t, label: t }))} value={read.tab ?? undefined} onChange={(t) => run(source, t)} size="sm" width={220} />
-          )}
-          {read.table.columns.map((c, i) => (
-            <div key={i} className="row g12">
-              <span className="sm fill ell">{c}</span>
-              <Select label={`Field for ${c}`} items={FIELD_ITEMS} value={mapping[i] ?? "skip"} onChange={(v) => setCol(i, v)} size="sm" width={220} />
-            </div>
-          ))}
-          {!mapped && <div className="notice amber">Pick the column with the product name or SKU.</div>}
-          {err && <div className="notice red">{err}</div>}
-          <div className="row g8">
-            <button className="btn" onClick={() => { setRead(null); setPhase("upload"); }}>Back</button>
-            <button className="btn dark" disabled={!mapped || !items.length} onClick={() => setPhase("check")}>Validate data</button>
-          </div>
-        </div>
-      )}
-
-      {phase === "check" && (
-        <div className="card col g12" style={{ padding: 20 }}>
-          <span className="eyebrow">Step 4</span>
-          <span className="h3">Validate data</span>
-          <span className="sm i3">{gaps.length ? `${gaps.length} products are missing something. You can still import them.` : "Every required field is present."}</span>
-          {gaps.slice(0, 8).map((r) => <span key={r.name + (r.sku ?? "")} className="xs i2">{r.name}: {r.need.join(", ")}</span>)}
-          {err && <div className="notice red">{err}</div>}
-          <div className="row g8">
-            <button className="btn" onClick={() => setPhase("map")}>Back</button>
-            <button className="btn dark" disabled={busy} onClick={save}>{busy ? "Importing…" : `Import ${items.length} products`}</button>
-          </div>
-        </div>
-      )}
-
-      {phase === "done" && (
-        <div className="card col g10" style={{ padding: 20 }}>
-          <span className="eyebrow">Step 5</span>
-          <span className="h3">{saved} products imported</span>
-          <button className="btn dark" style={{ alignSelf: "flex-start" }} onClick={onImported}>Continue</button>
-        </div>
-      )}
     </div>
   );
 }
 
-function ProductRows({ slug, products, onDone }: { slug: string; products: DropshipProduct[]; onDone: () => void }) {
+function ProductRows({ slug, products, onDone, onReplace }: { slug: string; products: DropshipProduct[]; onDone: () => void; onReplace: () => void }) {
   const router = useRouter();
-  if (!products.length) return <div className="notice amber">No products yet. Upload a linesheet first.</div>;
+  const [openId, setOpenId] = useState<string | null>(null);
+  const gaps = products.filter((p) => missingRetail(p).length).length;
+  const money = (n: number | null) => (n == null ? "—" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   return (
     <div className="col g16">
-      <div className="col g6">
-        <span className="eyebrow">{products.length} products</span>
-        <h1 className="h1">Fill what’s missing</h1>
-        <p className="lead">Each row is a product. The linesheet already filled some fields. Add the rest of the retail linesheet before this goes to review.</p>
+      <div className="row between">
+        <div className="col g6">
+          <span className="eyebrow">{products.length} products</span>
+          <h1 className="h1">Your products</h1>
+          <p className="lead">{gaps ? "Open a row to fill what that product is missing." : "Everything from the linesheet is filled in."}</p>
+        </div>
+        <button className="btn sm" onClick={onReplace}>Upload another file</button>
       </div>
-      {products.slice(0, 40).map((p) => <ProductCard key={p.id} slug={slug} product={p} onSaved={() => router.refresh()} />)}
-      {products.length > 40 && <span className="xs i3">Showing the first 40. The rest are saved.</span>}
+      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+        <div className="row" style={{ padding: "8px 16px", gap: 12 }}>
+          <span className="xs i3 fill">Product</span>
+          <span className="xs i3" style={{ width: 64 }}>Size</span>
+          <span className="xs i3" style={{ width: 72, textAlign: "right" }}>MSRP</span>
+          <span className="xs i3" style={{ width: 80, textAlign: "right" }}>Wholesale</span>
+          <span className="xs i3" style={{ width: 72, textAlign: "right" }}>{gaps ? "Missing" : ""}</span>
+        </div>
+        {products.slice(0, 80).map((p) => {
+          const missing = missingRetail(p);
+          const open = openId === p.id;
+          return (
+            <div key={p.id} style={{ borderTop: "1px solid var(--line)" }}>
+              <div className="row g12" role="button" tabIndex={0} onClick={() => setOpenId(open ? null : p.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenId(open ? null : p.id); } }} style={{ padding: "8px 16px", alignItems: "center", cursor: "pointer" }}>
+                {p.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={p.image} alt="" width={32} height={32} style={{ borderRadius: 6, objectFit: "cover", border: "1px solid var(--line)" }} /> : <span style={{ width: 32, height: 32, borderRadius: 6, background: "var(--tray)", flexShrink: 0 }} />}
+                <span className="col fill" style={{ minWidth: 0 }}>
+                  <span className="sm w5 ell">{p.name}</span>
+                  <span className="xs i3 ell">{p.sku || p.barcode || "No SKU"}</span>
+                </span>
+                <span className="xs" style={{ width: 64 }}>{retailValue(p, "size") || "—"}</span>
+                <span className="xs" style={{ width: 72, textAlign: "right" }}>{money(p.retail)}</span>
+                <span className="xs" style={{ width: 80, textAlign: "right" }}>{money(p.wholesale)}</span>
+                <span className="xs" style={{ width: 72, textAlign: "right", color: missing.length ? "var(--ink-2)" : "#1F8A5B" }}>{missing.length ? String(missing.length) : "Ready"}</span>
+              </div>
+              {open && <ProductEditor slug={slug} product={p} missing={missing} onSaved={() => router.refresh()} />}
+            </div>
+          );
+        })}
+      </div>
+      {products.length > 80 && <span className="xs i3">Showing the first 80. The rest are saved.</span>}
       <button className="btn dark" style={{ alignSelf: "flex-start" }} onClick={onDone}>Continue</button>
     </div>
   );
 }
 
-function ProductCard({ slug, product, onSaved }: { slug: string; product: DropshipProduct; onSaved: () => void }) {
-  const missing = missingRetail(product);
-  const [open, setOpen] = useState(missing.length > 0);
+function ProductEditor({ slug, product, missing, onSaved }: { slug: string; product: DropshipProduct; missing: { key: string; label: string }[]; onSaved: () => void }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
@@ -214,64 +153,121 @@ function ProductCard({ slug, product, onSaved }: { slug: string; product: Dropsh
     if (r.error) setErr(r.error);
     else { setValues({}); onSaved(); }
   });
+  if (!missing.length) return <div style={{ padding: "0 16px 12px" }}><span className="xs i3">Nothing missing on this product.</span></div>;
   return (
-    <div className="card col g12" style={{ padding: 16 }}>
-      <div className="row g12">
-        {product.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={product.image} alt="" width={48} height={48} style={{ borderRadius: 8, objectFit: "cover", border: "1px solid var(--line)" }} /> : <span style={{ width: 48, height: 48, borderRadius: 8, background: "var(--tray)", flexShrink: 0 }} />}
-        <div className="col fill" style={{ minWidth: 0 }}>
-          <span className="sm w5 ell">{product.name}</span>
-          <span className="xs i3">{product.sku || "No SKU"} · {missing.length ? `${missing.length} still needed` : "Complete"}</span>
-        </div>
-        {missing.length > 0 && <button className="btn sm" onClick={() => setOpen(!open)}>{open ? "Hide" : "Add"}</button>}
+    <div className="col g10" style={{ padding: "4px 16px 14px 60px" }}>
+      <div className="row g10" style={{ flexWrap: "wrap" }}>
+        {missing.map((f) => (
+          <label key={f.key} className="col g4" style={{ width: 200, flexGrow: 1 }}>
+            <span className="label">{f.label}</span>
+            <input className="input" value={values[f.key] ?? ""} placeholder="Add" onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
+          </label>
+        ))}
       </div>
-      {open && missing.length > 0 && (
-        <div className="col g10">
-          {missing.map((f) => (
-            <label key={f.key} className="col g4">
-              <span className="label">{f.label}</span>
-              <input className="input" value={values[f.key] ?? ""} placeholder={retailValue(product, f.key) || "Required"} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
-            </label>
-          ))}
-          {err && <div className="notice red">{err}</div>}
-          <button className="btn dark sm" style={{ alignSelf: "flex-start" }} disabled={busy || !Object.values(values).some((v) => v.trim())} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+      {err && <div className="notice red">{err}</div>}
+      <button className="btn dark sm" style={{ alignSelf: "flex-start" }} disabled={busy || !Object.values(values).some((v) => v.trim())} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+    </div>
+  );
+}
+
+const PHASES = [
+  ["Profile", "Who the brand is"],
+  ["Products", "The linesheet"],
+  ["Review", "Send to Kaviar"],
+] as const;
+
+/** 0 profile, 1 products (upload or the list), 2 review. */
+function phaseOf(step: number) {
+  if (step <= 0) return 0;
+  if (step <= 2) return 1;
+  return 2;
+}
+
+function ReviewStatus({ count, submittedAt }: { count: number; submittedAt?: string }) {
+  const when = submittedAt ? new Date(submittedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+  return (
+    <div className="card col g16" style={{ padding: "28px 28px 24px", background: "var(--amber-bg)", borderColor: "#F1E1C4" }}>
+      <div className="row g12" style={{ alignItems: "center" }}>
+        <span style={{ width: 44, height: 44, borderRadius: 12, background: "#fff", border: "1px solid #F1E1C4", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Icon name="clock" size={22} color="#A5791A" />
+        </span>
+        <div className="col g4">
+          <span className="xs" style={{ fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "#7A5414" }}>Status</span>
+          <span style={{ fontSize: 28, lineHeight: "34px", fontWeight: 560, letterSpacing: "-0.02em", color: "#3F2E0B" }}>In review by Kaviar team</span>
         </div>
-      )}
+      </div>
+      <p className="lead" style={{ margin: 0, color: "#7A5414" }}>The Kaviar team is reviewing this brand{count ? ` and ${count} products` : ""}.{when ? ` Sent ${when}.` : ""} Nothing can be changed until they finish.</p>
+      <div className="row g8" style={{ flexWrap: "wrap" }}>
+        <span className="pill green">Profile received</span>
+        <span className="pill green">{count ? `${count} products received` : "No products"}</span>
+        <span className="pill amber">Waiting on Kaviar team</span>
+      </div>
     </div>
   );
 }
 
 /** Online Retail opens here. Onboarding stays inside this one service: the linesheet, then the missing fields, then submit. */
-export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, products, submitted }: {
+export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, products, submitted, submittedAt }: {
   slug: string; brand: string; website: string | null; profile?: DropshipProfile; logos: number;
-  products: DropshipProduct[]; submitted: boolean;
+  products: DropshipProduct[]; submitted: boolean; submittedAt?: string;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState(products.length ? 2 : 1);
+  const [step, setStep] = useState(submitted ? 3 : products.length ? 2 : 1);
+  const [sent, setSent] = useState(submitted);
+  const [bringing, setBringing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  const locked = submitted || sent;
+  const phase = locked ? 2 : phaseOf(step);
+  const done = [Boolean(profile?.legalName?.trim() || profile?.contactEmail?.trim()), products.length > 0, locked];
+  const go = (i: number) => { if (!locked) setStep(i === 0 ? 0 : i === 1 ? (products.length ? 2 : 1) : 3); };
   return (
     <div className="scroll">
       <div className="col g20" style={{ padding: "32px 32px 48px", maxWidth: 1080 }}>
-        <div className="row g10"><h1 className="h1">Online Retail</h1><span className="pill">{submitted ? "In review" : "Onboarding"}</span></div>
+        <div className="row between">
+          <div className="row g10"><h1 className="h1">Online Retail</h1><span className="pill">{locked ? "In review by Kaviar team" : `Step ${phase + 1} of ${PHASES.length}`}</span></div>
+        </div>
+        <div className="col g10">
+          <div className="steps">{PHASES.map((_, i) => <span key={i} className={`s ${i === phase ? "now" : done[i] ? "done" : ""}`} />)}</div>
+          <div className="row g8 stretch">
+            {PHASES.map(([title, hint], i) => {
+              const state = i === phase ? "now" : done[i] ? "done" : "next";
+              return (
+                <button key={title} type="button" onClick={() => go(i)} disabled={locked} className="row g10 fill" style={{ textAlign: "left", padding: "10px 12px", borderRadius: 10, cursor: locked ? "default" : "pointer", border: `1px solid ${state === "now" ? "var(--ink)" : "var(--line)"}`, background: state === "now" ? "#fff" : "transparent" }}>
+                  <span style={{ width: 22, height: 22, borderRadius: 99, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600, background: state === "done" ? "#1F8A5B" : state === "now" ? "var(--ink)" : "transparent", color: state === "next" ? "var(--ink-3)" : "#fff", border: state === "next" ? "1px solid var(--line-2)" : 0 }}>
+                    {state === "done" ? <Icon name="check" size={11} color="#fff" weight="bold" /> : i + 1}
+                  </span>
+                  <span className="col" style={{ minWidth: 0 }}>
+                    <span className={`sm w5 ${state === "next" ? "i3" : ""}`}>{title}</span>
+                    <span className="xs i3 ell">{hint}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {locked ? <ReviewStatus count={products.length} submittedAt={submittedAt} /> : <>
         {step === 0 && <ProfileStep slug={slug} brand={brand} website={website} profile={profile} logos={logos} showSubmit onDone={() => setStep(1)} />}
-        {step === 1 && <LinesheetUpload slug={slug} onImported={() => { setStep(2); router.refresh(); }} />}
-        {step === 2 && <ProductRows slug={slug} products={products} onDone={() => setStep(3)} />}
+        {step === 1 && <LinesheetUpload slug={slug} onImported={() => { setBringing(true); setStep(2); router.refresh(); }} />}
+        {step === 2 && !products.length && <div className="notice">{bringing ? "Creating the products…" : "No products yet. Upload a linesheet first."}{!bringing && <button className="btn sm" style={{ marginLeft: 12 }} onClick={() => setStep(1)}>Upload</button>}</div>}
+        {step === 2 && products.length > 0 && <ProductRows slug={slug} products={products} onDone={() => setStep(3)} onReplace={() => setStep(1)} />}
         {step === 3 && (
           <div className="col g16">
             <div className="col g6">
               <span className="eyebrow">Review</span>
               <span className="h3">{products.length ? `${products.length} products ready to send` : "Add a linesheet before submitting"}</span>
-              <span className="sm i3">{submitted ? "Kaviar already has this. You can update it until it is approved." : "Submit when the profile and linesheet are in."}</span>
+              <span className="sm i3">Submit when the profile and linesheet are in. After that, this stays as it was sent.</span>
             </div>
             <div className="row g8">
               <button className="btn" onClick={() => setStep(0)}>Edit profile</button>
               <button className="btn" onClick={() => setStep(2)}>Edit products</button>
               <button className="btn" onClick={() => setStep(1)}>Upload another linesheet</button>
-              <button className="btn dark" disabled={busy || !products.length} onClick={() => start(async () => { const r = await submitDropship(slug); if (r.error) setErr(r.error); else router.refresh(); })}>{busy ? "Sending…" : submitted ? "Update submission" : "Submit for review"}</button>
+              <button className="btn dark" disabled={busy || !products.length} onClick={() => start(async () => { const r = await submitDropship(slug); if (r.error) setErr(r.error); else { setSent(true); router.refresh(); } })}>{busy ? "Sending…" : "Submit for review"}</button>
             </div>
             {err && <div className="notice red">{err}</div>}
           </div>
         )}
+        </>}
       </div>
     </div>
   );

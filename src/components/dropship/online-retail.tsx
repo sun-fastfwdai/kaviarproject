@@ -24,7 +24,7 @@ export default async function OnlineRetailScreen({ slug, login }: { slug: string
   const stage = STAGES.find((s) => s.id === (drop.stage ?? "approved")) ?? STAGES[0];
   if (drop.status !== "approved") {
     const c = await counts(brand.id);
-    return <OnlineRetailOnboarding slug={slug} brand={brand.name} website={brand.website} profile={drop.profile} logos={c.logos} products={products} submitted={drop.status === "submitted"} />;
+    return <OnlineRetailOnboarding slug={slug} brand={brand.name} website={brand.website} profile={drop.profile} logos={c.logos} products={products} submitted={drop.status === "submitted"} submittedAt={drop.submittedAt} />;
   }
   return (
     <div className="scroll">

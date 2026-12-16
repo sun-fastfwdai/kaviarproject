@@ -10,6 +10,7 @@ import { storeWaiting } from "@/lib/seo/run";
 import { reviewCount } from "@/lib/creators/data";
 import { BrandThumb, MemberFoot, Wordmark } from "./parts";
 import { RailLink, SideSwitch } from "./side-switch";
+import { openOnlineOrderCount } from "@/lib/portal/dropship-data";
 import { ViewNav, ViewSwitch } from "./view-nav";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -22,6 +23,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const brand = await getBrand(slug);
   const [thumb, all, wait, store, videos] = await Promise.all([brand.imageUrl ?? brandThumb(brand.id), brandIndex(), waiting(brand.id).catch(() => ({ review: 0, changes: 0 })), storeWaiting(brand.id).catch(() => null), reviewCount(brand.id).catch(() => 0)]);
   const builder = Boolean(brand.features?.storeBuilder); // switched on per brand by the Kaviar team, from the Brands list
+  const retailLive = brand.portal?.dropship?.status === "approved" && brand.portal.dropship.stage === "live";
+  const openOrders = retailLive ? await openOnlineOrderCount(brand.id) : 0;
   const base = `/brands/${slug}`;
   // Brand: who it is and its own pictures. Today: the store's status and what is ready. Campaigns: every campaign, and a new one — a chat
   // with Remy that opens the campaign's ads pipeline (this is where ads are made now). Store: its health and stock. Market: reference.
@@ -98,7 +101,23 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           {!member.brands && <NavLink href={`${base}/sync`} label="Data sync" />}
           {builder && <NavLink href={`${base}/store`} also={[`${base}/launch`]} label="Store builder" />}
         </NavGroup>
-        </>} brand={<>
+        </>} brand={retailLive ? <>
+          <NavLink href={`${base}/retail/profile`} also={[`${base}/retail/linesheet`]} icon={<Icon name="user" />} label="My Brand" />
+          <div className="nav-sub">
+            <NavLink href={`${base}/retail/profile`} label="Brand Profile" />
+            <NavLink href={`${base}/retail/linesheet`} label="Linesheet Upload" />
+          </div>
+          <NavLink href={`${base}/retail`} not={[`${base}/retail/profile`, `${base}/retail/linesheet`, `${base}/retail/inventory`, `${base}/retail/billing`, `${base}/retail/analytics`]} icon={<Icon name="store" />} label="Online Retail" />
+          <div className="nav-sub">
+            <NavLink href={`${base}/retail`} exact label="Dropshipping" />
+            <NavLink href={`${base}/retail/retailers`} label="My Retailers" />
+            <NavLink href={`${base}/retail/orders`} label="Orders" count={openOrders || undefined} />
+            <NavLink href={`${base}/retail/settings`} label="Settings" />
+          </div>
+          <NavLink href={`${base}/retail/inventory`} icon={<Icon name="box" />} label="Inventory" />
+          <NavLink href={`${base}/retail/billing`} icon={<Icon name="receipt" />} label="Billing" />
+          <NavLink href={`${base}/retail/analytics`} icon={<Icon name="chart-bar" />} label="Analytics" />
+        </> : <>
           <NavLink href={`${base}/retail`} exact icon={<Icon name="store" />} label="Online Retail" />
         </>} />
         <div className="nav-h">Workspace</div>

@@ -90,6 +90,7 @@ export type ProductSheet = {
   brand?: string | null; department?: string | null; subcategory?: string | null; size?: string | null; scent?: string | null;
   keyIngredients?: string | null; ingredients?: string | null; howTo?: string | null; origin?: string | null;
   dimensions?: string | null; shipSpeed?: string | null; images?: string | null;
+  casePack?: string | null; moq?: string | null; leadTime?: string | null;
 };
 export type DropshipStage = "approved" | "in-review" | "live";
 export type DropshipEvent = { at: string; by: string; kind: "started" | "profile" | "linesheet" | "submitted" | "approved" | "progress"; note?: string };
@@ -103,6 +104,8 @@ export type Dropship = {
   status: "draft" | "submitted" | "approved";
   stage?: DropshipStage; // set by the team after approval
   profile?: DropshipProfile;
+  /** Team setup that has to be finished before the submission can be approved. */
+  checks?: { email?: { done?: boolean; address?: string }; pbpAccount?: boolean; pbpRegistered?: boolean; pbpStatus?: string };
   submittedAt?: string;
   approvedAt?: string;
   approvedBy?: string;
@@ -444,6 +447,79 @@ export const brandProducts = pgTable(
     updatedAt: tz("updated_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("brand_products_key").on(t.brandId, t.key)],
+);
+
+/** Online Retail linesheet only. Not the Shopify catalog and not the brand's other product list. */
+export const onlineRetailProducts = pgTable(
+  "online_retail_products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    sku: text("sku"),
+    barcode: text("barcode"),
+    image: text("image"),
+    description: text("description"),
+    category: text("category"),
+    wholesale: money("wholesale"),
+    retail: money("retail"),
+    weightG: integer("weight_g"),
+    sheet: jsonb("sheet").$type<ProductSheet>(),
+    file: text("file"),
+    updatedBy: uuid("updated_by").references(() => members.id, { onDelete: "set null" }),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("online_retail_products_key").on(t.brandId, t.key)],
+);
+
+/** A retailer this brand is selling through, or can apply to. Sales are summed from its orders. */
+export const onlineRetailRetailers = pgTable(
+  "online_retail_retailers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category"),
+    channel: text("channel").notNull().default("online"), // online | offline
+    market: text("market"),
+    reviewTime: text("review_time"),
+    status: text("status").notNull().default("available"), // live | available | review
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("online_retail_retailers_brand").on(t.brandId)],
+);
+
+/** A purchase order from one retailer. The dashboard totals are sums of these rows. */
+export const onlineRetailOrders = pgTable(
+  "online_retail_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    retailerId: uuid("retailer_id").references(() => onlineRetailRetailers.id, { onDelete: "set null" }),
+    number: text("number").notNull(),
+    orderedAt: tz("ordered_at").notNull(),
+    units: integer("units").notNull(),
+    total: money("total").notNull(),
+    status: text("status").notNull(), // processing | edi | shipped | delivered
+  },
+  (t) => [uniqueIndex("online_retail_orders_number").on(t.brandId, t.number), index("online_retail_orders_brand").on(t.brandId, t.orderedAt)],
+);
+
+/** A charge for this brand. Channel says whether it belongs to online retail. */
+export const onlineRetailInvoices = pgTable(
+  "online_retail_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull().default("online"), // online | store
+    description: text("description").notNull(),
+    amount: money("amount").notNull(),
+    status: text("status").notNull(), // paid | open | void
+    issuedAt: tz("issued_at").notNull(),
+  },
+  (t) => [index("online_retail_invoices_brand").on(t.brandId, t.issuedAt)],
 );
 
 // ---------------------------------------------------------------- Brand assets uploaded during onboarding (deck, logos, imagery…)

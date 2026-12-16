@@ -11,6 +11,9 @@ function sheetOf(i: SaveItem): ProductSheet | null {
   put("brand", i.brandName); put("department", i.department); put("subcategory", i.subcategory); put("size", i.size); put("scent", i.scent);
   put("keyIngredients", i.keyIngredients); put("ingredients", i.ingredients); put("howTo", i.howTo); put("origin", i.origin);
   put("dimensions", i.dimensions); put("shipSpeed", i.shipSpeed); put("images", i.images);
+  if (i.casePack != null) s.casePack = String(i.casePack);
+  if (i.moq != null) s.moq = String(i.moq);
+  if (i.leadTime != null) s.leadTime = String(i.leadTime);
   return Object.keys(s).length ? s : null;
 }
 
@@ -59,6 +62,22 @@ export async function saveItems(brandId: string, memberId: string, list: SaveIte
     where bp.brand_id = ${brandId} and v.brand_id = ${brandId} and v.id = bp.variant_id and bp.cost > 0
       and bp.key in (select jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb))
       and (v.unit_cost is null or v.unit_cost <= 0 or v.unit_cost = o.cost)`);
+  return rows.length;
+}
+
+/** Replaces this brand's Online Retail linesheet. Does not touch the Shopify catalog or brand_products. */
+export async function saveOnlineRetailLinesheet(brandId: string, memberId: string, list: SaveItem[], file: string | null): Promise<number> {
+  const RP = schema.onlineRetailProducts;
+  const byKey = new Map<string, { item: SaveItem; position: number }>();
+  list.forEach((item, position) => { const key = keyOf(item); if (!byKey.has(key)) byKey.set(key, { item, position }); });
+  await db.delete(RP).where(eq(RP.brandId, brandId));
+  const rows = [...byKey.entries()].map(([key, { item: i, position }]) => ({
+    brandId, position, key, name: i.name.trim() || i.sku || "Product", sku: i.sku?.trim() || null, barcode: i.barcode, image: i.image ?? null,
+    description: i.description ?? null, category: i.category ?? null, wholesale: i.wholesale, retail: i.retail, weightG: i.weight ?? null,
+    sheet: sheetOf(i), file, updatedBy: memberId, updatedAt: new Date(),
+  }));
+  if (!rows.length) return 0;
+  for (let n = 0; n < rows.length; n += 200) await db.insert(RP).values(rows.slice(n, n + 200));
   return rows.length;
 }
 

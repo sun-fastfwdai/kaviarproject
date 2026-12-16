@@ -331,7 +331,7 @@ function ShopifyConnect({ slug, shopify, onBack, onClose }: Ctx & { onBack?: () 
 
 // ---------------------------------------------------------------- Line sheet: any file → columns mapped by Kaviar AI → the brand checks → saved
 
-const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("SKU,Product,Variant,Barcode,Image,Cost,Wholesale,Retail price,Stock,Description,Category,Case pack,MOQ,Lead time (days),Ship-from country,Weight (g)\n")}`;
+const STANDARD_LINESHEET = "https://docs.google.com/spreadsheets/d/1fBKpuaQEQtDrbcqXz3ooMl-URtbwn1I6vuAspmMTsO4/export?format=xlsx&gid=1125712056";
 const FIELD_ITEMS = [{ value: "skip", label: "Not used" }, ...FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f] }))];
 
 export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: string; currency: string; initial?: File | null; onBack?: () => void; onClose: () => void }) {
@@ -440,7 +440,7 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
 
   return (
     <Modal icon={<Icon name="rows" size={17} />} title="Line sheet" onClose={onClose}
-      footer={<>{onBack && <button className="btn" onClick={onBack}>Back</button>}<span className="fill" /><a className="btn" href={TEMPLATE} download="kaviar-line-sheet.csv"><Icon name="download" size={14} />CSV template</a></>}>
+      footer={<>{onBack && <button className="btn" onClick={onBack}>Back</button>}<span className="fill" /><a className="btn" href={STANDARD_LINESHEET}><Icon name="download" size={14} />KAVIAR Standard Linesheet</a></>}>
       <div className="col g10">
         <label className={`pt-drop${over ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files[0]); }}>

@@ -4,6 +4,7 @@ import { brandThumb, getBrand } from "@/lib/queries/brands";
 import { BrandThumb, SideSkeleton, Wordmark } from "@/components/shell/parts";
 import { NavLink } from "@/components/shell/nav-link";
 import { Icon } from "@/components/icon";
+import { openOnlineOrderCount } from "@/lib/portal/dropship-data";
 import { portalSignOut } from "../actions";
 
 const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
@@ -14,6 +15,9 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
   const brand = await getBrand(slug);
   const thumb = brand.imageUrl ?? (await brandThumb(brand.id));
   const base = `/portal/${slug}`;
+  const retail = `${base}/online-retail`;
+  const live = brand.portal?.dropship?.status === "approved" && brand.portal.dropship.stage === "live";
+  const openOrders = live ? await openOnlineOrderCount(brand.id) : 0;
   return (
     <aside className="side">
       <div className="row between" style={{ paddingRight: 8 }}><Wordmark href={base} /><span className="pill" style={{ height: 20, fontSize: 11 }}>Brand portal</span></div>
@@ -25,7 +29,25 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
         {me.role === "agency" && <NavLink href="/agency" exact icon={<Icon name="arrow-l" />} label="All brands" />}
         <NavLink href={base} exact icon={<Icon name="lightning" />} label="Today" />
         <NavLink href={`${base}/creators`} icon={<Icon name="video" />} label="Creators" />
-        <NavLink href={`${base}/online-retail`} icon={<Icon name="store" />} label="Online Retail" />
+        {live && <>
+          <NavLink href={`${base}/profile`} also={[`${base}/linesheet`]} icon={<Icon name="user" />} label="My Brand" />
+          <div className="nav-sub">
+            <NavLink href={`${base}/profile`} label="Brand Profile" />
+            <NavLink href={`${base}/linesheet`} label="Linesheet Upload" />
+          </div>
+        </>}
+        <NavLink href={retail} icon={<Icon name="store" />} label="Online Retail" />
+        {live && <div className="nav-sub">
+          <NavLink href={retail} exact label="Dropshipping" />
+          <NavLink href={`${retail}/retailers`} label="My Retailers" />
+          <NavLink href={`${retail}/orders`} label="Orders" count={openOrders || undefined} />
+          <NavLink href={`${retail}/settings`} label="Settings" />
+        </div>}
+        {live && <>
+          <NavLink href={`${base}/inventory`} icon={<Icon name="box" />} label="Inventory" />
+          <NavLink href={`${base}/billing`} icon={<Icon name="receipt" />} label="Billing" />
+          <NavLink href={`${base}/analytics`} icon={<Icon name="chart-bar" />} label="Analytics" />
+        </>}
         <NavLink href={`${base}/assets`} icon={<Icon name="swatches" />} label="Brand assets" />
         <NavLink href={`${base}/account`} icon={<Icon name="user" />} label="Account" />
       </nav>

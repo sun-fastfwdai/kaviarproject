@@ -11,10 +11,32 @@ export async function approveDropship(slug: string): Promise<{ error?: string }>
   const brand = await getBrand(slug);
   const cur = brand.portal?.dropship;
   if (!cur || cur.status !== "submitted") return { error: "The brand has not submitted this yet" };
+  const checks = cur.checks;
+  if (!checks?.email?.done || !checks.email.address?.trim() || !checks.pbpAccount || !checks.pbpRegistered || !checks.pbpStatus?.trim()) {
+    return { error: "Finish the checklist before approving" };
+  }
   await writeDropship(brand.id, withEvent({ ...cur, status: "approved", stage: "approved", approvedAt: new Date().toISOString(), approvedBy: me.name }, me.name, "approved"));
   revalidatePath(`/brands/${slug}/online-retail`);
   revalidatePath(`/brands/${slug}/retail`);
   revalidatePath(`/portal/${slug}`, "layout");
+  return {};
+}
+
+/** The team marks a setup step, or types the email and the PBP status. Approval stays closed until every step is filled. */
+export async function setDropshipCheck(slug: string, patch: { emailDone?: boolean; email?: string; pbpAccount?: boolean; pbpRegistered?: boolean; pbpStatus?: string }): Promise<{ error?: string }> {
+  await requireTeam();
+  const brand = await getBrand(slug);
+  const cur = brand.portal?.dropship;
+  if (!cur || cur.status === "approved") return { error: "This submission is already approved" };
+  const prev = cur.checks ?? {};
+  const checks = {
+    email: { done: patch.emailDone ?? prev.email?.done ?? false, address: patch.email ?? prev.email?.address ?? "" },
+    pbpAccount: patch.pbpAccount ?? prev.pbpAccount ?? false,
+    pbpRegistered: patch.pbpRegistered ?? prev.pbpRegistered ?? false,
+    pbpStatus: patch.pbpStatus ?? prev.pbpStatus ?? "",
+  };
+  await writeDropship(brand.id, { ...cur, checks });
+  revalidatePath(`/brands/${slug}/online-retail`);
   return {};
 }
 

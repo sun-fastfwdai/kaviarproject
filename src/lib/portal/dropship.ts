@@ -26,6 +26,9 @@ export const RETAIL_FIELDS: { key: string; label: string }[] = [
   { key: "scent", label: "Color / scent" },
   { key: "retail", label: "MSRP (USD)" },
   { key: "wholesale", label: "Wholesale / first cost (USD)" },
+  { key: "casePack", label: "Case pack" },
+  { key: "moq", label: "MOQ" },
+  { key: "leadTime", label: "Lead time (days)" },
   { key: "description", label: "Description" },
   { key: "keyIngredients", label: "Key ingredients" },
   { key: "ingredients", label: "Full ingredients" },
@@ -50,6 +53,9 @@ export function retailValue(p: DropshipProduct, key: string): string {
   if (key === "weight") return p.weight == null ? "" : String(p.weight);
   if (key === "wholesale") return p.wholesale == null ? "" : String(p.wholesale);
   if (key === "retail") return p.retail == null ? "" : String(p.retail);
+  if (key === "casePack") return p.casePack == null ? "" : String(p.casePack);
+  if (key === "moq") return p.moq == null ? "" : String(p.moq);
+  if (key === "leadTime") return p.leadTime == null ? "" : String(p.leadTime);
   return fromSheet == null ? "" : String(fromSheet);
 }
 
