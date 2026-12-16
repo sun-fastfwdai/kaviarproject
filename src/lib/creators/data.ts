@@ -72,7 +72,7 @@ export async function removeBoard(brandId: string, id: string) {
 }
 
 // ------------------------------------------------------------------ briefs
-export type BriefRow = { id: string; title: string; product: string | null; ad: RefAd | null; stage: Stage; creators: number; review: number; approved: number; due: string | null; fee: number | null; ready: boolean; updatedAt: Date };
+export type BriefRow = { id: string; title: string; product: string | null; ad: RefAd | null; stage: Stage; creators: number; working: number; review: number; approved: number; due: string | null; fee: number | null; ready: boolean; updatedAt: Date };
 /** Product names a campaign can be about: the Shopify catalog, then the line sheet. */
 export async function campaignProducts(brandId: string): Promise<string[]> {
   const shop = (await db.execute(sql`select title from shop_products where brand_id = ${brandId} and coalesce(status, 'ACTIVE') = 'ACTIVE' order by title limit 40`)).rows as { title: string }[];
@@ -83,12 +83,13 @@ export async function campaignProducts(brandId: string): Promise<string[]> {
 export async function listBriefs(brandId: string): Promise<BriefRow[]> {
   const rows = await db.select().from(BR).where(eq(BR.brandId, brandId)).orderBy(desc(BR.updatedAt));
   if (!rows.length) return [];
-  const sends = await db.select({ briefId: S.briefId, status: S.status }).from(S).where(inArray(S.briefId, rows.map((r) => r.id)));
+  const sends = await db.select({ briefId: S.briefId, status: S.status }).from(S).innerJoin(C, eq(C.id, S.creatorId)).where(and(inArray(S.briefId, rows.map((r) => r.id)), eq(C.isSample, false)));
+  const WORKING = new Set(["accepted", "changes", "submitted", "approved"]);
   return rows.map((r) => {
     const st = sends.filter((s) => s.briefId === r.id).map((s) => s.status);
     const shots = r.body.shots.some((s) => s.see.trim() || s.say.trim());
     const hooks = r.body.hooks.some((h) => h.trim());
-    return { id: r.id, title: r.title, product: r.body.product?.name ?? null, ad: r.ad ?? null, stage: stageOf(st), creators: st.length, review: st.filter((s) => s === "submitted").length, approved: st.filter((s) => s === "approved").length, due: r.terms.due, fee: r.terms.fee, ready: Boolean(r.ad) && shots && hooks, updatedAt: r.updatedAt };
+    return { id: r.id, title: r.title, product: r.body.product?.name ?? null, ad: r.ad ?? null, stage: stageOf(st), creators: st.length, working: st.filter((s) => WORKING.has(s)).length, review: st.filter((s) => s === "submitted").length, approved: st.filter((s) => s === "approved").length, due: r.terms.due, fee: r.terms.fee, ready: Boolean(r.ad) && shots && hooks, updatedAt: r.updatedAt };
   });
 }
 
@@ -122,7 +123,7 @@ export async function getBrief(brandId: string, id: string): Promise<BriefView |
   const [r] = await db.select().from(BR).where(and(eq(BR.brandId, brandId), eq(BR.id, id))).limit(1);
   if (!r) return null;
   const sends = await db.select({ id: S.id, status: S.status, fee: S.fee, events: S.events, createdAt: S.createdAt, shipping: S.shipping, agreement: S.agreement, cid: C.id, name: C.name, email: C.email, sample: C.isSample, handles: C.handles, country: C.country, address: C.address })
-    .from(S).innerJoin(C, eq(C.id, S.creatorId)).where(eq(S.briefId, id)).orderBy(asc(S.createdAt));
+    .from(S).innerJoin(C, eq(C.id, S.creatorId)).where(and(eq(S.briefId, id), eq(C.isSample, false))).orderBy(asc(S.createdAt));
   const ids = sends.map((s) => s.id);
   const [ups, mails] = await Promise.all([latestUploads(ids), ids.length ? db.select({ id: E.id, sendId: E.sendId, kind: E.kind, subject: E.subject, body: E.body, status: E.status, at: E.createdAt }).from(E).where(inArray(E.sendId, ids)).orderBy(asc(E.createdAt)) : []]);
   return {
@@ -157,6 +158,7 @@ export async function sendBrief(brand: Brand, briefId: string, creatorIds: strin
   const people = await db.select({ id: C.id, name: C.name, email: C.email, sample: C.isSample }).from(C).where(inArray(C.id, creatorIds));
   const out: Sent[] = [];
   for (const p of people) {
+    if (p.sample) continue;
     const [made] = await db.insert(S).values({ briefId, creatorId: p.id, status: "sent", fee: brief.terms.fee, events: [{ at: now(), kind: "sent" }] }).onConflictDoNothing().returning({ id: S.id });
     if (!made) { out.push({ name: p.name, email: p.email, password: null, sample: p.sample, again: true, mail: "held" }); continue; }
     const password = p.sample || emailReady() ? null : await inviteLogin(p.id);
@@ -208,13 +210,13 @@ export async function setShipping(brand: Brand, sendId: string, v: { status: Shi
 export type ContentRow = UploadView & { sendId: string; sendStatus: SendStatus; briefId: string; brief: string; deliverable: string; creator: string; sample: boolean };
 export async function listContent(brandId: string): Promise<ContentRow[]> {
   const sends = await db.select({ id: S.id, status: S.status, briefId: BR.id, brief: BR.title, body: BR.body, creator: C.name, sample: C.isSample }).from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(C, eq(C.id, S.creatorId))
-    .where(and(eq(BR.brandId, brandId), inArray(S.status, ["submitted", "changes", "approved"])));
+    .where(and(eq(BR.brandId, brandId), inArray(S.status, ["submitted", "changes", "approved"]), eq(C.isSample, false)));
   const ups = await latestUploads(sends.map((s) => s.id));
   return ups.map((u) => { const s = sends.find((x) => x.id === u.sendId)!; return { ...u, sendStatus: s.status, briefId: s.briefId, brief: s.brief, deliverable: u.slot < 0 ? "Raw footage" : s.body.deliverables[u.slot]?.label ?? `Video ${u.slot + 1}`, creator: s.creator, sample: s.sample }; })
     .sort((a, b) => (a.status === "review" ? 0 : 1) - (b.status === "review" ? 0 : 1) || b.createdAt.getTime() - a.createdAt.getTime());
 }
 export async function reviewCount(brandId: string): Promise<number> {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(S).innerJoin(BR, eq(BR.id, S.briefId)).where(and(eq(BR.brandId, brandId), eq(S.status, "submitted")));
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(C, eq(C.id, S.creatorId)).where(and(eq(BR.brandId, brandId), eq(S.status, "submitted"), eq(C.isSample, false)));
   return r?.n ?? 0;
 }
 

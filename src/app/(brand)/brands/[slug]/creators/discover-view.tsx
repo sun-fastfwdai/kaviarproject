@@ -45,7 +45,7 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
 const STEP = 60; // ads put on the wall at a time
 let refocus = false; // the search box was emptied: the list reloads, and the box keeps the cursor
 type Filters = { q: string; format: string; platform: string; days: string };
-export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters, connected }: { slug: string; ads: RefAd[]; more: More; connected: boolean; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
+export function DiscoverView({ slug, ads: first, more: firstMore, source, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; connected: boolean; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
   const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
@@ -114,7 +114,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
           </div>
         </div>
 
-        {source !== "live" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{source === "sample" ? (connected ? "Example ads: this brand has no competitors listed yet. Search to see real ads." : "Example ads. Competitors’ real ads show here once the ad library is connected.") : "From this brand’s market research: words only. Pictures and videos come with the ad library."}</span><span className="pill" style={{ height: 22 }}>{source === "sample" ? "Sample" : "Words only"}</span></div>}
+        {source === "library" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">From this brand’s market research: words only. Pictures and videos come with the ad library.</span><span className="pill" style={{ height: 22 }}>Words only</span></div>}
 
         <div className="row g8" style={{ flexWrap: "wrap" }}>
           <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
@@ -126,7 +126,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, credit
           {(filters.q || filters.format || filters.platform || filters.days) && <button type="button" className="btn quiet sm" onClick={() => { setQ(""); router.push(base); }}>Clear</button>}
         </div>
 
-        {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}><span className="sm i2">No ads match</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></div> : (
+        {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>{filters.q || filters.format || filters.platform || filters.days ? <><span className="sm i2">No ads match</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></> : <><span className="sm i2">No ads yet</span><span className="xs i3">Search, or add this brand’s competitors, and their ads show here.</span></>}</div> : (
           <>
             <Masonry items={ads.slice(0, shown)} id={(a) => a.id} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
             {(shown < ads.length || more) && (

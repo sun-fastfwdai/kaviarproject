@@ -7,9 +7,8 @@ import type { LibAd, RivalAds } from "../research/types";
 import { uniqueAds, type RefAd } from "./types";
 
 /**
- * Discover: competitor ads worth copying the idea of. Three places they come from, best first — the ad library Kaviar rents (every
- * advertiser, with the video), the Meta Ad Library read Iris already made for this brand (words only), and example ads so the screen
- * and the brief flow can be used before either is there.
+ * Discover: competitor ads worth copying the idea of. Two places they come from, best first — the ad library Kaviar rents (every
+ * advertiser, with the video), then the Meta Ad Library read Iris already made for this brand (words only). Nothing invented fills the gap.
  */
 export type Filters = { q?: string; format?: "video" | "image" | "carousel" | null; platform?: string | null; minDays?: number | null };
 /** Where the next ads come from: the next page of a search, or the next page of each competitor's ads. Null when there are no more. */
@@ -62,7 +61,7 @@ export async function discover(brand: { id: string; name: string }, f: Filters):
   const seen = new Set<string>(), lib: RefAd[] = [];
   for (const r of rows) for (const rv of (r.rivals as RivalAds[]) ?? []) for (const a of rv.ads ?? []) if (!seen.has(a.id) && (a.bodies?.[0] || a.titles?.[0])) { seen.add(a.id); lib.push(fromLib(a)); }
   if (lib.length) return { ads: lib.filter((a) => match(a, f)).sort((a, b) => (b.days ?? 0) - (a.days ?? 0)), source: "library", credits: null, searched: Boolean(q), more: null, connected: fpReady() };
-  return { ads: SAMPLE_ADS.filter((a) => match(a, f)), source: "sample", credits: null, searched: Boolean(q), more: null, connected: fpReady() };
+  return { ads: [], source: "live", credits: null, searched: Boolean(q), more: null, connected: fpReady() };
 }
 
 /** The ads after the ones already shown. Each new ad costs a credit; a page already read is kept and costs nothing. */
@@ -79,50 +78,5 @@ export async function discoverMore(brand: { id: string; name: string }, f: Filte
 
 /** Find one ad again by its id, wherever Discover got it from. */
 export async function findAd(brand: { id: string; name: string }, id: string): Promise<RefAd | null> {
-  const s = SAMPLE_ADS.find((a) => a.id === id);
-  if (s) return s;
   return (await discover(brand, {})).ads.find((a) => a.id === id) ?? null;
 }
-
-const sample = (n: number, brand: string, kinds: string[], days: number, platforms: string[], tone: string, hook: string, transcript: string, text: string, cta = "Shop now"): RefAd => ({
-  id: `sample-${n}`, brand, text, headline: null, cta, format: "video", image: null, video: null, transcript, days, live: true, platforms, link: null, kinds, hook, source: "sample", tone,
-});
-/** Example ads: invented brands, written the way long-running creator ads are. Marked Sample wherever they show. */
-export const SAMPLE_ADS: RefAd[] = [
-  sample(1, "Luma Skin", ["Before & after", "UGC"], 214, ["instagram", "tiktok"], "#B99A7A", "I stopped wearing foundation after week three.",
-    "0.0s: I stopped wearing foundation after week three.\n3.2s: This is my skin in January. Red, flaky, angry.\n7.5s: I changed one thing. This barrier cream, every night.\n12.0s: Week one, less redness. Week three, this.\n17.4s: No filter. Same bathroom light.\n21.0s: If your skin feels tight by lunch, try it.",
-    "Three weeks. One cream. Same bathroom light. See what changed for 40,000 people with dry, reactive skin."),
-  sample(2, "Dewdrop", ["Problem–solution", "UGC"], 167, ["tiktok"], "#8D9A86", "If your sunscreen pills under makeup, watch this.",
-    "0.0s: If your sunscreen pills under makeup, watch this.\n2.8s: It's not your makeup. It's the silicone in your SPF.\n6.4s: This one is water-based. Watch it sink in.\n11.0s: Ten seconds. No white cast. Foundation straight on top.\n16.2s: I've used it every day since March.",
-    "Pilling isn't your fault. A water-based SPF 50 that disappears in ten seconds and sits under anything."),
-  sample(3, "Rootwell", ["Testimonial"], 301, ["instagram", "facebook"], "#9E8F80", "My hairdresser asked what I was doing differently.",
-    "0.0s: My hairdresser asked what I was doing differently.\n3.5s: I'd been losing hair at my temples for a year after my second baby.\n8.1s: I started this scalp serum in the spring. Two pumps, at night.\n13.0s: Month two, baby hairs. Month four, she noticed.\n18.6s: I'm not going back.",
-    "\"My hairdresser noticed before I did.\" A nightly scalp serum for thinning at the temples."),
-  sample(4, "Kindred Coffee", ["Product demo"], 96, ["instagram"], "#7E6A58", "Barista coffee in forty seconds, no machine.",
-    "0.0s: Barista coffee in forty seconds, no machine.\n2.4s: One sachet. Hot water. That's the whole recipe.\n6.0s: It's real espresso, frozen and dried the same day it's pulled.\n11.2s: Stir, add milk if you want.\n15.0s: I take these on every work trip now.",
-    "Real espresso, dried the day it's pulled. One sachet, hot water, forty seconds.", "Try it"),
-  sample(5, "Veil Beauty", ["Before & after"], 188, ["tiktok", "instagram"], "#C8B8A6", "Half my face, one coat. Look at the difference.",
-    "0.0s: Half my face, one coat. Look at the difference.\n3.0s: Left side, nothing. Right side, the tint.\n6.8s: It's skincare first. Niacinamide and SPF 30.\n10.5s: It doesn't settle into lines. I checked at 6pm.\n15.0s: Twelve shades. I'm in Sand.",
-    "One coat, half a face. A skin tint with niacinamide and SPF 30 that still looks like skin at 6pm."),
-  sample(6, "Softer Days", ["Problem–solution"], 143, ["facebook", "instagram"], "#B8A48C", "Your body wash is why your legs itch in winter.",
-    "0.0s: Your body wash is why your legs itch in winter.\n3.1s: Most of them strip the oil your skin makes.\n7.0s: This one is a cream with colloidal oat. No sulfates.\n11.4s: I stopped needing lotion after showers.\n15.8s: It's the big bottle, it lasts two months.",
-    "Itchy legs every winter? It may be your body wash. A sulfate-free oat cream wash."),
-  sample(7, "Halo Hair", ["Product demo", "UGC"], 122, ["tiktok"], "#7E8B95", "Heatless curls. I slept in this.",
-    "0.0s: Heatless curls. I slept in this.\n2.6s: Damp hair, wrap from the front, clip, done.\n7.2s: It's satin so there's no frizz and no dent.\n11.0s: Morning. Take it out. Shake.\n14.5s: These lasted until dinner.",
-    "Curls while you sleep. A satin wrap that leaves no dent and no frizz."),
-  sample(8, "Nori Glow", ["Testimonial", "UGC"], 256, ["instagram", "tiktok"], "#A3927E", "I've tried every vitamin C. This is the one I finished.",
-    "0.0s: I've tried every vitamin C. This is the one I finished.\n3.4s: The others went orange in a month or stung.\n7.8s: This comes as a powder. You mix it fresh.\n12.0s: Dark spots from last summer, mostly gone by week six.\n17.0s: Second bottle now.",
-    "A vitamin C you mix fresh, so it never turns. \"The first one I actually finished.\""),
-  sample(9, "Plume", ["Before & after", "Product demo"], 77, ["tiktok"], "#C2A59B", "Watch what this does to a lash in thirty seconds.",
-    "0.0s: Watch what this does to a lash in thirty seconds.\n2.9s: Bare lash. One coat. Two coats.\n7.5s: It's a tubing mascara, so it comes off with warm water.\n11.6s: No panda eyes at the gym.\n14.8s: Under twenty dollars.",
-    "Tubing mascara: two coats on, warm water off. No smudge by evening."),
-  sample(10, "Tidewater", ["Problem–solution", "Testimonial"], 199, ["facebook"], "#8AA0A6", "I was washing my hair every day. It was the water.",
-    "0.0s: I was washing my hair every day. It was the water.\n3.3s: Hard water leaves minerals on your scalp. That's the grease.\n8.0s: This filter screws on in a minute. No tools.\n12.5s: Day three, I skipped a wash for the first time in years.\n17.2s: Change the cartridge every three months.",
-    "Greasy by day two? It may be your water. A shower filter that fits in a minute."),
-  sample(11, "Fern & Clay", ["Product demo"], 64, ["instagram"], "#9AA38C", "A clay mask that doesn't crack. Here's why.",
-    "0.0s: A clay mask that doesn't crack. Here's why.\n2.7s: Most masks dry out and pull. This one stays creamy.\n6.9s: Ten minutes. Rinse.\n10.2s: Pores on my nose, before and after. Same light.\n14.0s: Once a week is enough.",
-    "A clay mask that stays creamy for ten minutes and rinses clean."),
-  sample(12, "Sola", ["Testimonial"], 232, ["instagram", "facebook"], "#B79F8A", "I'm forty-six. People ask if I've had something done.",
-    "0.0s: I'm forty-six. People ask if I've had something done.\n3.8s: I haven't. I started a retinal serum last year.\n8.2s: Not retinol. Retinal. It works faster and I didn't peel.\n13.0s: Every other night, then every night.\n17.5s: This is ten months.",
-    "Retinal, not retinol: faster, with less peeling. \"People ask if I've had something done.\""),
-];

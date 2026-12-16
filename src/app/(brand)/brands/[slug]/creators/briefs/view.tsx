@@ -26,7 +26,7 @@ export function BriefsView({ slug, briefs }: { slug: string; briefs: Row[] }) {
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Briefs</h1>
             <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
-              {([[briefs.length, "briefs", null], [briefs.reduce((n, b) => n + b.creators, 0), "creators working", null], [review, "to review", review ? "var(--amber)" : null], [briefs.reduce((n, b) => n + b.approved, 0), "approved", null]] as [number, string, string | null][]).map(([v, l, c], i) => (
+              {([[briefs.length, "briefs", null], [briefs.reduce((n, b) => n + b.working, 0), "creators working", null], [review, "to review", review ? "var(--amber)" : null], [briefs.reduce((n, b) => n + b.approved, 0), "approved", null]] as [number, string, string | null][]).map(([v, l, c], i) => (
                 <span key={l} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600, color: c ?? "var(--ink)" }}>{v}</span><span className="xs i3">{l}</span></span>))}
             </div>
           </div>

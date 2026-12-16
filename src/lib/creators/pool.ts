@@ -207,8 +207,7 @@ async function listRoster(o: { emailOnly?: boolean; limit?: number } = {}): Prom
     roster.push(row);
   }
   const portal = mine.map((c): PoolRow => ({ ...c, from: "portal" }));
-  // Real people first, the example people last.
-  return [...portal.filter((c) => !c.sample), ...roster, ...portal.filter((c) => c.sample)];
+  return [...portal.filter((c) => !c.sample), ...roster];
 }
 
 /**

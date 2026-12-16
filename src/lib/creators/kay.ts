@@ -38,6 +38,12 @@ export async function listKayCampaigns(brandId: string): Promise<KayCampaignRow[
   });
 }
 
+/** Studio briefs already attached to a campaign, so the campaign list does not show them twice. */
+export async function linkedStudioBriefs(brandId: string): Promise<Set<string>> {
+  const rows = await db.select({ id: B.studioBriefId }).from(B).innerJoin(C, eq(C.id, B.campaignId)).where(and(eq(C.brandId, brandId), sql`${B.studioBriefId} is not null`));
+  return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
+}
+
 export async function createKayCampaign(brandId: string, memberId: string, v: { name: string; product: string; goal: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<string> {
   const id = randomUUID();
   const due = new Date();
@@ -163,7 +169,7 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
   const [b] = await db.select({ id: BR.id, title: BR.title, body: BR.body, terms: BR.terms }).from(BR).where(and(eq(BR.id, briefId), eq(BR.brandId, brandId))).limit(1);
   if (!b) return null;
   const body = b.body as BriefBody, terms = b.terms as BriefTerms;
-  const sends = await db.select({ id: SD.id, status: SD.status, fee: SD.fee, shipping: SD.shipping, agreement: SD.agreement, name: CR.name, email: CR.email, handles: CR.handles }).from(SD).innerJoin(CR, eq(CR.id, SD.creatorId)).where(eq(SD.briefId, briefId));
+  const sends = await db.select({ id: SD.id, status: SD.status, fee: SD.fee, shipping: SD.shipping, agreement: SD.agreement, name: CR.name, email: CR.email, handles: CR.handles }).from(SD).innerJoin(CR, eq(CR.id, SD.creatorId)).where(and(eq(SD.briefId, briefId), eq(CR.isSample, false)));
   const ups = sends.length
     ? await db.select({ id: UP.id, sendId: UP.sendId, name: UP.name, status: UP.status }).from(UP).where(sql`${UP.sendId} in (${sql.join(sends.map((s) => sql`${s.id}::uuid`), sql`, `)})`).orderBy(desc(UP.createdAt))
     : [];

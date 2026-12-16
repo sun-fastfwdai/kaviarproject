@@ -101,8 +101,6 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
             <button type="button" className="btn dark" onClick={() => { setErr(null); setAdding(true); }}><Icon name="plus" size={13} color="#fff" />Add creator</button>
           </span>
         </div>
-        {pool.sample > 0 && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">{pool.sample} example creators. They can be put on a brief; they can’t sign in.</span><span className="pill" style={{ height: 22 }}>Sample</span></div>}
-
         <div className="card" style={{ overflow: "hidden" }}>
           <form className="row g8" style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); go({ q: draft }); }}>
             <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Search name, handle, email" aria-label="Search creators" /></label>
