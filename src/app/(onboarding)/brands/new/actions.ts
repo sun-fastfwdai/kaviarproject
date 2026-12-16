@@ -15,10 +15,23 @@ import { imageSize } from "@/lib/assets/image";
 import type { AssetKind } from "@/lib/db/schema";
 import type { Basics, Field, Source } from "@/lib/onboarding/types";
 import { deleteAssets, saveAsset } from "@/lib/assets/storage";
+import { createTeamBrand } from "@/lib/portal/new-brand";
 
 export type ActionState = { error?: string; at?: number; ok?: boolean } | undefined;
 const fail = (error: string): ActionState => ({ error, at: Date.now() });
 const MAX_FILE = 4 * 1024 * 1024; // Vercel caps a request body at 4.5 MB
+
+/** Team adds a brand with no onboarding. The brand's own first signup is what opens setup. */
+export async function createPlainBrand(_: ActionState, form: FormData): Promise<ActionState> {
+  const member = await requireTeam();
+  const name = String(form.get("name") ?? "").trim();
+  if (!name || name.length > 60) return fail("Add the brand’s name.");
+  const rawSite = String(form.get("website") ?? "").trim();
+  const site = rawSite ? toUrl(rawSite) : null;
+  if (rawSite && !site) return fail("Check the website, like brand.com.");
+  const brand = await createTeamBrand({ name, site: site?.origin ?? null, memberId: member.id });
+  redirect(`/portal/${brand.slug}`);
+}
 
 // ---------------------------------------------------------------- Step 1 · Source
 

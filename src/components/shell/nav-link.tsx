@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -33,6 +34,23 @@ export function NavNest({ href, label, match, children }: { href: string; label:
     <>
       <Link href={href} className="ni" style={here ? { color: "var(--ink)", fontWeight: 500 } : undefined} aria-current={here ? "page" : undefined}>{label}</Link>
       <div className="nav-sub">{children}</div>
+    </>
+  );
+}
+
+/** Starts closed. A click opens the pages under it; the next click folds them. */
+export function NavFold({ icon, label, match, not = [], children }: { icon?: React.ReactNode; label: string; match: string[]; not?: string[]; children: React.ReactNode }) {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const at = (h: string) => path === h || path.startsWith(`${h}/`);
+  const here = !not.some(at) && match.some(at);
+  return (
+    <>
+      <button type="button" className={here ? "ni on" : "ni"} aria-expanded={open} onClick={() => setOpen((v) => !v)} style={{ width: "100%", textAlign: "left" }}>
+        {icon}
+        {label}
+      </button>
+      {open && <div className="nav-sub">{children}</div>}
     </>
   );
 }

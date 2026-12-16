@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { requireMember } from "@/lib/auth";
 import { brandThumb, getBrand } from "@/lib/queries/brands";
 import { BrandThumb, SideSkeleton, Wordmark } from "@/components/shell/parts";
-import { NavLink } from "@/components/shell/nav-link";
+import { NavFold, NavLink } from "@/components/shell/nav-link";
+import { ViewSwitch } from "@/components/shell/view-nav";
 import { Icon } from "@/components/icon";
 import { openOnlineOrderCount } from "@/lib/portal/dropship-data";
 import { portalSignOut } from "../actions";
@@ -25,24 +26,25 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
         <BrandThumb name={brand.name} imageUrl={thumb} size={28} />
         <div className="col fill" style={{ minWidth: 0 }}><span className="nm ell">{brand.name}</span><span className="sb ell">{brand.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") ?? "Brand"}</span></div>
       </div>
+      {!me.brands && <ViewSwitch slug={slug} />}
       <nav className="nav">
         {me.role === "agency" && <NavLink href="/agency" exact icon={<Icon name="arrow-l" />} label="All brands" />}
         <NavLink href={base} exact icon={<Icon name="lightning" />} label="Today" />
         <NavLink href={`${base}/creators`} icon={<Icon name="video" />} label="Creators" />
-        {live && <>
-          <NavLink href={`${base}/profile`} also={[`${base}/linesheet`]} icon={<Icon name="user" />} label="My Brand" />
-          <div className="nav-sub">
+        {live && (
+          <NavFold icon={<Icon name="user" />} label="My Brand" match={[`${base}/profile`, `${base}/linesheet`]}>
             <NavLink href={`${base}/profile`} label="Brand Profile" />
             <NavLink href={`${base}/linesheet`} label="Linesheet Upload" />
-          </div>
-        </>}
-        <NavLink href={retail} icon={<Icon name="store" />} label="Online Retail" />
-        {live && <div className="nav-sub">
-          <NavLink href={retail} exact label="Dropshipping" />
-          <NavLink href={`${retail}/retailers`} label="My Retailers" />
-          <NavLink href={`${retail}/orders`} label="Orders" count={openOrders || undefined} />
-          <NavLink href={`${retail}/settings`} label="Settings" />
-        </div>}
+          </NavFold>
+        )}
+        {live ? (
+          <NavFold icon={<Icon name="store" />} label="Online Retail" match={[retail]}>
+            <NavLink href={retail} exact label="Dropshipping" />
+            <NavLink href={`${retail}/retailers`} label="My Retailers" />
+            <NavLink href={`${retail}/orders`} label="Orders" count={openOrders || undefined} />
+            <NavLink href={`${retail}/settings`} label="Settings" />
+          </NavFold>
+        ) : <NavLink href={retail} icon={<Icon name="store" />} label="Online Retail" />}
         {live && <>
           <NavLink href={`${base}/inventory`} icon={<Icon name="box" />} label="Inventory" />
           <NavLink href={`${base}/billing`} icon={<Icon name="receipt" />} label="Billing" />

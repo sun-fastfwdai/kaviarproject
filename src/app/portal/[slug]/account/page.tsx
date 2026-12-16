@@ -1,10 +1,11 @@
 import { Suspense } from "react";
-import { sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { and, eq, sql } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
 import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { ago } from "@/lib/format";
 import { PasswordButton } from "./ui";
+import { BrandLogin } from "../brand-login";
 
 export const metadata = { title: "Account" };
 
@@ -15,6 +16,9 @@ async function Account({ params }: { params: Promise<{ slug: string }> }) {
   const me = await requireMember("/portal/login");
   const brand = await getBrand(slug);
   // Everyone at the brand with a login to this portal.
+  const [login] = me.brands ? [] : await db.select({ email: schema.members.email }).from(schema.memberBrands)
+    .innerJoin(schema.members, eq(schema.members.id, schema.memberBrands.memberId))
+    .where(and(eq(schema.memberBrands.brandId, brand.id), eq(schema.members.role, "brand"))).limit(1);
   const people = (await db.execute(sql`
     select m.id, m.name, m.email, (select max(s.created_at) from sessions s where s.member_id = m.id) as "lastActive"
     from members m join member_brands mb on mb.member_id = m.id
@@ -23,6 +27,7 @@ async function Account({ params }: { params: Promise<{ slug: string }> }) {
     <div className="scroll">
       <div className="col g24" style={{ padding: "32px 32px 48px" }}>
         <h1 className="h1">Account</h1>
+        {!me.brands && <BrandLogin slug={slug} email={login?.email ?? null} />}
         <div className="card">
           <div className="row g12" style={{ padding: "16px" }}>
             <div className="av l k">{initials(me.name)}</div>

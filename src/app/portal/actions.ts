@@ -8,7 +8,7 @@ import { createSession, destroySession, getMember } from "@/lib/auth";
 import { toUrl } from "@/lib/ai/site";
 import { newBrand } from "@/lib/portal/new-brand";
 
-export type PortalState = { error?: string; email?: string; name?: string; brand?: string; website?: string; other?: "agency"; at?: number } | undefined;
+export type PortalState = { error?: string; ok?: boolean; email?: string; name?: string; brand?: string; website?: string; other?: "agency"; at?: number } | undefined;
 
 const Login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) });
 
@@ -70,6 +70,31 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
   await db.insert(schema.memberBrands).values({ memberId: m.id, brandId });
   await createSession(m.id);
   redirect(setup ? `/portal/setup/${setup}` : "/portal"); // a new brand starts on its setup steps
+}
+
+const BrandLogin = z.object({
+  slug: z.string().trim().min(1),
+  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  password: z.string().min(10, "Use at least 10 characters"),
+});
+
+/** The team sets the email and password this brand uses on the brand portal. */
+export async function setBrandLogin(_: PortalState, form: FormData): Promise<PortalState> {
+  const me = await getMember();
+  if (!me || me.brands) return { at: Date.now(), error: "Only the Kaviar team can set a brand login." };
+  const p = BrandLogin.safeParse(Object.fromEntries(form));
+  if (!p.success) return { at: Date.now(), error: p.error.issues[0]?.message ?? "Check the form.", email: String(form.get("email") ?? "") };
+  const [brand] = await db.select({ id: schema.brands.id, name: schema.brands.name }).from(schema.brands).where(eq(schema.brands.slug, p.data.slug)).limit(1);
+  if (!brand) return { at: Date.now(), error: "That brand is gone.", email: p.data.email };
+  const passwordHash = await hashPassword(p.data.password);
+  const [existing] = await db.select({ id: schema.members.id, role: schema.members.role }).from(schema.members).where(eq(schema.members.email, p.data.email)).limit(1);
+  if (existing && existing.role !== "brand") return { at: Date.now(), error: "That email already belongs to a team or agency account.", email: p.data.email };
+  const memberId = existing
+    ? existing.id
+    : (await db.insert(schema.members).values({ email: p.data.email, name: brand.name, role: "brand", passwordHash }).returning({ id: schema.members.id }))[0].id;
+  if (existing) await db.update(schema.members).set({ passwordHash }).where(eq(schema.members.id, existing.id));
+  await db.insert(schema.memberBrands).values({ memberId, brandId: brand.id }).onConflictDoNothing();
+  return { at: Date.now(), ok: true, email: p.data.email };
 }
 
 export async function portalSignOut() {

@@ -8,6 +8,13 @@ export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   // A first visit from a browser set to Korean opens the Korean home page. After that the visitor's own choice (the language switch) holds.
   if (pathname === "/" && !req.cookies.has("kv_lang") && /^ko\b/i.test(req.headers.get("accept-language") ?? "")) return NextResponse.redirect(new URL("/ko", req.url));
+  // Brand view is the brand portal. The old /brands/…/retail addresses open that same screen.
+  const retail = pathname.match(/^\/brands\/([^/]+)\/retail(\/.*)?$/);
+  if (retail) {
+    const rest = retail[2] ?? "";
+    const moved: Record<string, string> = { "": "/online-retail", "/profile": "/profile", "/linesheet": "/linesheet", "/inventory": "/inventory", "/billing": "/billing", "/analytics": "/analytics" };
+    return NextResponse.redirect(new URL(`/portal/${retail[1]}${moved[rest] ?? `/online-retail${rest}`}${search}`, req.url));
+  }
   if (PUBLIC.some((r) => r.test(pathname)) || pathname === teamDoor()) return NextResponse.next();
   // The creator portal has its own sign-in: a creator's cookie opens only /creator, and never anything else.
   if (/^\/creator(\/|$)/.test(pathname)) return req.cookies.has("kv_creator") ? NextResponse.next() : NextResponse.redirect(new URL("/creator/login", req.url));
