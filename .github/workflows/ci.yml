@@ -104,7 +104,9 @@ jobs:
 
   # Push only. PRs and workflow_dispatch do not touch a database.
   # Session mode pooler (:5432). Not :6543, and not pgbouncer=true: migrate
-  # holds one session for the whole run.
+  # holds one session for the whole run. A migration merged with an earlier
+  # timestamp than one this database already ran is applied by scripts/migrate.ts
+  # after the normal pass, so dev and production catch up to the journal.
   #   dev, develop → DEV_DIRECT_DATABASE_URL
   #   main         → PROD_DIRECT_DATABASE_URL
   migrate:
