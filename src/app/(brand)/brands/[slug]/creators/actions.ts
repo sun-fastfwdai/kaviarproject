@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireTeam } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
-import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, updateBrief, type Sent } from "@/lib/creators/data";
+import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, setShipping, updateBrief, type Sent } from "@/lib/creators/data";
+import { copyAsAd, publishUgcAd, removeUgcAd } from "@/lib/creators/ugc";
 import { addInfluencer, assignBrief, createKayCampaign } from "@/lib/creators/kay";
 import { queueCampaignReply } from "@/lib/mail/campaign";
 import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from "@/lib/creators/workflow";
@@ -11,7 +12,7 @@ import { confirmCampaignBrief, saveCampaignBrief, type OfferKind } from "@/lib/c
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
 import { creatorDetail, enlist } from "@/lib/creators/pool";
-import type { RefAd } from "@/lib/creators/types";
+import { CARRIERS, type RefAd } from "@/lib/creators/types";
 import { discoverMore, type More } from "@/lib/creators/discover";
 
 const fresh = (slug: string) => revalidatePath(`/brands/${slug}/creators`, "layout");
@@ -96,7 +97,7 @@ const Body = z.object({
   deliverables: z.array(z.object({ label: z.string().trim().min(1).max(60), seconds: z.number().min(3).max(600), ratio: z.enum(["9:16", "1:1", "16:9"]) })).min(1).max(5),
   raw: z.boolean(), caption: line,
 });
-const Terms = z.object({ fee: z.number().min(0).max(1_000_000).nullable(), currency: z.string().length(3), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), usage: z.enum(["organic", "ads"]), usageDays: z.number().int().min(1).max(3650).nullable(), ships: z.boolean() });
+const Terms = z.object({ fee: z.number().min(0).max(1_000_000).nullable(), currency: z.string().length(3), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), usage: z.enum(["organic", "ads"]), usageDays: z.number().int().min(1).max(3650).nullable(), ships: z.boolean(), extra: z.string().max(1200).optional() });
 const Brief = z.object({ title: z.string().trim().min(1, "Give the brief a title").max(80), body: Body, terms: Terms });
 export type BriefIn = z.infer<typeof Brief>;
 
@@ -136,6 +137,37 @@ export async function sendAction(slug: string, id: string, creatorIds: string[])
 }
 
 export async function remindAction(slug: string, sendId: string) { const { brand } = await ctx(slug); await remind(brand.id, sendId); fresh(slug); }
+
+const Ship = z.object({ status: z.enum(["preparing", "shipped", "delivered"]), carrier: z.enum(CARRIERS).nullable(), tracking: z.string().trim().max(60).nullable() });
+export async function shippingAction(slug: string, sendId: string, v: z.infer<typeof Ship>): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug), p = Ship.safeParse(v);
+  if (!p.success || !/^[0-9a-f-]{36}$/i.test(sendId)) return { error: "Check the shipping details." };
+  if (!(await setShipping(brand, sendId, p.data))) return { error: "That creator isn’t on this brief any more." };
+  fresh(slug);
+  return {};
+}
+
+// ------------------------------------------------------------------ ads made from creators' videos
+const id36 = z.string().uuid();
+export async function copyAsAdAction(slug: string, briefId: string, uploadId: string, name: string): Promise<{ error?: string }> {
+  const { me, brand } = await ctx(slug);
+  if (!id36.safeParse(briefId).success || !id36.safeParse(uploadId).success || !name.trim()) return { error: "Name the ad." };
+  if (!(await copyAsAd(brand.id, me.id, briefId, uploadId, name))) return { error: "That video couldn’t be copied. Try again." };
+  fresh(slug);
+  return {};
+}
+export async function publishAdAction(slug: string, id: string, on: boolean) {
+  const { brand } = await ctx(slug);
+  if (!id36.safeParse(id).success) return;
+  await publishUgcAd(brand.id, id, on);
+  fresh(slug); revalidatePath(`/portal/${slug}/creators`, "layout");
+}
+export async function removeAdFileAction(slug: string, id: string) {
+  const { brand } = await ctx(slug);
+  if (!id36.safeParse(id).success) return;
+  await removeUgcAd(brand.id, id);
+  fresh(slug); revalidatePath(`/portal/${slug}/creators`, "layout");
+}
 
 export async function reviewAction(slug: string, uploadId: string, v: { approve: true } | { approve: false; notes: { t: number | null; text: string }[] }): Promise<{ done: "approved" | "changes"; assetId?: string } | { error: string }> {
   const { me, brand } = await ctx(slug);

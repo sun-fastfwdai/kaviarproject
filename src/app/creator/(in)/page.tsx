@@ -33,6 +33,7 @@ function Row({ b }: { b: MyBrief }) {
           <span className="w5 i1 tnum">{money(b.fee, b.currency)}</span>
           {b.due && <span className="row g4 i2 tnum"><Icon name="calendar" size={13} color="#8B8883" />{day(b.due)}</span>}
           {left != null && <span className="tnum" style={{ color: left < 0 ? "var(--red)" : left <= 2 ? "var(--amber)" : "var(--ink-3)" }}>{leftLabel(left)}</span>}
+          {b.shipping && b.status !== "approved" && <span className="row g4 i2"><Icon name="box" size={13} color={b.shipping === "delivered" ? "var(--green)" : "#8B8883"} />{b.shipping === "preparing" ? "Product preparing" : b.shipping === "shipped" ? "Product shipped" : "Product delivered"}</span>}
         </span>
       </span>
       <span className="cr-brief-foot">

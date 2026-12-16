@@ -78,12 +78,12 @@ function Review({ slug, row, onClose }: { slug: string; row: ContentRow; onClose
         <span className="row g6 sm" style={{ color: done.done === "approved" ? "var(--green)" : "var(--ink-2)" }}><Icon name="check" size={13} />{done.done === "approved" ? (done.assetId ? "Approved · saved to the brand’s files" : "Approved") : "Changes asked · the creator sees your notes"}</span>
         <span className="fill" />
         {done.done === "approved" && done.assetId ? <Link className="btn" href={`${base}/assets`}>Brand assets<Icon name="arrow-r" size={13} /></Link> : null}
-        <button type="button" className="btn dark" onClick={onClose}>Done</button>
+        {done.done === "approved" ? <Link className="btn dark" href={`${base}/creators/briefs/${row.briefId}?tab=ads&from=${row.id}`}>Make ads<Icon name="arrow-r" size={13} color="#fff" /></Link> : <button type="button" className="btn dark" onClick={onClose}>Done</button>}
       </> : open ? <>
         <span className="xs i3">{mb(row.size)}</span><span className="fill" />
         <button type="button" className="btn" disabled={busy || !notes.length} onClick={() => send(false)}>Ask for changes{notes.length ? ` · ${notes.length}` : ""}</button>
         <button type="button" className="btn dark" disabled={busy} onClick={() => send(true)}><Icon name="check" size={13} color="#fff" />Approve</button>
-      </> : <><span className={`pill ${TONE[row.status]}`} style={{ height: 22 }}>{LABEL[row.status]}</span><span className="fill" /><Link className="btn" href={`${base}/creators/briefs/${row.briefId}?tab=creators`}>Open brief<Icon name="arrow-r" size={13} /></Link></>}>
+      </> : <><span className={`pill ${TONE[row.status]}`} style={{ height: 22 }}>{LABEL[row.status]}</span><span className="fill" /><Link className="btn" href={`${base}/creators/briefs/${row.briefId}?tab=creators`}>Open brief<Icon name="arrow-r" size={13} /></Link>{row.status === "approved" && row.slot >= 0 && <Link className="btn dark" href={`${base}/creators/briefs/${row.briefId}?tab=ads&from=${row.id}`}>Make ads<Icon name="arrow-r" size={13} color="#fff" /></Link>}</>}>
       <div className="row top g16" style={{ flexWrap: "wrap" }}>
         <div style={{ width: 300, flexShrink: 0, borderRadius: 12, overflow: "hidden", background: "#111", aspectRatio: "9 / 16" }}>
           {row.mime.startsWith("video/") ? <video ref={video} src={src(row.id)} controls playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <a className="row center g6 sm" href={src(row.id)} style={{ height: "100%", color: "#fff" }}><Icon name="download" size={14} />{row.name}</a>}

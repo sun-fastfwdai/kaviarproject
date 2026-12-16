@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Onboarding } from "../onboarding/types";
 import type { AdCheck } from "../creative/rubric";
 import type { AdsRead, Evidence, ManualAd, MarketReport, Positioning, RivalAds, Step, TestPlan } from "../research/types";
-import type { BriefBody, BriefTerms, Handle, RefAd, SendEvent, SendStatus, UploadNote, UploadStatus } from "../creators/types";
+import type { Agreement, BriefBody, BriefTerms, Handle, RefAd, SendEvent, SendStatus, Shipping, UploadNote, UploadStatus } from "../creators/types";
 import type { Calibration, PanelBody, PanelKind, Persona, Reaction, TestItem, TestResult, TestSource } from "../audience/types";
 import {
   bigint,
@@ -850,6 +850,8 @@ export const creatorSends = pgTable(
     status: text("status").$type<SendStatus>().notNull().default("sent"),
     fee: money("fee"),
     events: jsonb("events").$type<SendEvent[]>().notNull().default([]),
+    shipping: jsonb("shipping").$type<Shipping | null>(), // the product sent to the creator
+    agreement: jsonb("agreement").$type<Agreement | null>(), // what they signed when they accepted
     createdAt: tz("created_at").notNull().defaultNow(),
     updatedAt: tz("updated_at").notNull().defaultNow(),
   },
@@ -879,6 +881,29 @@ export const creatorUploads = pgTable(
   (t) => [index("creator_uploads_send").on(t.sendId, t.slot, t.version)],
 );
 
+/**
+ * An ad the team made from a creator's video. Variations stay with the team until one is published; a published ad shows in the brand
+ * portal. The file lives in storage.
+ */
+export const ugcAds = pgTable(
+  "ugc_ads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id").notNull().references(() => brands.id, { onDelete: "cascade" }),
+    briefId: uuid("brief_id").notNull().references(() => creatorBriefs.id, { onDelete: "cascade" }),
+    uploadId: uuid("upload_id").references(() => creatorUploads.id, { onDelete: "set null" }), // the creator's video it was cut from
+    name: text("name").notNull(),
+    mime: text("mime").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    stored: text("stored"), // the path in storage; null while the bytes sit in `data` (local development)
+    data: bytea("data"),
+    publishedAt: tz("published_at"),
+    createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("ugc_ads_brief").on(t.briefId, t.createdAt), index("ugc_ads_brand").on(t.brandId, t.publishedAt)],
+);
+
 /** Every email to a creator. Until sending is connected a row is "held": written, shown to the team, not sent. */
 export type CreatorEmailStatus = "held" | "sent" | "delivered" | "opened" | "clicked" | "bounced";
 export const creatorEmails = pgTable(
@@ -887,7 +912,7 @@ export const creatorEmails = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     creatorId: uuid("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
     sendId: uuid("send_id").references(() => creatorSends.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"invite" | "reminder" | "changes" | "approved">().notNull(),
+    kind: text("kind").$type<"invite" | "reminder" | "changes" | "approved" | "shipped">().notNull(),
     toEmail: text("to_email").notNull(),
     subject: text("subject").notNull(),
     body: text("body").notNull(),

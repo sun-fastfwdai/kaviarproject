@@ -9,7 +9,7 @@ import { copyStored } from "./files";
 import { inviteLogin } from "./roster";
 import { post, type Posted } from "./email";
 import { emailReady } from "../mail/resend";
-import { BOARDS, boardFor, stageOf, type BriefBody, type BriefTerms, type Handle, type RefAd, type SendEvent, type SendStatus, type Stage, type UploadNote, type UploadStatus } from "./types";
+import { BOARDS, agreementLines, boardFor, stageOf, trackUrl, type Agreement, type BriefBody, type BriefTerms, type Handle, type RefAd, type SendEvent, type SendStatus, type ShipStatus, type Shipping, type Stage, type UploadNote, type UploadStatus } from "./types";
 
 const B = schema.creatorBoards, A = schema.creatorAds, BR = schema.creatorBriefs, S = schema.creatorSends, U = schema.creatorUploads, E = schema.creatorEmails, C = schema.creators;
 const now = () => new Date().toISOString();
@@ -51,7 +51,13 @@ export async function saveAd(brandId: string, memberId: string, ad: RefAd): Prom
   await db.insert(A).values({ brandId, boardId: board?.id ?? null, adId: ad.id, ad, savedBy: memberId }).onConflictDoUpdate({ target: [A.brandId, A.adId], set: { ad, savedAt: new Date() } });
   return { board: board?.name ?? name };
 }
-export const moveAd = (brandId: string, id: string, boardId: string) => db.update(A).set({ boardId }).where(and(eq(A.brandId, brandId), eq(A.id, id)));
+/** Put a saved ad on another of the brand's boards. A board that isn't this brand's changes nothing. */
+export async function moveAd(brandId: string, id: string, boardId: string): Promise<boolean> {
+  const [b] = await db.select({ id: B.id }).from(B).where(and(eq(B.brandId, brandId), eq(B.id, boardId))).limit(1);
+  if (!b) return false;
+  await db.update(A).set({ boardId }).where(and(eq(A.brandId, brandId), eq(A.id, id)));
+  return true;
+}
 export const removeAd = (brandId: string, id: string) => db.delete(A).where(and(eq(A.brandId, brandId), eq(A.id, id)));
 export async function addBoard(brandId: string, name: string) {
   const n = (await boardRows(brandId)).length;
@@ -95,7 +101,8 @@ export async function createBrief(brand: Brand, memberId: string, ad: RefAd, pro
 export type UploadView = { id: string; slot: number; version: number; name: string; mime: string; size: number; note: string | null; status: UploadStatus; notes: UploadNote[]; createdAt: Date };
 export type SendView = {
   id: string; status: SendStatus; fee: number | null; events: SendEvent[]; createdAt: Date;
-  creator: { id: string; name: string; email: string; sample: boolean; handles: Handle[]; country: string | null };
+  creator: { id: string; name: string; email: string; sample: boolean; handles: Handle[]; country: string | null; address: string | null };
+  shipping: Shipping | null; agreement: Agreement | null;
   uploads: UploadView[]; // the newest version of each deliverable
   emails: { id: string; kind: string; subject: string; body: string; status: string; at: Date }[];
 };
@@ -114,14 +121,14 @@ export async function getBrief(brandId: string, id: string): Promise<BriefView |
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const [r] = await db.select().from(BR).where(and(eq(BR.brandId, brandId), eq(BR.id, id))).limit(1);
   if (!r) return null;
-  const sends = await db.select({ id: S.id, status: S.status, fee: S.fee, events: S.events, createdAt: S.createdAt, cid: C.id, name: C.name, email: C.email, sample: C.isSample, handles: C.handles, country: C.country })
+  const sends = await db.select({ id: S.id, status: S.status, fee: S.fee, events: S.events, createdAt: S.createdAt, shipping: S.shipping, agreement: S.agreement, cid: C.id, name: C.name, email: C.email, sample: C.isSample, handles: C.handles, country: C.country, address: C.address })
     .from(S).innerJoin(C, eq(C.id, S.creatorId)).where(eq(S.briefId, id)).orderBy(asc(S.createdAt));
   const ids = sends.map((s) => s.id);
   const [ups, mails] = await Promise.all([latestUploads(ids), ids.length ? db.select({ id: E.id, sendId: E.sendId, kind: E.kind, subject: E.subject, body: E.body, status: E.status, at: E.createdAt }).from(E).where(inArray(E.sendId, ids)).orderBy(asc(E.createdAt)) : []]);
   return {
     id: r.id, title: r.title, ad: r.ad ?? null, body: r.body, terms: r.terms, updatedAt: r.updatedAt, stage: stageOf(sends.map((s) => s.status)),
     sends: sends.map((s) => ({
-      id: s.id, status: s.status, fee: s.fee, events: s.events, createdAt: s.createdAt, creator: { id: s.cid, name: s.name, email: s.email, sample: s.sample, handles: s.handles, country: s.country },
+      id: s.id, status: s.status, fee: s.fee, events: s.events, createdAt: s.createdAt, creator: { id: s.cid, name: s.name, email: s.email, sample: s.sample, handles: s.handles, country: s.country, address: s.address }, shipping: s.shipping ?? null, agreement: s.agreement ?? null,
       uploads: ups.filter((u) => u.sendId === s.id), emails: mails.filter((m) => m.sendId === s.id),
     })),
   };
@@ -173,6 +180,30 @@ export async function remind(brandId: string, sendId: string): Promise<boolean> 
   return true;
 }
 
+/**
+ * Where a creator's product is. The first time it is marked shipped the creator is emailed the carrier and the tracking number;
+ * from then on they follow it on their brief.
+ */
+export async function setShipping(brand: Brand, sendId: string, v: { status: ShipStatus; carrier: string | null; tracking: string | null }): Promise<boolean> {
+  const [s] = await db.select({ id: S.id, events: S.events, shipping: S.shipping, cid: C.id, name: C.name, email: C.email, title: BR.title }).from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(C, eq(C.id, S.creatorId)).where(and(eq(S.id, sendId), eq(BR.brandId, brand.id))).limit(1);
+  if (!s) return false;
+  const was = s.shipping?.status ?? "preparing", sent = v.status !== "preparing";
+  const next: Shipping = {
+    status: v.status, carrier: v.carrier?.trim() || null, tracking: v.tracking?.trim().slice(0, 60) || null,
+    shippedAt: sent ? s.shipping?.shippedAt ?? now() : null, deliveredAt: v.status === "delivered" ? s.shipping?.deliveredAt ?? now() : null,
+  };
+  const events = [...s.events];
+  if (sent && was === "preparing") events.push({ at: now(), kind: "shipped", note: [next.carrier, next.tracking].filter(Boolean).join(" ") || undefined });
+  if (v.status === "delivered" && was !== "delivered") events.push({ at: now(), kind: "delivered" });
+  await db.update(S).set({ shipping: next, events, updatedAt: new Date() }).where(eq(S.id, sendId));
+  if (v.status === "shipped" && was === "preparing") {
+    const link = trackUrl(next.carrier, next.tracking);
+    await post({ creatorId: s.cid, sendId, kind: "shipped", to: s.email, subject: `Your product is on its way: ${s.title}`, button: "See the brief",
+      lines: [`Hi ${s.name.split(" ")[0]},`, `${brand.name} sent your product for “${s.title}”.`, ...(next.tracking ? [`${next.carrier ? `${next.carrier} · ` : ""}Tracking number: ${next.tracking}`] : []), ...(link ? [`Track it: ${link}`] : [])] });
+  }
+  return true;
+}
+
 // ------------------------------------------------------------------ content to review
 export type ContentRow = UploadView & { sendId: string; sendStatus: SendStatus; briefId: string; brief: string; deliverable: string; creator: string; sample: boolean };
 export async function listContent(brandId: string): Promise<ContentRow[]> {
@@ -221,20 +252,26 @@ export async function reviewUpload(brand: Brand, member: { id: string; name: str
 }
 
 // ------------------------------------------------------------------ the creator's side
-export type MyBrief = { sendId: string; title: string; brand: string; product: string | null; status: SendStatus; fee: number | null; currency: string; due: string | null; tone: string | null; image: string | null; hook: string | null; at: Date };
+export type MyBrief = { sendId: string; title: string; brand: string; product: string | null; status: SendStatus; fee: number | null; currency: string; due: string | null; tone: string | null; image: string | null; hook: string | null; at: Date; shipping: ShipStatus | null };
+/** Where the product is for a creator who has accepted a brief that ships one; null when nothing is sent. */
+const shipOf = (ships: boolean, status: SendStatus, shipping: Shipping | null): ShipStatus | null => (!ships || status === "sent" || status === "opened" || status === "declined" ? null : shipping?.status ?? "preparing");
 export async function myBriefs(creatorId: string): Promise<MyBrief[]> {
-  const rows = await db.select({ sendId: S.id, title: BR.title, brand: schema.brands.name, body: BR.body, terms: BR.terms, ad: BR.ad, status: S.status, fee: S.fee, at: S.createdAt })
+  const rows = await db.select({ sendId: S.id, title: BR.title, brand: schema.brands.name, body: BR.body, terms: BR.terms, ad: BR.ad, status: S.status, fee: S.fee, at: S.createdAt, shipping: S.shipping })
     .from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(schema.brands, eq(schema.brands.id, BR.brandId)).where(eq(S.creatorId, creatorId)).orderBy(desc(S.createdAt));
-  return rows.map((r) => ({ sendId: r.sendId, title: r.title, brand: r.brand, product: r.body.product?.name ?? null, status: r.status, fee: r.fee ?? r.terms.fee, currency: r.terms.currency, due: r.terms.due, tone: r.ad?.tone ?? null, image: r.ad?.image ?? null, hook: r.body.hooks[0] || null, at: r.at }));
+  return rows.map((r) => ({ sendId: r.sendId, title: r.title, brand: r.brand, product: r.body.product?.name ?? null, status: r.status, fee: r.fee ?? r.terms.fee, currency: r.terms.currency, due: r.terms.due, tone: r.ad?.tone ?? null, image: r.ad?.image ?? null, hook: r.body.hooks[0] || null, at: r.at, shipping: shipOf(r.terms.ships, r.status, r.shipping ?? null) }));
 }
 
 /** What a creator sees of the ad the brief is modelled on: the video and what it says — never who ran it. */
 export type CreatorRef = { format: RefAd["format"]; image: string | null; video: string | null; transcript: string | null; hook: string | null; tone: string | null; kinds: string[] };
-export type MySend = { sendId: string; status: SendStatus; fee: number | null; title: string; brand: string; brandId: string; body: BriefBody; terms: BriefTerms; ref: CreatorRef | null; uploads: UploadView[]; events: SendEvent[] };
+export type MySend = {
+  sendId: string; status: SendStatus; fee: number | null; title: string; brand: string; brandId: string; body: BriefBody; terms: BriefTerms; ref: CreatorRef | null; uploads: UploadView[]; events: SendEvent[];
+  shipping: Shipping | null; // null when no product is sent, or not yet accepted
+  agreement: Agreement | null; address: string | null;
+};
 export async function mySend(creatorId: string, sendId: string, opened = false): Promise<MySend | null> {
   if (!/^[0-9a-f-]{36}$/i.test(sendId)) return null;
-  const [r] = await db.select({ sendId: S.id, status: S.status, fee: S.fee, events: S.events, title: BR.title, body: BR.body, terms: BR.terms, ad: BR.ad, brand: schema.brands.name, brandId: schema.brands.id })
-    .from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(schema.brands, eq(schema.brands.id, BR.brandId)).where(and(eq(S.id, sendId), eq(S.creatorId, creatorId))).limit(1);
+  const [r] = await db.select({ sendId: S.id, status: S.status, fee: S.fee, events: S.events, shipping: S.shipping, agreement: S.agreement, address: C.address, title: BR.title, body: BR.body, terms: BR.terms, ad: BR.ad, brand: schema.brands.name, brandId: schema.brands.id })
+    .from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(schema.brands, eq(schema.brands.id, BR.brandId)).innerJoin(C, eq(C.id, S.creatorId)).where(and(eq(S.id, sendId), eq(S.creatorId, creatorId))).limit(1);
   if (!r) return null;
   let status = r.status, events = r.events;
   if (opened && status === "sent") {
@@ -245,15 +282,37 @@ export async function mySend(creatorId: string, sendId: string, opened = false):
   return {
     sendId: r.sendId, status, fee: r.fee ?? r.terms.fee, title: r.title, brand: r.brand, brandId: r.brandId, body: r.body, terms: r.terms, events,
     ref: a ? { format: a.format, image: a.image, video: a.video, transcript: a.transcript, hook: a.hook, tone: a.tone ?? null, kinds: a.kinds } : null,
-    uploads: await latestUploads([sendId]),
+    uploads: await latestUploads([sendId]), agreement: r.agreement ?? null, address: r.address,
+    shipping: shipOf(r.terms.ships, status, r.shipping ?? null) ? r.shipping ?? { status: "preparing", carrier: null, tracking: null, shippedAt: null, deliveredAt: null } : null,
   };
 }
 
-export async function respond(creatorId: string, sendId: string, accept: boolean): Promise<boolean> {
+export async function decline(creatorId: string, sendId: string): Promise<boolean> {
   const [s] = await db.select({ status: S.status, events: S.events }).from(S).where(and(eq(S.id, sendId), eq(S.creatorId, creatorId))).limit(1);
   if (!s || !["sent", "opened"].includes(s.status)) return false;
-  const kind = accept ? "accepted" : "declined";
-  await db.update(S).set({ status: kind, events: [...s.events, { at: now(), kind }], updatedAt: new Date() }).where(eq(S.id, sendId));
+  await db.update(S).set({ status: "declined", events: [...s.events, { at: now(), kind: "declined" }], updatedAt: new Date() }).where(eq(S.id, sendId));
+  return true;
+}
+
+/**
+ * Accepting a brief is signing its agreement: the terms as they stand are kept on the brief with the creator's typed name and the
+ * time. Someone who accepted before agreements existed signs the same way, without changing where they are.
+ */
+export async function sign(creatorId: string, sendId: string, name: string, ip: string | null): Promise<boolean> {
+  const [s] = await db.select({ status: S.status, events: S.events, fee: S.fee, agreement: S.agreement, title: BR.title, body: BR.body, terms: BR.terms, brand: schema.brands.name })
+    .from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(schema.brands, eq(schema.brands.id, BR.brandId)).where(and(eq(S.id, sendId), eq(S.creatorId, creatorId))).limit(1);
+  if (!s || s.agreement || s.status === "declined") return false;
+  const agreement: Agreement = { name: name.trim().slice(0, 80), at: now(), lines: agreementLines(s.brand, s.title, s.body, s.terms, s.fee ?? s.terms.fee), ip };
+  const fresh = s.status === "sent" || s.status === "opened";
+  await db.update(S).set({ agreement, ...(fresh ? { status: "accepted" as const } : {}), events: [...s.events, { at: now(), kind: fresh ? "accepted" : "signed" }], updatedAt: new Date() }).where(eq(S.id, sendId));
+  return true;
+}
+
+/** The creator says the product arrived. */
+export async function received(creatorId: string, sendId: string): Promise<boolean> {
+  const [s] = await db.select({ events: S.events, shipping: S.shipping }).from(S).where(and(eq(S.id, sendId), eq(S.creatorId, creatorId))).limit(1);
+  if (!s || s.shipping?.status !== "shipped") return false;
+  await db.update(S).set({ shipping: { ...s.shipping, status: "delivered", deliveredAt: now() }, events: [...s.events, { at: now(), kind: "delivered", note: "Creator has it" }], updatedAt: new Date() }).where(eq(S.id, sendId));
   return true;
 }
 

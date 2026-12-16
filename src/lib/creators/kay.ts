@@ -163,11 +163,12 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
   const [b] = await db.select({ id: BR.id, title: BR.title, body: BR.body, terms: BR.terms }).from(BR).where(and(eq(BR.id, briefId), eq(BR.brandId, brandId))).limit(1);
   if (!b) return null;
   const body = b.body as BriefBody, terms = b.terms as BriefTerms;
-  const sends = await db.select({ id: SD.id, status: SD.status, fee: SD.fee, name: CR.name, email: CR.email, handles: CR.handles }).from(SD).innerJoin(CR, eq(CR.id, SD.creatorId)).where(eq(SD.briefId, briefId));
+  const sends = await db.select({ id: SD.id, status: SD.status, fee: SD.fee, shipping: SD.shipping, agreement: SD.agreement, name: CR.name, email: CR.email, handles: CR.handles }).from(SD).innerJoin(CR, eq(CR.id, SD.creatorId)).where(eq(SD.briefId, briefId));
   const ups = sends.length
     ? await db.select({ id: UP.id, sendId: UP.sendId, name: UP.name, status: UP.status }).from(UP).where(sql`${UP.sendId} in (${sql.join(sends.map((s) => sql`${s.id}::uuid`), sql`, `)})`).orderBy(desc(UP.createdAt))
     : [];
-  const laneOf = (s: SendStatus): BoardPerson["lane"] => (s === "declined" ? null : s === "sent" || s === "opened" ? "outreach" : s === "accepted" ? (terms.ships ? "seed" : "contract") : "review");
+  // Accepted: waiting on a signature first, then on the product until it arrives, then on the video.
+  const laneOf = (s: SendStatus, signed: boolean, delivered: boolean): BoardPerson["lane"] => (s === "declined" ? null : s === "sent" || s === "opened" ? "outreach" : s === "accepted" ? (!signed ? "contract" : terms.ships && !delivered ? "seed" : "review") : "review");
   return {
     brief: { id: b.id, title: b.title, hooks: body.hooks.filter((h) => h.trim()), usage: terms.usage, usageDays: terms.usageDays },
     people: sends.map((s) => {
@@ -175,7 +176,7 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
       const funnel: Funnel = s.status === "declined" ? "closed" : s.status === "sent" || s.status === "opened" ? "awaiting_reply" : s.status === "accepted" ? "accepted" : "posted";
       return {
         id: s.id, name: s.name, handle: top ? `@${top.handle}` : s.email, followers: top?.followers != null ? followers(top.followers) : "—", fee: usd(s.fee ?? terms.fee),
-        status: SEND[s.status].label, tone: SEND[s.status].tone, lane: laneOf(s.status),
+        status: SEND[s.status].label, tone: SEND[s.status].tone, lane: laneOf(s.status, Boolean(s.agreement), s.shipping?.status === "delivered"),
         funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0,
       };
     }),

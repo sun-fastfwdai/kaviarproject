@@ -46,6 +46,12 @@ export async function viewLink(path: string): Promise<string> {
   return `${s.url}/storage/v1${signedURL}`;
 }
 
+/** Take a stored file away. */
+export async function removeStored(path: string): Promise<void> {
+  if (!storage()) return;
+  await sb(`object/${BUCKET}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [path] }) }).catch(() => undefined);
+}
+
 /** A second copy of a stored file, at another path. */
 export async function copyStored(from: string, to: string): Promise<boolean> {
   const r = await sb("object/copy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bucketId: BUCKET, sourceKey: from, destinationKey: to }) });
