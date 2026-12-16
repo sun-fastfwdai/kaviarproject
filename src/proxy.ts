@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { teamDoor } from "@/lib/door";
 
-const PUBLIC = [/^\/$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/agency\/(login|join)(\/|$)/, /^\/creator\/login(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//, /^\/api\/mail\/gmail-push$/, /^\/api\/auth\/oauth\/google(\/|$)/];
+const PUBLIC = [/^\/$/, /^\/ko(\/|$)/, /^\/for\//, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/agency\/(login|join)(\/|$)/, /^\/creator\/(login|join)(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//, /^\/api\/mail\/gmail-push$/, /^\/api\/auth\/oauth\/google(\/|$)/];
 
 /** Optimistic gate only: real checks happen next to the data (requireMember). */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+  // A first visit from a browser set to Korean opens the Korean home page. After that the visitor's own choice (the language switch) holds.
+  if (pathname === "/" && !req.cookies.has("kv_lang") && /^ko\b/i.test(req.headers.get("accept-language") ?? "")) return NextResponse.redirect(new URL("/ko", req.url));
   if (PUBLIC.some((r) => r.test(pathname)) || pathname === teamDoor()) return NextResponse.next();
   // The creator portal has its own sign-in: a creator's cookie opens only /creator, and never anything else.
   if (/^\/creator(\/|$)/.test(pathname)) return req.cookies.has("kv_creator") ? NextResponse.next() : NextResponse.redirect(new URL("/creator/login", req.url));

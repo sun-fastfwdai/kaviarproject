@@ -36,6 +36,7 @@ export async function resolveGoogleMember(identity: Identity, state: GoogleLogin
   }
   if (!member) {
     if (!identity.emailVerified) throw new Error("Google hasn’t verified this email.");
+    if (!state.code && (state.from === "portal" || state.from === "agency")) throw new Error("There’s no account for this Google email yet. Create one first.");
     if (!state.code) throw new Error("There’s no Kaviar account for this Google email. Use an invite to create one.");
     const [invite] = await db
       .update(schema.invites)

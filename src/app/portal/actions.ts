@@ -1,15 +1,12 @@
 "use server";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { hashPassword, sha256, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession, getMember } from "@/lib/auth";
-import { slugify } from "@/lib/format";
 import { toUrl } from "@/lib/ai/site";
-import { freshScan, runScan } from "@/lib/portal/scan";
-import type { BrandPortal } from "@/lib/db/schema";
+import { newBrand } from "@/lib/portal/new-brand";
 
 export type PortalState = { error?: string; email?: string; name?: string; brand?: string; website?: string; other?: "agency"; at?: number } | undefined;
 
@@ -35,18 +32,6 @@ const Join = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
   password: z.string().min(10, "Use at least 10 characters"),
 });
-
-async function freeSlug(name: string) {
-  const base0 = slugify(name).slice(0, 40) || "brand";
-  // Words the portal uses as pages can't be a brand's address.
-  const base = ["login", "join", "setup", "start", "api"].includes(base0) ? `${base0}-brand` : base0;
-  for (let n = 1; n < 100; n++) {
-    const slug = n === 1 ? base : `${base}-${n}`;
-    const [hit] = await db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.slug, slug)).limit(1);
-    if (!hit) return slug;
-  }
-  return `${base}-${Date.now().toString(36)}`;
-}
 
 /**
  * Creates a brand account. Without a code a new brand signs itself up; with one it joins the brand the invite was made for
@@ -79,11 +64,8 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
 
   const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: "brand", passwordHash: await hashPassword(p.data.password) }).returning({ id: schema.members.id });
   if (!brandId) {
-    const portal: BrandPortal = { signup: { at: new Date().toISOString(), by: p.data.name, invited: Boolean(code) }, ...(site ? { scan: freshScan(site.origin) } : {}) };
-    const [b] = await db.insert(schema.brands).values({ slug: await freeSlug(p.data.brand!), name: p.data.brand!, website: site?.origin ?? null, createdBy: m.id, portal }).returning({ id: schema.brands.id, slug: schema.brands.slug });
+    const b = await newBrand({ name: p.data.brand!, site: site?.origin ?? null, memberId: m.id, by: p.data.name, invited: Boolean(code) });
     brandId = b.id; setup = b.slug;
-    // After the account is made, Cleo checks the website: what the brand is, its products (Shopify or not), photos, voice and socials.
-    if (site) { const id = b.id, name = p.data.brand!, origin = site.origin; after(() => runScan(id, name, origin, { setCurrency: true }).catch((e) => console.error("scan", (e as Error).message))); }
   }
   await db.insert(schema.memberBrands).values({ memberId: m.id, brandId });
   await createSession(m.id);

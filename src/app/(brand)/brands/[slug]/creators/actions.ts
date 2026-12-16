@@ -8,7 +8,7 @@ import { copyAsAd, publishUgcAd, removeUgcAd } from "@/lib/creators/ugc";
 import { addInfluencer, assignBrief, createKayCampaign } from "@/lib/creators/kay";
 import { queueCampaignReply } from "@/lib/mail/campaign";
 import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from "@/lib/creators/workflow";
-import { confirmCampaignBrief, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
+import { confirmCampaignBrief, listCampaign, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
 import { creatorDetail, enlist } from "@/lib/creators/pool";
@@ -209,6 +209,14 @@ export async function confirmBriefAction(slug: string, campaignId: string, v: { 
   const { brand } = await ctx(slug);
   if (!Offer.safeParse(v.offer).success) return { error: "Pick how you’ll work with creators." };
   const r = await confirmCampaignBrief(brand.id, campaignId, v);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+
+/** Show the campaign on the public creators page, where anyone can apply. */
+export async function listCampaignAction(slug: string, campaignId: string, on: boolean): Promise<{ ok: true } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const r = await listCampaign(brand.id, campaignId, on);
   if ("ok" in r) fresh(slug);
   return r;
 }

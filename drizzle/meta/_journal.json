@@ -288,6 +288,13 @@
       "when": 1797350000000,
       "tag": "0035_google_login_catchup",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797360000000,
+      "tag": "0036_open_campaigns",
+      "breakpoints": true
     }
   ]
 }

@@ -20,12 +20,6 @@
 .pt-cost + .pt-cost { border-top: 1px solid var(--line); }
 
 /* Brand sign-in and sign-up: one small card, nothing else. */
-.pt-auth { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 32px 16px; background: var(--tray); }
-.pt-auth-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 24px; padding: 28px; border-radius: 16px; background: #fff; border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(18,18,18,0.06); }
-.pt-auth .input { height: 42px; background: #fff; }
-.pt-auth .input button { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: var(--ink-3); }
-.pt-auth .btn.lg { width: 100%; height: 44px; justify-content: center; }
-.pt-auth .pt-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
 /* Cleo's chat: dots while she starts, a soft caret while words stream in. */
 .pt-say { white-space: pre-wrap; overflow-wrap: anywhere; }

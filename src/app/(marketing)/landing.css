@@ -1,7 +1,0 @@
-/* The privacy page: same tokens as the app (globals.css), laid out for every screen size. */
-.lp { background: var(--page); color: var(--ink); min-height: 100dvh; overflow-x: clip; }
-.lp-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 24px; }
-.lp p { text-wrap: pretty; }
-.lp-nav { position: sticky; top: 0; z-index: 20; background: rgba(243, 242, 239, 0.92); backdrop-filter: blur(8px); }
-.lp-nav .lp-wrap { height: 64px; display: flex; align-items: center; gap: 28px; }
-.lp-foot { padding: 40px 0 56px; border-top: 1px solid var(--line); }

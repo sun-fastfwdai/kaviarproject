@@ -11,7 +11,7 @@ import type { Handle } from "./types";
 const C = schema.creators;
 export type CreatorRow = {
   id: string; name: string; email: string; niche: string | null; country: string | null; handles: Handle[]; rate: number | null; address: string | null;
-  sample: boolean; invited: boolean; seenAt: Date | null; active: number; approved: number;
+  sample: boolean; invited: boolean; applied: boolean; seenAt: Date | null; active: number; approved: number;
 };
 
 const ig = (handle: string, followers: number): Handle => ({ platform: "instagram", handle, followers });
@@ -54,7 +54,7 @@ export async function listCreators(): Promise<CreatorRow[]> {
   await ensureSample();
   const rows = await db.select({
     id: C.id, name: C.name, email: C.email, niche: C.niche, country: C.country, handles: C.handles, rate: C.rate, address: C.address, sample: C.isSample,
-    invited: sql<boolean>`${C.passwordHash} is not null`, seenAt: C.seenAt,
+    invited: sql<boolean>`${C.passwordHash} is not null`, applied: sql<boolean>`${C.appliedAt} is not null`, seenAt: C.seenAt,
     active: sql<number>`(select count(*)::int from creator_sends s where s.creator_id = ${C.id} and s.status not in ('declined', 'approved'))`,
     approved: sql<number>`(select count(*)::int from creator_sends s where s.creator_id = ${C.id} and s.status = 'approved')`,
   }).from(C).orderBy(C.isSample, desc(C.createdAt), C.name);

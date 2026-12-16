@@ -121,7 +121,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
               <div key={c.id} className="hv" role="button" tabIndex={0} onClick={() => open(c)} onKeyDown={(e) => { if (e.key === "Enter") open(c); }} style={{ display: "grid", gridTemplateColumns: source === "roster" ? COLS : source === "affiliate" ? AFF : RICH, gap: 10, padding: "0 12px", minHeight: 56, alignItems: "center", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
                 <span className="row g10" style={{ minWidth: 0 }}>
                   <span className="av l" style={{ background: HUES[i % HUES.length] }}>{initials(c.name)}</span>
-                  <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}</span><span className="xs i3 ell">{c.handles[0] ? `@${c.handles[0].handle}` : c.email || "No email"}</span></span>
+                  <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}{c.applied && !c.active && !c.approved && <span className="pill blue" style={{ height: 18, fontSize: 10.5 }}>Applied</span>}</span><span className="xs i3 ell">{c.handles[0] ? `@${c.handles[0].handle}` : c.email || "No email"}</span></span>
                 </span>
                 <span className="sm i2 ell">{c.niche ?? "—"}</span>
                 <span className="sm i2 ell">{c.place || c.country || "—"}</span>

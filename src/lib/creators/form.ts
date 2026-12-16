@@ -39,7 +39,7 @@ export type BriefInput = {
   fee: number | null;
 };
 
-export type BriefView = BriefInput & { ready: boolean; due: string | null; formPath: string | null };
+export type BriefView = BriefInput & { ready: boolean; due: string | null; formPath: string | null; listed: boolean };
 
 type Copy = { title: string; memo: string; notes: string; brand: string; product: string; writtenAt: string };
 
@@ -77,7 +77,7 @@ export async function getCampaignBrief(brandId: string, campaignId: string): Pro
   const campaign = await owned(brandId, campaignId);
   if (!campaign) return null;
   const [brief] = await db.select().from(B).where(eq(B.campaignId, campaignId)).limit(1);
-  const [form] = await db.select({ token: F.token }).from(F).where(eq(F.campaignId, campaignId)).limit(1);
+  const [form] = await db.select({ token: F.token, listed: F.listed }).from(F).where(eq(F.campaignId, campaignId)).limit(1);
   const pay = brief?.compensation as { fee?: number | null; offer?: OfferKind } | null;
   const time = brief?.timeline as { due?: string; weeks?: number } | null;
   const product = (brief?.productInfo as { name?: string } | null)?.name ?? "";
@@ -93,7 +93,15 @@ export async function getCampaignBrief(brandId: string, campaignId: string): Pro
     offer: offer === "paid" || offer === "paid_affiliate" || offer === "gifted" ? offer : "gifted",
     fee: pay?.fee ?? null,
     formPath: form ? publicFormPath(form.token) : null,
+    listed: form?.listed ?? false,
   };
+}
+
+/** Put a confirmed campaign on the public creators page, or take it off. Applying there changes nothing by itself: the team still picks who gets the product. */
+export async function listCampaign(brandId: string, campaignId: string, on: boolean): Promise<{ ok: true } | { error: string }> {
+  if (!(await owned(brandId, campaignId))) return { error: "That campaign is not on this brand." };
+  const hit = await db.update(F).set({ listed: on, updatedAt: new Date() }).where(eq(F.campaignId, campaignId)).returning({ id: F.id });
+  return hit.length ? { ok: true } : { error: "Confirm the brief first." };
 }
 
 /** Write the brief columns and the intake snapshot. Does not open the form. */
