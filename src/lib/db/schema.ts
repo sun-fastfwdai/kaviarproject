@@ -82,6 +82,31 @@ export type BrandPortal = {
   signup?: { at: string; by: string; invited: boolean }; // the brand created itself in the brand portal
   scan?: import("../portal/scan").Scan; // what Cleo found on the website when the brand joined
   onboarded?: { at: string; by: string }; // finished or skipped the setup steps
+  dropship?: Dropship;
+};
+
+/** Extra columns from the universal retail linesheet. The row's name, SKU, prices and main image stay in their own columns. */
+export type ProductSheet = {
+  brand?: string | null; department?: string | null; subcategory?: string | null; size?: string | null; scent?: string | null;
+  keyIngredients?: string | null; ingredients?: string | null; howTo?: string | null; origin?: string | null;
+  dimensions?: string | null; shipSpeed?: string | null; images?: string | null;
+};
+export type DropshipStage = "approved" | "in-review" | "live";
+export type DropshipEvent = { at: string; by: string; kind: "started" | "profile" | "linesheet" | "submitted" | "approved" | "progress"; note?: string };
+export type DropshipProfile = {
+  legalName: string; headquarters: string; contactName: string; contactEmail: string; contactPhone: string;
+  categories: string[]; description: string;
+};
+/** Online-retailer onboarding. The team reads this on the brand's own page and approves it there. */
+export type Dropship = {
+  program: "online-retailer";
+  status: "draft" | "submitted" | "approved";
+  stage?: DropshipStage; // set by the team after approval
+  profile?: DropshipProfile;
+  submittedAt?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  events: DropshipEvent[];
 };
 export type Provider = "shopify" | "meta" | "google"; // google: Search Console, read-only
 export type ConnectionStatus = "connected" | "choose_account" | "needs_reauth" | "disconnected" | "sample";
@@ -404,6 +429,14 @@ export const brandProducts = pgTable(
     wholesale: money("wholesale"),
     retail: money("retail"),
     stock: integer("stock"),
+    description: text("description"),
+    category: text("category"),
+    casePack: integer("case_pack"),
+    moq: integer("moq"),
+    leadTimeDays: integer("lead_time_days"),
+    shipFrom: text("ship_from"),
+    weightG: integer("weight_g"),
+    sheet: jsonb("sheet").$type<ProductSheet>(), // the retail linesheet fields that are not their own columns
     variantId: gid("variant_id"), // the Shopify variant with the same SKU, when there is one
     source: text("source").notNull(), // line sheet | website | typed
     file: text("file"),

@@ -14,14 +14,20 @@ import { platformOf, shownHandle } from "@/lib/portal/socials";
 import { Costs, LineSheet, MaterialsRows, Socials, type PortalCtx } from "../../[slug]/ui";
 import { SocialMark } from "../../[slug]/social-mark";
 import { EditProduct } from "../../[slug]/product-edit";
-import { askIris, checkSite, finishSetup, importFound, keepPhotos, saveBasics, saveVoice } from "../../[slug]/actions";
+import type { Dropship } from "@/lib/db/schema";
+import type { DropshipProduct } from "@/lib/portal/dropship";
+import { askIris, checkSite, chooseDropship, finishSetup, importFound, keepPhotos, saveBasics, saveVoice } from "../../[slug]/actions";
+import { ProfileStep, RetailerIntro, RetailerReview } from "./retailer";
 
-type Source = "shopify" | "website";
-type Props = PortalCtx & { step: number; products: { total: number; top: ProductRow[] }; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "connected" | "error" | null };
+type Source = "shopify" | "website" | "retailer";
+type Props = PortalCtx & { step: number; products: { total: number; top: ProductRow[] }; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "connected" | "error" | null; drop: Dropship | null; sheet: DropshipProduct[] };
 
-const STEPS: [string, string][] = [
+const STORE_STEPS: [string, string][] = [
   ["Source", "Shopify or website"], ["Line sheet", "Products, costs and prices"], ["Brand basics", "Name, category, currency"], ["Brand assets", "Logo, brand book, photos"],
   ["Brand voice", "Iris studies the brand"], ["Review", "Confirm and start"],
+];
+const RETAIL_STEPS: [string, string][] = [
+  ["Source", "Online Retail"], ["Brand profile", "Who the brand is"], ["Linesheet", "Products retailers need"], ["Review", "Submit for approval"],
 ];
 const SCOPE_TEXT: Record<string, [string, string]> = {
   read_orders: ["Read orders", "Sales and where each order came from. Never edits orders."],
@@ -69,8 +75,13 @@ export function SetupWizard(p: Props) {
   const [rechecking, recheck] = useTransition();
   const checking = Boolean(scan && [scan.info, scan.products, scan.photos, scan.logo ?? { status: "done" }, scan.voice].some((x) => x?.status === "running"));
   const finish = () => startLeave(async () => { await finishSetup(slug); });
+  const retail = p.drop?.program === "online-retailer";
+  const STEPS = retail ? RETAIL_STEPS : STORE_STEPS;
   const has = (k: Step["key"]) => Boolean(p.list.find((s) => s.key === k)?.done);
-  const doneSteps = [Boolean(p.shopify.connected || scan?.products.imported || (scan && scan.products.status !== "running")), has("products") && has("costs"), Boolean(p.category || scan?.info.category), has("materials"), has("voice"), false];
+  const profileDone = Boolean(p.drop?.profile?.legalName && p.drop.profile.contactEmail && p.drop.profile.description && p.drop.profile.categories.length);
+  const doneSteps = retail
+    ? [true, profileDone, p.sheet.length > 0, p.drop?.status === "submitted"]
+    : [Boolean(p.shopify.connected || scan?.products.imported || (scan && scan.products.status !== "running")), has("products") && has("costs"), Boolean(p.category || scan?.info.category), has("materials"), has("voice"), false];
 
   return (
     <div className="sheet" style={{ margin: 0 }}>
@@ -83,7 +94,7 @@ export function SetupWizard(p: Props) {
         </nav>
         <div className="fill" />
         <span className="row g6 xs i3"><Icon name="check-circle" size={14} color="#1F8A5B" />Saved as you go · you can leave and come back</span>
-        <button className="btn quiet sm" disabled={leaving} onClick={finish}>Skip to Today</button>
+        {!retail && <button className="btn quiet sm" disabled={leaving} onClick={finish}>Skip to Today</button>}
       </header>
 
       <div className="row fill stretch" style={{ minHeight: 0 }}>
@@ -126,11 +137,17 @@ export function SetupWizard(p: Props) {
         <section className="scroll" style={{ background: "var(--sheet)" }}>
           <div className="col g20" style={{ maxWidth: 940, margin: "0 auto", padding: "32px 40px" }}>
             {step === 1 && <SourceStep {...p} host={host} />}
-            {step === 2 && <SheetStep {...p} />}
-            {step === 3 && <BasicsStep {...p} onDone={() => go(4)} />}
-            {step === 4 && <AssetsStep {...p} host={host} />}
-            {step === 5 && <VoiceStep {...p} onDone={() => go(6)} />}
-            {step === 6 && <ReviewStep {...p} />}
+            {retail ? <>
+              {step === 2 && <ProfileStep slug={slug} brand={p.brand} website={p.website} profile={p.drop?.profile} logos={p.files.logos} onDone={() => go(3)} />}
+              {step === 3 && <SheetStep {...p} retail />}
+              {step === 4 && p.drop && <RetailerReview slug={slug} brand={p.brand} website={p.website} drop={p.drop} products={p.sheet} submitted={p.drop.status === "submitted"} profileHref={`/portal/setup/${slug}?step=2`} linesheetHref={`/portal/setup/${slug}?step=3`} />}
+            </> : <>
+              {step === 2 && <SheetStep {...p} />}
+              {step === 3 && <BasicsStep {...p} onDone={() => go(4)} />}
+              {step === 4 && <AssetsStep {...p} host={host} />}
+              {step === 5 && <VoiceStep {...p} onDone={() => go(6)} />}
+              {step === 6 && <ReviewStep {...p} />}
+            </>}
           </div>
         </section>
       </div>
@@ -138,16 +155,24 @@ export function SetupWizard(p: Props) {
       <footer className="row g12" style={{ height: 64, flexShrink: 0, padding: "0 20px", borderTop: "1px solid var(--line)" }}>
         <Footer {...p} host={host} />
         {step > 1 && <Link className="btn" href={`/portal/setup/${slug}?step=${step - 1}`}><Icon name="arrow-l" size={13} />Back</Link>}
-        {step === 3 || step === 5 ? <button className="btn dark" form={`step-${step}`}>Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
+        {retail && step === 2 ? <button className="btn dark" form="retail-profile">Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
+          : !retail && (step === 3 || step === 5) ? <button className="btn dark" form={`step-${step}`}>Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
           : step < STEPS.length ? <button className="btn dark" onClick={() => go(step + 1)}>Continue<Icon name="arrow-r" size={13} color="#fff" /></button>
+          : retail ? null
           : <button className="btn dark" disabled={leaving} onClick={finish}>{leaving ? "Opening…" : "Open Today"}<Icon name="arrow-r" size={13} color="#fff" /></button>}
       </footer>
     </div>
   );
 }
 
-function Footer({ step, scan, host, shopify, products, noCost }: Props & { host: string | null }) {
+function Footer({ step, scan, host, shopify, products, noCost, drop }: Props & { host: string | null }) {
   const running = scan && [scan.info, scan.products, scan.photos, scan.voice].some((x) => x?.status === "running");
+  if (drop?.program === "online-retailer") {
+    if (step === 1) return <Says>Online Retail is where your catalog goes to stores. Kaviar reviews it before anything goes live.</Says>;
+    if (step === 2) return <Says>Retailers need the legal name, a contact, and what you sell.</Says>;
+    if (step === 3) return <Says>One row per product. Prices, images, case pack, MOQ, and lead time are what reviewers look for.</Says>;
+    return <Says>{drop.status === "submitted" ? "This is with Kaviar. You can still update it." : "Submit when the profile and at least one product are in."}</Says>;
+  }
   if (step === 1) {
     if (shopify.connected) return <Says>Shopify is connected. Products, stock and orders keep coming in by themselves.</Says>;
     if (running) return <Says>I’m checking {host} — products, photos, voice and socials. It takes about a minute.</Says>;
@@ -168,27 +193,39 @@ function Footer({ step, scan, host, shopify, products, noCost }: Props & { host:
 
 function SourceStep(p: Props & { host: string | null }) {
   const { scan, host } = p;
-  // Cleo's pick: Shopify when the site is a Shopify store, otherwise the website.
-  const detected: Source | null = p.shopify.connected || scan?.products.shopify ? "shopify" : scan && scan.products.status !== "running" ? "website" : null;
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  // Cleo's pick: Shopify when the site is a Shopify store, otherwise the website. Online retailer stays selected once chosen.
+  const detected: Source | null = p.drop?.program === "online-retailer" ? "retailer" : p.shopify.connected || scan?.products.shopify ? "shopify" : scan && scan.products.status !== "running" ? "website" : null;
   const [picked, setPicked] = useState<Source | null>(null);
   const source: Source = picked ?? detected ?? "website";
+  const pick = (next: Source) => {
+    setPicked(next);
+    start(async () => {
+      await chooseDropship(p.slug, next === "retailer" ? "online-retailer" : "store");
+      router.refresh();
+    });
+  };
   return (
     <>
       <div className="col g8">
         <span className="eyebrow">Step 1 · Source</span>
         <h1 className="h1">Where does {p.brand} sell today?</h1>
-        <p className="lead">{host ? `Cleo checked ${host} and picked the likely one.` : "Shopify or your website."}</p>
+        <p className="lead">{source === "retailer" ? "Sell through online retailers. Kaviar reviews the catalog first." : host ? `Cleo checked ${host} and picked the likely one.` : "Shopify, your website, or online retailers."}</p>
       </div>
       {p.notice === "connected" && <div className="notice green">Shopify connected · products are coming in</div>}
       {p.notice === "error" && <div className="notice red">Shopify didn’t connect. Try again.</div>}
-      <div className="row g12 stretch">
-        <Choice on={source === "shopify"} found={detected === "shopify" ? (p.shopify.connected ? "Connected" : "Detected") : null} onClick={() => setPicked("shopify")} icon={<ShopifyLogo size={20} />} title="Connect Shopify store"
+      <div className="row g12 stretch" style={{ flexWrap: "wrap" }}>
+        <Choice on={source === "shopify"} found={detected === "shopify" ? (p.shopify.connected ? "Connected" : "Detected") : null} onClick={() => pick("shopify")} icon={<ShopifyLogo size={20} />} title="Connect Shopify store"
           body="You sell on Shopify. Connect through the Kaviar app; products, stock and orders stay in sync." foot={[tag("About 2 min"), tag("Read-only")]} />
-        <Choice on={source === "website"} found={detected === "website" ? "Detected" : null} onClick={() => setPicked("website")} icon={<Icon name="globe" size={19} color="#55534F" />} title="Import from website"
+        <Choice on={source === "website"} found={detected === "website" ? "Detected" : null} onClick={() => pick("website")} icon={<Icon name="globe" size={19} color="#55534F" />} title="Import from website"
           body="Cafe24, imweb, WooCommerce or any site. Cleo reads your products and photos from it." foot={[tag("About 1 min"), tag("Cafe24 · imweb · Custom")]} />
+        <Choice on={source === "retailer"} found={p.drop?.status === "submitted" ? "Submitted" : p.drop ? "Started" : null} onClick={() => pick("retailer")} icon={<Icon name="store" size={19} color="#55534F" />} title="Online Retail"
+          body="Sell across retailers. Kaviar reviews your brand and linesheet before products go live." foot={[tag("Approval required"), tag("Linesheet")]} />
       </div>
+      {busy && <span className="xs i3">Saving…</span>}
 
-      <div className="card" style={{ flexDirection: "row", alignItems: "stretch" }}>
+      {source === "retailer" ? <RetailerIntro /> : <div className="card" style={{ flexDirection: "row", alignItems: "stretch" }}>
         <div className="col g12 fill" style={{ padding: 18, minWidth: 0 }}>
           {source === "shopify" && <ShopifyPanel {...p} />}
           {source === "website" && <WebsitePanel {...p} />}
@@ -213,7 +250,7 @@ function SourceStep(p: Props & { host: string | null }) {
             </> : <span className="xs i3">Add your website and Cleo checks it — products, photos, voice and socials.</span>}
           </>}
         </div>
-      </div>
+      </div>}
     </>
   );
 }
@@ -324,11 +361,12 @@ function WebsitePanel(p: Props & { host: string | null }) {
   </>;
 }
 
-function SheetStep(p: Props) {
+function SheetStep(p: Props & { retail?: boolean }) {
   const [sheet, setSheet] = useState(false);
   const [costs, setCosts] = useState(false);
   return <>
-    <div className="col g8"><span className="eyebrow">Step 2 · Line sheet</span><h1 className="h1">Products, costs and prices</h1></div>
+    <div className="col g8"><span className="eyebrow">{p.retail ? "Step 3 · Linesheet" : "Step 2 · Line sheet"}</span><h1 className="h1">{p.retail ? "Products retailers need" : "Products, costs and prices"}</h1>
+      {p.retail && <p className="lead">Download the template or upload the sheet you already use. Kaviar maps the columns before anything is saved.</p>}</div>
     <div className="card" style={{ flexDirection: "row", alignItems: "stretch" }}>
       <div className="col g12 fill" style={{ padding: 18, minWidth: 0 }}><SheetPanel {...p} onSheet={() => setSheet(true)} onCosts={() => setCosts(true)} /></div>
       <div className="col g8" style={{ width: 300, flexShrink: 0, borderLeft: "1px solid var(--line)", padding: 18, background: "var(--tray)" }}>

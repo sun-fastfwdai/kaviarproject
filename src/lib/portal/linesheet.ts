@@ -14,15 +14,34 @@ const MAX_COLS = 40;
 
 // Used when Kaviar AI can't be reached: the usual column names, most specific first.
 const NAMES: [Field, RegExp][] = [
-  ["barcode", /\b(upc|ean|barcode|gtin)\b/i],
-  ["sku", /\b(sku|style\s*(no|#|number|code)|item\s*(no\.?|#|code|number)|product\s*code|article|ref(erence)?(\s*(no|#))?|code)\b/i],
+  ["images", /additional\s*image/i],
+  ["image", /main\s*image|\bimage\b|image\s*url|image\s*src|photo|picture/i],
+  ["barcode", /\b(upc|ean|gtin|barcode)\b/i],
+  ["sku", /\bsku\b|style\s*(no|#|number|code)|item\s*(no\.?|#|code|number)|product\s*code/i],
+  ["keyIngredients", /key\s*ingredient/i],
+  ["ingredients", /full\s*ingredient|\bingredient/i],
+  ["howTo", /how\s*to\s*use|\bcare\b/i],
+  ["shipSpeed", /ship\s*speed/i],
+  ["dimensions", /dimension/i],
+  ["weight", /weight/i],
+  ["origin", /country\s*of\s*origin|\borigin\b/i],
+  ["shipFrom", /ship\s*from/i],
+  ["department", /department/i],
+  ["subcategory", /sub\s*category/i],
+  ["category", /\bcategory\b/i],
+  ["size", /\bsize\b|\bvolume\b/i],
+  ["scent", /\bscent\b|\bcolou?r\b/i],
+  ["wholesale", /wholesale|first\s*cost/i],
+  ["retail", /\bmsrp\b|retail\s*price|\bretail\b/i],
   ["cost", /\b(cost|cogs|landed|fob)\b/i],
-  ["wholesale", /\b(wholesale|whsl|wsp|w\/s|trade|distributor|dealer)\b/i],
-  ["retail", /\b(retail|msrp|rrp|srp|suggested|price)\b/i],
-  ["stock", /\b(stock|qty|quantity|inventory|on\s*hand|available|units|soh)\b/i],
-  ["variant", /\b(variant|size|shade|colou?r|option|volume|capacity)\b/i],
-  ["image", /\b(image|img|photo|picture|thumbnail|image\s*src)\b/i],
-  ["name", /\b(product|name|description|item|title|style)\b/i],
+  ["stock", /\b(stock|qty|quantity|inventory|on\s*hand)\b/i],
+  ["casePack", /case\s*pack|pack\s*size/i],
+  ["moq", /\bmoq\b|minimum\s*order/i],
+  ["leadTime", /lead\s*time/i],
+  ["brandName", /\bbrand\b/i],
+  ["description", /description|selling\s*point/i],
+  ["name", /product\s*name|\bproduct\b|\bname\b|\btitle\b/i],
+  ["variant", /\bvariant\b|\bshade\b|\boption\b/i],
 ];
 
 function byNames(columns: string[]): Mapping {
@@ -39,7 +58,7 @@ async function mapGrid(grid: Grid, headerKnown: boolean, currency: string): Prom
   const sample = grid.slice(0, 16).map((r, i) => `${i}: ${r.slice(0, MAX_COLS).map((c) => c.slice(0, 40)).join(" | ")}`).join("\n");
   const got = await ask("kaviar", {
     system: `You map a brand's line sheet (its product list for stores and buyers) to Kaviar's product fields.
-Fields: sku (style or item code), name (product name), variant (size, shade, colour, volume), barcode (UPC/EAN), image (a picture link, like Shopify's "Image Src", or "xlsx-image:" cells — pictures inside the file), cost (what the product costs the brand to make or buy), wholesale (price to stores), retail (price to shoppers, MSRP), stock (units on hand).
+Fields: brandName, name (product name), sku, barcode (UPC/EAN), department, category, subcategory, size, scent (color or scent), retail (MSRP), wholesale (first cost), description, keyIngredients, ingredients, howTo, origin (country of origin), dimensions, weight (grams), shipSpeed, image (main image URL), images (additional image URLs). Also variant, cost, stock, casePack, moq, leadTime, shipFrom when those columns exist.
 Find the row that holds the column names${headerKnown ? " (it is row 0)" : ""}. Then give, for every column from left to right, the field it holds or null. Read the values under each name, not only the name. Each field at most once. When a column could be two fields, pick the closer one; never guess a field the sheet doesn't have.
 The brand sells in ${currency}. When a price or cost is given in more than one currency, pick the column in ${currency}; when there are two candidates, pick the one with values over an empty one. A "No" or row-number column is not a SKU.`,
     content: sample,

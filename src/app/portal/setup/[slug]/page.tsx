@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { requireMember } from "@/lib/auth";
 import { getBrand, getConnections } from "@/lib/queries/brands";
 import { counts, steps } from "@/lib/portal/setup";
+import { dropshipProducts } from "@/lib/portal/dropship-data";
 import { listProducts, missingCosts } from "@/lib/portal/products";
 import { scanRunning, voiceOf } from "@/lib/portal/scan";
 import { env } from "@/lib/env";
@@ -18,6 +20,8 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
   const q = await searchParams;
   await requireMember("/portal/login");
   const brand = await getBrand(slug); // a brand login reaches its own brand only
+  const drop = brand.portal?.dropship ?? null;
+  if (drop?.status === "approved") redirect(`/portal/${slug}/online-retail`);
   const conns = await getConnections(brand.id);
   const shopify = conns.shopify?.status === "connected";
   const c = await counts(brand.id);
@@ -30,14 +34,16 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
     files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite },
     scan, voice: voiceOf(brand.onboarding?.profile),
   };
-  const step = Math.min(6, Math.max(1, Number(q.step) || 1));
-  const all = step === 2 ? await listProducts(brand.id) : [];
+  const retail = drop?.program === "online-retailer";
+  const step = Math.min(retail ? 4 : 6, Math.max(1, Number(q.step) || 1));
+  const all = step === (retail ? 3 : 2) ? await listProducts(brand.id) : [];
+  const sheet = retail ? await dropshipProducts(brand.id) : [];
   return (
     <>
       <RefreshWhile on={scanRunning(scan) || socials.some((x) => x.status === "reading")} />
       {brand.website && !scan && <ScanOnce slug={slug} />}
       <SetupWizard {...ctx} step={step} products={{ total: all.length, top: all.slice(0, 5) }} list={steps(brand, c)} category={brand.category} shopifyScopes={env.shopifyConfigured() ? env.shopify().scopes : ["read_orders", "read_products", "read_inventory"]}
-        notice={q.connected === "shopify" ? "connected" : typeof q.error === "string" ? "error" : null} />
+        notice={q.connected === "shopify" ? "connected" : typeof q.error === "string" ? "error" : null} drop={drop} sheet={sheet} />
     </>
   );
 }

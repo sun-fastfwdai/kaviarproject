@@ -13,6 +13,8 @@ import { deleteAssets, readAssets, saveAsset } from "@/lib/assets/storage";
 import { imageSize } from "@/lib/assets/image";
 import { fetchGoogleSheet, FIELDS, itemsOf, MAX_ROWS, readLineSheet, type Item, type Mapping, type Table } from "@/lib/portal/linesheet";
 import { editProduct, removeProduct, saveCosts, saveItems, setProductImage } from "@/lib/portal/products";
+import { blankDropship, canSubmit, withEvent } from "@/lib/portal/dropship";
+import { dropshipProducts, writeDropship } from "@/lib/portal/dropship-data";
 import { readWebsite } from "@/lib/portal/website";
 import type { AssetKind } from "@/lib/db/schema";
 import { detect, type Social } from "@/lib/portal/socials";
@@ -94,10 +96,37 @@ export async function saveSheet(slug: string, input: z.input<typeof SheetIn>): P
     for (const i of items) if (i.image?.startsWith("xlsx-image:")) i.image = ids.get(i.image) ?? null;
   }
   const saved = await saveItems(brand.id, me.id, items, "line sheet", file);
+  const drop = brand.portal?.dropship;
+  if (drop?.program === "online-retailer" && drop.status !== "approved") await writeDropship(brand.id, withEvent(drop, me.name, "linesheet"));
+  revalidatePath(`/brands/${slug}/online-retail`);
   if (fileId) await db.update(schema.brandAssets).set({ meta: sql`(${schema.brandAssets.meta} - 'pending') || ${JSON.stringify({ rows: saved, mapping: Object.fromEntries(columns.map((c, i) => [c, mapping[i]]).filter(([, f]) => f)) })}::jsonb` })
     .where(and(eq(schema.brandAssets.id, fileId), eq(schema.brandAssets.brandId, brand.id)));
   done(slug);
   return { saved };
+}
+
+const SHEET_TEXT = ["brand", "department", "subcategory", "size", "scent", "keyIngredients", "ingredients", "howTo", "origin", "dimensions", "shipSpeed", "images"] as const;
+
+/** Fills retail linesheet fields that a product row left empty. Blank inputs keep what is already saved. */
+export async function fillProduct(slug: string, id: string, values: Record<string, string>): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: "That product isn’t there" };
+  const [row] = await db.select().from(schema.brandProducts).where(and(eq(schema.brandProducts.id, id), eq(schema.brandProducts.brandId, brand.id))).limit(1);
+  if (!row) return { error: "That product isn’t there" };
+  const text = (k: string, n = 500) => (values[k] ?? "").trim().slice(0, n);
+  const amount = (k: string) => { const raw = text(k, 20).replace(/[^0-9.]/g, ""); const n = Number(raw); return raw && Number.isFinite(n) ? n : null; };
+  const sheet = { ...(row.sheet ?? {}) };
+  for (const k of SHEET_TEXT) { const v = text(k, k === "ingredients" || k === "images" ? 4000 : 1000); if (v) sheet[k] = v; }
+  const wholesale = amount("wholesale"), price = amount("retail"), weight = amount("weight");
+  await db.update(schema.brandProducts).set({
+    name: text("name", 200) || row.name, sku: text("sku", 80) || row.sku, barcode: text("barcode", 40) || row.barcode,
+    image: text("image", 300) || row.image, description: text("description", 2000) || row.description, category: text("category", 80) || row.category,
+    wholesale: wholesale ?? row.wholesale, retail: price ?? row.retail, weightG: weight == null ? row.weightG : Math.round(weight),
+    sheet, updatedBy: me.id, updatedAt: new Date(),
+  }).where(eq(schema.brandProducts.id, row.id));
+  done(slug);
+  revalidatePath(`/brands/${slug}/online-retail`);
+  return {};
 }
 
 // ---------------------------------------------------------------- Website
@@ -300,6 +329,86 @@ export async function saveBasics(slug: string, v: { name: string; category: stri
   if (v.website.trim() && !site) return { error: "Check the website, like brand.com" };
   await db.update(schema.brands).set({ name, category, currency, website: site?.origin ?? null }).where(eq(schema.brands.id, brand.id));
   done(slug);
+  return {};
+}
+
+/** Online retailer, or back to a store. An approved application stays put. */
+export async function chooseDropship(slug: string, program: "online-retailer" | "store"): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const cur = brand.portal?.dropship;
+  if (cur?.status === "approved") return { error: "This application is already approved" };
+  if (program === "store") {
+    if (cur) await writeDropship(brand.id, null);
+  } else if (cur?.program !== "online-retailer") {
+    await writeDropship(brand.id, blankDropship(me.name));
+  }
+  done(slug);
+  revalidatePath(`/portal/setup/${slug}`);
+  revalidatePath(`/brands/${slug}/online-retail`);
+  return {};
+}
+
+const ProfileIn = z.object({
+  name: z.string().trim().min(1, "Add the brand’s name").max(60),
+  legalName: z.string().trim().min(1, "Add the legal company name").max(120),
+  website: z.string().trim().max(200),
+  headquarters: z.string().trim().max(120),
+  contactName: z.string().trim().max(80),
+  contactEmail: z.string().trim().toLowerCase().email("Enter a contact email"),
+  contactPhone: z.string().trim().max(40),
+  categories: z.string().trim().min(1, "Add a product category").max(200),
+  description: z.string().trim().min(1, "Add a short description").max(2000),
+});
+
+export async function saveDropshipProfile(slug: string, v: z.input<typeof ProfileIn>): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const cur = brand.portal?.dropship;
+  if (!cur || cur.status === "approved") return { error: "Choose Online Retail first" };
+  const p = ProfileIn.safeParse(v);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the profile" };
+  const site = p.data.website ? toUrl(p.data.website) : null;
+  if (p.data.website && !site) return { error: "Check the website, like brand.com" };
+  const profile = {
+    legalName: p.data.legalName, headquarters: p.data.headquarters, contactName: p.data.contactName,
+    contactEmail: p.data.contactEmail, contactPhone: p.data.contactPhone,
+    categories: p.data.categories.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8),
+    description: p.data.description,
+  };
+  await db.update(schema.brands).set({ name: p.data.name, website: site?.origin ?? null }).where(eq(schema.brands.id, brand.id));
+  await writeDropship(brand.id, withEvent({ ...cur, profile }, me.name, "profile"));
+  done(slug);
+  revalidatePath(`/portal/setup/${slug}`);
+  revalidatePath(`/brands/${slug}/online-retail`);
+  return {};
+}
+
+export async function uploadDropshipFile(slug: string, kind: "logo" | "deck", form: FormData): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  if (brand.portal?.dropship?.status === "approved") return { error: "This application is already approved" };
+  const f = form.get("file");
+  if (!(f instanceof File) || !f.size) return { error: "Pick a file" };
+  if (f.size > MAX_FILE) return { error: "That file is over 4 MB" };
+  const mime = f.type || "application/octet-stream";
+  const named = /\.(pdf|pptx?|docx?|svg|png|jpe?g|webp)$/i.test(f.name);
+  if (kind === "logo" && !mime.startsWith("image/") && !named) return { error: "Use a PNG, JPG, SVG, or WebP" };
+  if (kind === "deck" && !/pdf|presentation|msword|officedocument/.test(mime) && !/\.(pdf|pptx?|docx?)$/i.test(f.name)) return { error: "Use a PDF, PowerPoint, or Word file" };
+  const data = Buffer.from(await f.arrayBuffer());
+  const meta = /^image\/(png|jpe?g|webp|gif)$/.test(mime) ? imageSize(data) : {};
+  await saveAsset({ brandId: brand.id, kind: kind === "logo" ? "logo" : "deck", name: f.name.slice(0, 120), mime, size: f.size, data, meta, createdBy: me.id });
+  done(slug);
+  return {};
+}
+
+export async function submitDropship(slug: string): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const cur = brand.portal?.dropship;
+  if (!cur || cur.status === "approved") return { error: "This application is already approved" };
+  const products = await dropshipProducts(brand.id);
+  if (!canSubmit({ name: brand.name, website: brand.website }, cur.profile, products)) return { error: "Add the brand profile and at least one product with a name and SKU" };
+  await writeDropship(brand.id, withEvent({ ...cur, status: "submitted", submittedAt: new Date().toISOString() }, me.name, "submitted"));
+  done(slug);
+  revalidatePath(`/portal/setup/${slug}`);
+  revalidatePath(`/brands/${slug}/online-retail`);
   return {};
 }
 

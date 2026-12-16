@@ -10,6 +10,7 @@ import { storeWaiting } from "@/lib/seo/run";
 import { reviewCount } from "@/lib/creators/data";
 import { BrandThumb, MemberFoot, Wordmark } from "./parts";
 import { RailLink, SideSwitch } from "./side-switch";
+import { ViewNav, ViewSwitch } from "./view-nav";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { KaviarMark } from "../logo";
@@ -31,7 +32,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/brand`, "Brand", "swatches", BRAND], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/creators`, "Creators", "video", CREATORS], [`${base}/seo`, "Store", "store", STORE],
+    [base, "Overview", "home"], [`${base}/brand`, "Brand", "swatches", BRAND], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/campaigns`, "Campaigns", "megaphone", ADS], [`${base}/creators`, "Creators", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/seo`, "Store", "store", STORE],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -58,6 +59,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
       <nav className="nav">
         {all.length > 1 && <NavLink href="/brands" exact muted icon={<Icon name="chev-l" />} label="All brands" />}
         <div className="nav-h ell">{brand.name}</div>
+        <ViewSwitch slug={slug} />
+        <ViewNav slug={slug} admin={<>
         {/* The page a brand opens on: it has its own item, so there is always a way back to it. */}
         <NavLink href={base} exact icon={<Icon name="home" />} label="Overview" />
         {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. */}
@@ -80,6 +83,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/creators/roster`} label="Creator Pool" />
           <NavLink href={`${base}/creators/content`} label="Content Library" count={videos || undefined} />
         </NavGroup>
+        <NavLink href={`${base}/online-retail`} icon={<Icon name="rows" />} label="Online Retail" />
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
           <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />
           <NavLink href={`${base}/inventory`} label="Inventory" />
@@ -93,8 +97,10 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/integrations`} label="Integrations" />
           {!member.brands && <NavLink href={`${base}/sync`} label="Data sync" />}
           {builder && <NavLink href={`${base}/store`} also={[`${base}/launch`]} label="Store builder" />}
-          <NavLink href={`/portal/${slug}`} label="Brand portal" />
         </NavGroup>
+        </>} brand={<>
+          <NavLink href={`${base}/retail`} exact icon={<Icon name="store" />} label="Online Retail" />
+        </>} />
         <div className="nav-h">Workspace</div>
         <NavLink href="/team" icon={<Icon name="users" />} label={member.brands ? "Account" : "Team"} />
       </nav>
