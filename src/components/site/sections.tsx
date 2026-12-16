@@ -4,8 +4,12 @@ import Link from "next/link";
 import { FacebookLogo, InstagramLogo } from "@phosphor-icons/react";
 import { GoogleLogo, MetaLogo, ShopifyLogo } from "@/components/logos";
 import { Stage, clamp, ease, reduced, rng, textPoints } from "./engine";
-import { coreScene, cycle, dotField, filming, mosaic, network, offerTile, shadeOf, shelf, stepIcon, wordmark } from "./scenes";
+import { filming } from "./film";
+import { coreScene, dotField, mosaic, network, shadeOf, shelf, wordmark } from "./scenes";
 import { ride, rideScene, stopAt } from "./ride";
+import { offerPicture, story } from "./pictures";
+import { room, steps } from "./rooms";
+import { finale, podium } from "./stand";
 import { COPY, CREATORS, DOORS, HUE, WHO, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
 import { Bits, CallButton, DOWN, Pix, RIGHT, pageOf } from "./chrome";
 
@@ -21,6 +25,9 @@ export const Paper = () => <Stage make={dotField} className="paper" />;
 export const Core = () => <div className="v2-core-in"><Stage make={coreScene} /></div>;
 const Net = () => <div className="v2-net"><Stage make={network} /></div>;
 
+/** The six videos, without the dots behind them. */
+const BARE = [0, 1, 2, 3, 4, 5].map((n) => filming(n, true));
+
 /* ------------------------------------------------------------------ hero */
 
 export function HeroType({ text }: { text: string }) {
@@ -28,15 +35,10 @@ export function HeroType({ text }: { text: string }) {
 }
 export const Shelf = () => <Stage make={shelf} />;
 
-/** The picture beside each visitor's headline: what happens, step by step. It matches the list below it. */
-const PATH: Record<Who, [icon: string, hue: Hue][]> = {
-  brands: [["video", "blue"], ["horn", "yellow"], ["check", "pink"], ["bag", "blue"], ["shop", "red"]],
-  agencies: [["doc", "blue"], ["user", "yellow"], ["truck", "red"], ["video", "blue"], ["check", "pink"]],
-  creators: [["hand", "blue"], ["check", "pink"], ["box", "yellow"], ["video", "red"], ["star", "pink"]],
-};
-const made = new Map<string, ReturnType<typeof cycle>>();
-export function Path({ who, log }: { who: Who; log: string[] }) {
-  const key = who + log.join(); if (!made.has(key)) made.set(key, cycle(PATH[who].map(([icon, hue], i) => [icon, hue, log[i].toUpperCase()])));
+const made = new Map<string, ReturnType<typeof story>>();
+/** The picture beside the headline for brands and agencies: what happens, step by step. It matches the list below it. */
+export function Path({ who, log }: { who: "brands" | "agencies"; log: string[] }) {
+  const key = who + log.join(); if (!made.has(key)) made.set(key, story(who, log.map((l) => l.toUpperCase())));
   return <Stage make={made.get(key)!} />;
 }
 export function HeroFoot({ log, facts }: { log: string[]; facts: string[][] }) {
@@ -170,35 +172,52 @@ export function Cases({ title, items, children }: { title: string[]; items: Case
 /* ------------------------------------------------------------------ the five offerings, small, for the home page */
 
 const OFFERS: OfferId[] = ["test", "growth", "online", "offline", "brand"];
-const TILE = Object.fromEntries(OFFERS.map((o) => [o, offerTile(o)])) as Record<OfferId, ReturnType<typeof offerTile>>;
+const TILE = Object.fromEntries(OFFERS.map((o) => [o, offerPicture(o)])) as Record<OfferId, ReturnType<typeof offerPicture>>;
 export function Offers({ lang }: { lang: Lang }) {
   return <div className="v2-offers">{COPY[lang].offers.map((o) => <Link key={o.id} href={`${pageOf("brands", lang)}#${o.id}`} prefetch={false} className="v2-offer"><span className="v2-offer-pic"><Stage make={TILE[o.id as OfferId]} /></span><b className="v2-h3">{o.name}</b><span className="v2-body">{o.short}</span></Link>)}</div>;
 }
 
-/* ------------------------------------------------------------------ how it works, pinned while the bars fill */
+/* ------------------------------------------------------------------ how it works: three rooms, pinned while someone walks through them */
 
-const ICON_OF = new Map<string, ReturnType<typeof stepIcon>>();
-const iconOf = (s: Step) => { const k = s.icon + s.hue; if (!ICON_OF.has(k)) ICON_OF.set(k, stepIcon(s.icon as Parameters<typeof stepIcon>[0], s.hue)); return ICON_OF.get(k)!; };
+const ROOM_OF = new Map<string, ReturnType<typeof room>>();
+const roomOf = (who: Who, n: number) => { const k = who + n; if (!ROOM_OF.has(k)) ROOM_OF.set(k, room(who, n)); return ROOM_OF.get(k)!; };
 
-export function Steps({ title, steps }: { title: string; steps: Step[] }) {
+export function Steps({ who, title, steps: list }: { who: Who; title: string; steps: Step[] }) {
   const ref = useRef<HTMLElement>(null), row = useRef<HTMLDivElement>(null);
   useScroll(ref, useCallback((r, vh) => {
-    const els = [...(row.current?.children ?? [])] as HTMLElement[], flat = r.height < vh * 1.8, p = clamp(-r.top / (r.height - vh)) * 1.12;
+    const els = [...(row.current?.children ?? [])] as HTMLElement[], flat = r.height < vh * 1.8, p = clamp(-r.top / (r.height - vh)) * 1.06;
     els.forEach((e, i) => {
-      const b = e.getBoundingClientRect(), k = flat ? clamp((vh * 0.72 - b.top) / b.height) : clamp(p * 3 - i); e.style.setProperty("--k", String(k)); e.dataset.on = flat ? (k > 0.12 ? "1" : "0") : i === 0 || k > 0 ? "1" : "0";
+      const b = e.getBoundingClientRect(), k = flat ? clamp((vh * 0.78 - b.top) / (vh * 0.62)) : clamp(p * 3 - i); steps.k[i] = k; e.style.setProperty("--k", String(k)); e.dataset.on = i === 0 || k > 0.015 ? "1" : "0";
     });
   }, []));
   return (
     <section ref={ref} id="how" className="v2-how">
       <div className="v2-how-pin">
         <h2 className="v2-title" data-rv>{title}</h2>
-        <div ref={row} className="v2-steps">{steps.map((s, i) => (
+        <div ref={row} className="v2-steps">{list.map((s, i) => (
           <div key={s.name} data-step className={`v2-step ${s.hue}`}>
-            <div className="v2-step-a"><div><Sq c={s.hue} /><p className="v2-num">0{i + 1}</p></div><div className="v2-step-ic"><Stage make={iconOf(s)} /></div></div>
+            <div className="v2-step-pic"><Stage make={roomOf(who, i)} /></div>
             <div className="v2-step-bar" aria-hidden><i /></div>
-            <div className="v2-step-b"><h3 className="v2-h3">{s.name}</h3><p className="v2-body">{s.text}</p></div>
+            <div className="v2-step-b"><p className="v2-num">0{i + 1}</p><div><h3 className="v2-h3">{s.name}</h3><p className="v2-body">{s.text}</p></div></div>
           </div>))}</div>
       </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ the end of a page */
+
+const shop = podium(true), crowd = podium(false);
+/** Creators and agencies: videos slide in from both sides. Brands: a display builds itself and the products land on it. */
+export function LastCall({ text, who, children }: { text: string[]; who?: Who; children: React.ReactNode }) {
+  const ref = useRef<HTMLElement>(null), videos = who === "creators" || who === "agencies";
+  useScroll(ref, useCallback((r, vh) => { finale.p = clamp((vh - r.top) / r.height); ref.current?.style.setProperty("--s", finale.p.toFixed(4)); }, []));
+  return (
+    <section ref={ref} className={`v2-cta${videos ? " videos" : ""}`}>
+      <Paper /><i className="v2-corner a" /><i className="v2-corner b" />
+      {videos && <div className="v2-cta-phones" aria-hidden>{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className={`p${i + 1}`}><Stage make={BARE[who === "agencies" ? (i + 2) % 6 : i]} /></div>)}</div>}
+      <div className="v2-cta-floor" aria-hidden><Stage make={videos ? crowd : shop} /></div>
+      <div className="v2-cta-in"><h2 className="v2-big plain">{text[0]}<br />{text[1]}</h2><div className="v2-acts">{children}</div></div>
     </section>
   );
 }
@@ -262,10 +281,12 @@ export function Ways({ lang }: { lang: Lang }) {
 
 /* ------------------------------------------------------------------ creators at work */
 
-const FILMS = [0, 1, 2, 3].map((n) => filming(n));
-export const Phones = () => <div className="v2-phones"><div><Stage make={FILMS[0]} /></div><div><Stage make={FILMS[1]} /></div></div>;
+export const Phones = () => <div className="v2-phones">{[2, 1, 0].map((n) => <div key={n} className={`p${n + 1}`}><Stage make={BARE[[0, 1, 4][n]]} /></div>)}</div>;
+/** Four videos in a row. Each phone rises into its frame in turn as the row scrolls in. */
 export function Film({ names }: { names: string[] }) {
-  return <div className="v2-film">{names.map((n, i) => <figure key={n}><div className="v2-film-pic"><Stage make={FILMS[i]} /></div><figcaption><Sq c={(["pink", "blue", "yellow", "red"] as const)[i]} />{n}</figcaption></figure>)}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  useScroll(ref, useCallback((_r, vh) => { for (const f of (ref.current?.children ?? []) as Iterable<HTMLElement>) f.style.setProperty("--in", String(reduced() ? 1 : ease(clamp((vh * 1.02 - f.getBoundingClientRect().top) / (vh * 0.62) - Number(f.dataset.i) * (vh * 0.00016))))); }, []));
+  return <div ref={ref} className="v2-film">{names.map((n, i) => <figure key={n} data-i={i}><div className="v2-film-pic"><div><Stage make={BARE[i]} /></div></div><figcaption><Sq c={(["pink", "blue", "yellow", "red"] as const)[i]} />{n}</figcaption></figure>)}</div>;
 }
 
 /* ------------------------------------------------------------------ questions, and the foot */

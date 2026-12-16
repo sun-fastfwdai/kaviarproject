@@ -11,7 +11,7 @@ export type CaseId = OfferId | "picked" | "handled" | "rights";
 /** The little example on each picture. Always labelled as an example. */
 export type Card = { title: string; state: string; rows?: [string, string][]; chips?: string[]; num?: [number, string]; bars?: boolean };
 export type Case = { id: CaseId; name: string; short: string; text: string; card: Card };
-export type Step = { hue: Hue; icon: string; name: string; text: string };
+export type Step = { hue: Hue; name: string; text: string };
 
 /** Each kind of visitor has one page, one sign-in and one sign-up: nobody is asked what they are. */
 export const DOORS: Record<Who, { page: string; login: string; join: string }> = {
@@ -57,9 +57,9 @@ const en = {
     does: "Behind every ad", doing: [["Plan", "You see it first"], ["Control", "You approve the spend"], ["Reason", "Every ad has one"], ["Quality", "Checked before it runs"], ["Profit", "Profit, not clicks"], ["Proof", "Every ad matched to its orders"]],
     how: "How it works",
     steps: [
-      { hue: "blue", icon: "nodes", name: "Tell us about your brand", text: "Your website is enough to start." },
-      { hue: "yellow", icon: "ring", name: "Say yes to the plan", text: "You see the ads and the budget first." },
-      { hue: "red", icon: "rocket", name: "Go live", text: "What loses money is paused." },
+      { hue: "blue", name: "Tell us about your brand", text: "Your website is enough to start." },
+      { hue: "yellow", name: "Say yes to the plan", text: "You see the ads and the budget first." },
+      { hue: "red", name: "Go live", text: "What loses money is paused." },
     ] as Step[],
     faq: "Questions",
     faqs: [
@@ -109,9 +109,9 @@ const ko: Copy = {
     does: "모든 광고의 뒤에는", doing: [["계획", "먼저 보여 드림"], ["통제", "지출은 직접 승인"], ["근거", "광고마다 이유가 있음"], ["품질", "집행 전 검수"], ["이익", "클릭보다 이익"], ["증거", "광고마다 연결된 주문"]],
     how: "진행 방식",
     steps: [
-      { hue: "blue", icon: "nodes", name: "브랜드 소개", text: "웹사이트만 있어도 시작할 수 있습니다." },
-      { hue: "yellow", icon: "ring", name: "계획 승인", text: "광고와 예산을 먼저 확인하세요." },
-      { hue: "red", icon: "rocket", name: "광고 시작", text: "손해 보는 광고는 멈춥니다." },
+      { hue: "blue", name: "브랜드 소개", text: "웹사이트만 있어도 시작할 수 있습니다." },
+      { hue: "yellow", name: "계획 승인", text: "광고와 예산을 먼저 확인하세요." },
+      { hue: "red", name: "광고 시작", text: "손해 보는 광고는 멈춥니다." },
     ],
     faq: "자주 묻는 질문",
     faqs: [
@@ -140,9 +140,9 @@ const agenciesEn = {
   ] as Case[],
   how: "How it works",
   steps: [
-    { hue: "blue", icon: "doc", name: "Send a brief", text: "The client, the product, the idea." },
-    { hue: "yellow", icon: "video", name: "Creators film it", text: "We pick them, ship to them and check the work." },
-    { hue: "red", icon: "check", name: "Use the videos", text: "The rights come with them." },
+    { hue: "blue", name: "Send a brief", text: "The client, the product, the idea." },
+    { hue: "yellow", name: "Creators film it", text: "We pick them, ship to them and check the work." },
+    { hue: "red", name: "Use the videos", text: "The rights come with them." },
   ] as Step[],
   cta: ["Send your", "first brief."],
 };
@@ -159,9 +159,9 @@ const agenciesKo: typeof agenciesEn = {
   ],
   how: "진행 방식",
   steps: [
-    { hue: "blue", icon: "doc", name: "브리프 전달", text: "고객사, 제품, 아이디어를 알려 주세요." },
-    { hue: "yellow", icon: "video", name: "크리에이터 촬영", text: "선정, 배송, 검수까지 저희가 합니다." },
-    { hue: "red", icon: "check", name: "영상 사용", text: "사용권이 함께 제공됩니다." },
+    { hue: "blue", name: "브리프 전달", text: "고객사, 제품, 아이디어를 알려 주세요." },
+    { hue: "yellow", name: "크리에이터 촬영", text: "선정, 배송, 검수까지 저희가 합니다." },
+    { hue: "red", name: "영상 사용", text: "사용권이 함께 제공됩니다." },
   ],
   cta: ["첫 브리프를", "보내 보세요."],
 };
@@ -175,9 +175,9 @@ const creatorsEn = {
   open: "Open campaigns", none: "Nothing open right now.", noneText: "Join, and briefs that fit you arrive by email.", apply: "Apply", gifted: "Free product", paid: "Product and pay",
   how: "How it works",
   steps: [
-    { hue: "blue", icon: "hand", name: "Apply", text: "Free, and takes a minute." },
-    { hue: "yellow", icon: "box", name: "Get the product", text: "We ship it if you are picked." },
-    { hue: "red", icon: "video", name: "Film it", text: "The brief says what to show." },
+    { hue: "blue", name: "Apply", text: "Free, and takes a minute." },
+    { hue: "yellow", name: "Get the product", text: "We ship it if you are picked." },
+    { hue: "red", name: "Film it", text: "The brief says what to show." },
   ] as Step[],
   cta: ["Ready", "to film?"],
 };
@@ -189,9 +189,9 @@ const creatorsKo: typeof creatorsEn = {
   open: "모집 중인 캠페인", none: "지금은 모집 중인 캠페인이 없습니다.", noneText: "가입하면 맞는 브리프를 이메일로 보내 드립니다.", apply: "지원하기", gifted: "제품 제공", paid: "제품과 보수",
   how: "진행 방식",
   steps: [
-    { hue: "blue", icon: "hand", name: "지원", text: "무료이고 1분이면 됩니다." },
-    { hue: "yellow", icon: "box", name: "제품 받기", text: "선정되면 보내 드립니다." },
-    { hue: "red", icon: "video", name: "촬영", text: "무엇을 보여 줄지 브리프에 있습니다." },
+    { hue: "blue", name: "지원", text: "무료이고 1분이면 됩니다." },
+    { hue: "yellow", name: "제품 받기", text: "선정되면 보내 드립니다." },
+    { hue: "red", name: "촬영", text: "무엇을 보여 줄지 브리프에 있습니다." },
   ],
   cta: ["촬영할", "준비 되셨나요?"],
 };

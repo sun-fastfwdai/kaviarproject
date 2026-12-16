@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { clamp, ease, mark, palOf, reduced, rng } from "./engine";
-import { PACKS, labelOn } from "./scenes";
+import { KINDS, product } from "./goods";
 
 const SEEN = "kaviar-opened";
 const seen = () => { try { return sessionStorage.getItem(SEEN) === "1"; } catch { return false; } };
@@ -13,11 +13,11 @@ export function Opening({ done }: { done: () => void }) {
     const el = box.current, c = cv.current; if (!el || !c) return;
     if (reduced() || window.location.hash || seen()) { el.hidden = true; done(); return; }
     const x = c.getContext("2d")!, dpr = Math.min(2, window.devicePixelRatio || 1), w = window.innerWidth, h = window.innerHeight, pal = palOf(el), r = rng(Date.now() & 0xffff), cs = [pal.blue, pal.yellow, pal.pink, pal.red];
-    c.width = w * dpr; c.height = h * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.width = w * dpr; c.height = h * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0); x.imageSmoothingEnabled = false;
     const s = w < 600 ? 7 : 10, BW = 26, BH = 17, cx = w / 2, floor = h * 0.6, LAND = 0.42, POP = 1.02, END = 2.9;
     const things = Array.from({ length: w < 600 ? 34 : 64 }, (_, i) => {
       const a = -Math.PI / 2 + (r() - 0.5) * 2.3, v = (0.75 + r() * 0.75) * Math.min(1500, h * 1.5), hue = Math.floor(r() * 4);
-      return { pack: PACKS[i % PACKS.length], hue, z: (w < 600 ? 3 : 4) + Math.floor(r() * (w < 600 ? 4 : 7)), x: cx + (r() - 0.5) * BW * s * 0.5, vx: Math.cos(a) * v * (w < 600 ? 0.55 : 1), vy: Math.sin(a) * v, at: r() * 0.16, spin: (r() - 0.5) * 7, loose: i % 3 === 0 };
+      return { g: product(i % KINDS, hue), hue, z: 2 + Math.floor(r() * (w < 600 ? 2 : 4)), x: cx + (r() - 0.5) * BW * s * 0.5, vx: Math.cos(a) * v * (w < 600 ? 0.55 : 1), vy: Math.sin(a) * v, at: r() * 0.16, spin: (r() - 0.5) * 7, loose: i % 3 === 0 };
     });
     let t = 0, last = performance.now(), raf = 0, over = false;
     const skip = () => { t = Math.max(t, POP); };
@@ -39,8 +39,8 @@ export function Opening({ done }: { done: () => void }) {
         const a = t - POP - q.at; if (a <= 0) continue;
         const px = q.x + q.vx * a, py = floor - BH * s + q.vy * a + 0.5 * h * 2.6 * a * a; if (py > h + 120) continue;
         x.save(); x.translate(Math.round(px), Math.round(py)); x.rotate(Math.round((q.spin * a) / 0.39) * 0.39);
-        if (q.loose) { x.fillStyle = cs[q.hue]; x.fillRect(-q.z * 1.5, -q.z * 1.5, q.z * 3, q.z * 3); }
-        else q.pack.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === ".") return; x.fillStyle = ch === "#" ? cs[q.hue] : labelOn(pal, q.hue); x.fillRect((i - row.length / 2) * q.z, (j - q.pack.length / 2) * q.z, q.z + 0.4, q.z + 0.4); }));
+        if (q.loose) { x.fillStyle = cs[q.hue]; x.fillRect(-q.z * 3, -q.z * 3, q.z * 6, q.z * 6); }
+        else x.drawImage(q.g.img, (-q.g.w * q.z) / 2, (-q.g.h * q.z) / 2, q.g.w * q.z, q.g.h * q.z);
         x.restore();
       }
       if (t >= POP && !over) { over = true; try { sessionStorage.setItem(SEEN, "1"); } catch {} done(); }

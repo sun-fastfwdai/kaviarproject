@@ -1,62 +1,20 @@
 import { clamp, ease, inOut, markAt, mix, ramp, rng, type Scene } from "./engine";
-import { CAST, FACE, HEART, LABEL, PACKS } from "./scenes";
+import { BLUE, INK, LOOKS, MINIS, PAPER, PINK, RED, YELLOW, blend, disc, heart, hit, mini, parcel, pen, person, sheet, tiny, van, within, word, type Pen } from "./draw";
+import { HERO, product } from "./goods";
+import { CREATORS, portrait } from "./people";
 
 /** Where the ride is (0 to 1 through the section) and when the van was last pressed. The page writes it, the picture reads it. */
 export const ride = { p: 0, hop: -9, beep: false };
 /** How far along the stops: 0 the start, 1 to 5 the places, 6 the end. The last bit of the scroll holds the end still. */
 export const stopAt = (p: number) => clamp(p / 0.94) * 6;
 
-type Pen = (x: number, y: number, w: number, h: number, c: string) => void;
-const pen = (g: CanvasRenderingContext2D, ox = 0, oy = 0): Pen => (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x + ox), Math.round(y + oy), Math.round(w), Math.round(h)); };
-const hit = (n: number) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
-const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-const blend = (a: string, b: string, k: number) => { const x = rgb(a), y = rgb(b); return `rgb(${x.map((v, i) => Math.round(mix(v, y[i], k))).join(",")})`; };
-
-const PAPER = "#F7F6F2", INK = "#14110F", RED = "#E0492A", BLUE = "#3B5BD9", YELLOW = "#F5C518", PINK = "#FF9CC2", HUES = [BLUE, YELLOW, PINK, RED], CARD = "#D6A362";
 /** The places: middle of each, left to right along the road. */
 const AT = [170, 410, 650, 890, 1136], LONG = 1480, TALL = 112, FLOOR = 104;
-
-/* ---------------------------------------------------------------- small drawings */
-
-const GLYPH: Record<string, string> = { A: "010101111101101", B: "110101110101110", D: "110101101101110", E: "111100110100111", H: "101101111101101", I: "111010010010111", K: "101101110101101", L: "100100100100111", M: "101111111101101", N: "110101101101101", O: "111101101101111", P: "110101110100100", R: "110101110101101", S: "011100010001110", T: "111010010010010", U: "101101101101111", V: "101101101101010", W: "101101111111101", Y: "101101010010010", "!": "010010010000010" };
-const word = (R: Pen, text: string, x: number, y: number, z: number, c: string) => { [...text].forEach((ch, n) => { const g = GLYPH[ch]; if (g) [...g].forEach((b, i) => { if (b === "1") R(x + (n * 4 + (i % 3)) * z, y + Math.floor(i / 3) * z, z, z, c); }); }); };
-const pack = (R: Pen, n: number, x: number, bottom: number, z: number, main: string, label: string) => { const P = PACKS[n]; P.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== ".") R(x + i * z, bottom - (P.length - j) * z, z, z, ch === "#" ? main : label); })); };
-const goods = (R: Pen, n: number, hue: number, x: number, bottom: number, z = 1) => pack(R, n, x, bottom, z, HUES[hue], LABEL[hue]);
-/** The one product this ride follows. */
-const ours = (R: Pen, x: number, bottom: number, z = 1) => goods(R, 0, 2, x, bottom, z);
-const disc = (R: Pen, cx: number, cy: number, r: number, c: string) => { for (let j = -r; j <= r; j++) { const w = Math.floor(Math.sqrt(r * r + r * 0.6 - j * j)); if (w >= 0) R(cx - w, cy + j, w * 2 + 1, 1, c); } };
-const heart = (R: Pen, x: number, y: number, c: string) => HEART.forEach((r, j) => [...r].forEach((q, i) => { if (q === "#") R(x + i, y + j, 1, 1, c); }));
-const parcel = (R: Pen, x: number, bottom: number) => { R(x, bottom - 9, 11, 9, CARD); R(x, bottom - 9, 11, 2, "#E3B678"); R(x + 4, bottom - 9, 3, 4, RED); R(x + 9, bottom - 7, 2, 7, "#BD8846"); };
-
-type Look = { skin: string; hair: string; top: string; legs: string; long?: boolean; bun?: boolean };
-const LOOKS: Look[] = [
-  { skin: "#F0B88F", hair: "#2A1B16", top: PAPER, legs: BLUE, long: true }, { skin: "#8A5638", hair: "#14110F", top: YELLOW, legs: "#2A3F8F" },
-  { skin: "#F6CBA8", hair: "#B4552A", top: RED, legs: "#3A3A44", bun: true }, { skin: "#C98B5F", hair: "#1C1C22", top: PINK, legs: "#55554F" },
-  { skin: "#F2C29B", hair: "#14110F", top: BLUE, legs: "#E3D9C6" }, { skin: "#6E4128", hair: "#2A1B16", top: "#FFD3E2", legs: "#7A2A1A", long: true },
-  { skin: "#F6CBA8", hair: "#E3B25A", top: "#93A6EC", legs: "#3A3A44", long: true }, { skin: "#C98B5F", hair: "#55554F", top: "#F2F2F0", legs: "#2A3F8F", bun: true },
-];
-type Pose = { dir?: number; walk?: number; hold?: "phone" | "bag" | "up" | "wave" | "product"; up?: number; blink?: boolean };
-/** Someone, 12 wide and 26 tall, standing on `y`. */
-function person(R: Pen, x: number, y: number, L: Look, p: Pose = {}) {
-  const d = p.dir ?? 1, B: Pen = (a, b, w, h, c) => R(d > 0 ? x + a : x + 12 - a - w, y + b, w, h, c), w = p.walk === undefined ? 0 : Math.sin(p.walk), bob = p.walk === undefined ? 0 : Math.abs(w) > 0.6 ? -1 : 0;
-  B(2 + w * 2, -7, 3, 6, L.legs); B(7 - w * 2, -7, 3, 6, L.legs); B(2 + w * 2, -1, 4, 1, INK); B(7 - w * 2, -1, 4, 1, INK);
-  if (L.long) B(0, -24 + bob, 3, 11, L.hair);
-  B(1, -16 + bob, 10, 10, L.top); B(5, -17 + bob, 3, 2, L.skin); B(2, -25 + bob, 8, 9, L.skin);
-  B(1, -27 + bob, 9, 4, L.hair); B(1, -24 + bob, 2, 5, L.hair); if (L.bun) B(2, -30 + bob, 4, 3, L.hair);
-  if (!p.blink) { B(6, -21 + bob, 1, 2, INK); B(9, -21 + bob, 1, 2, INK); } B(7, -18 + bob, 2, 1, "#B23A2E");
-  const u = p.up ?? 1;
-  if (p.hold === "phone") { B(8, -14 + bob, 5, 2, L.skin); B(12, -18 + bob, 3, 6, INK); B(12, -17 + bob, 1, 4, "#BFD0FF"); }
-  else if (p.hold === "bag") { B(2, -14 + bob, 2, 8, L.skin); B(0, -6 + bob, 7, 7, RED); B(2, -8 + bob, 3, 2, INK); }
-  else if (p.hold === "wave") { const s = Math.round(u * 2); B(10, -22 + bob, 2, 8, L.skin); B(10 + s, -25 + bob, 2, 4, L.skin); }
-  else if (p.hold === "product") { const yy = Math.round(mix(-9, -18, u)); B(9, yy + 3 + bob, 5, 2, L.skin); const q = d > 0 ? x + 12 : x - 5; ours(R, q, y + yy + 4 + bob); }
-  else { B(1, -15 + bob, 2, 8, L.skin); B(9, -15 + bob, 2, 8, L.skin); }
-}
 
 /* ---------------------------------------------------------------- what never moves, painted once */
 
 type Lit = { x: number; y: number; w: number; h: number; c: string };
 type Town = { shell: HTMLCanvasElement; rooms: HTMLCanvasElement; lit: Lit[]; lamps: number[] };
-const sheet = (w: number, h: number) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
 function build(): Town {
   const shell = sheet(LONG, TALL), rooms = sheet(LONG, TALL), S = pen(shell.getContext("2d")!), I = pen(rooms.getContext("2d")!), g = FLOOR, lit: Lit[] = [], lamps: number[] = [], r = rng(41);
@@ -72,15 +30,15 @@ function build(): Town {
     for (let n = 0; n < 3; n++) for (let i = 0; i < 28; i++) { const t = Math.round(i * 0.5); S(x + 4 + n * 30 + i, g - 50 - t, 1, t, i > 22 ? "#BFD0FF" : "#8E3F2B"); }
     S(x - 2, g - 51, 124, 3, "#8E3F2B"); S(x + 14, g - 49, 92, 13, INK); word(S, "YOUR BRAND", x + 21, g - 47.5, 2, PAPER);
     I(x + 6, g - 35, 108, 35, "#F6E9D2"); I(x + 6, g - 35, 108, 2, "#DCC7A2"); I(x + 6, g - 3, 108, 3, "#B98A5E");
-    I(x + 12, g - 30, 22, 17, BLUE); I(x + 13, g - 29, 20, 15, "#5C78E6"); pack(I, 0, x + 20, g - 16, 1, "#C3CEF8", "#FFFFFF"); // the drawing on the wall
-    I(x + 82, g - 25, 28, 1, "#8E5E36"); [4, 1, 5].forEach((n, i) => pack(I, n, x + 83 + i * 9, g - 25, 1, "#D8CDB8", "#F6E9D2")); }
+    I(x + 12, g - 30, 22, 17, BLUE); I(x + 13, g - 29, 20, 15, "#5C78E6"); tiny(I, 0, -1, x + 20, g - 16); // the drawing on the wall
+    I(x + 82, g - 25, 28, 1, "#8E5E36"); [4, 1, 5].forEach((n, i) => tiny(I, n, -1, x + 83 + i * 9, g - 25)); }
   // 2. The creator's place.
   { const x = AT[1] - 62; S(x, g - 78, 124, 78, BLUE); for (let j = 0; j < 78; j += 6) S(x, g - 78 + j, 124, 1, "#3350C2"); S(x - 2, g - 80, 128, 4, PAPER); S(x - 1, g - 46, 126, 3, PAPER);
     S(x + 88, g - 94, 18, 12, "#8E5E36"); S(x + 90, g - 82, 2, 3, INK); S(x + 102, g - 82, 2, 3, INK); S(x + 87, g - 96, 20, 2, INK); S(x + 16, g - 92, 1, 13, INK); S(x + 12, g - 92, 9, 1, INK); S(x + 13, g - 89, 7, 1, INK);
     for (let i = 0; i < 4; i++) { pane(x + 10 + i * 29, g - 71, 16, 16); S(x + 7 + i * 29, g - 53, 22, 2, PAPER); for (let k = 0; k < 6; k++) S(x + 8 + i * 29 + k * 4, g - 57, 1, 4, PAPER); }
     S(x + 102, g - 26, 15, 26, RED); S(x + 104, g - 23, 11, 8, "#93A6EC"); S(x + 113, g - 11, 1, 2, YELLOW); S(x + 99, g - 1, 20, 1, PAPER);
     I(x + 6, g - 42, 90, 42, "#FFB9D4"); I(x + 6, g - 3, 90, 3, "#C98B5F"); I(x + 6, g - 42, 90, 1, "#E8809F"); I(x + 12, g - 36, 18, 18, PAPER); I(x + 13, g - 35, 16, 16, "#BFD0FF"); I(x + 21, g - 35, 1, 16, PAPER);
-    I(x + 70, g - 27, 22, 1, "#A8683E"); goods(I, 2, 0, x + 71, g - 27); goods(I, 1, 1, x + 79, g - 27); goods(I, 6, 3, x + 87, g - 27); I(x + 36, g - 4, 40, 1, "#FFF6E6");
+    I(x + 70, g - 27, 22, 1, "#A8683E"); tiny(I, 2, 0, x + 71, g - 27); tiny(I, 1, 1, x + 78, g - 27); tiny(I, 6, 3, x + 86, g - 27); I(x + 36, g - 4, 40, 1, "#FFF6E6");
     I(x + 84, g - 9, 7, 6, "#A8683E"); disc(I, x + 87, g - 13, 4, "#2F9E6B"); disc(I, x + 89, g - 15, 2, "#3FB57E"); I(x + 34, g - 34, 9, 11, YELLOW); heart(I, x + 35, g - 31, RED); }
   // 3. The square with the screens.
   { const x = AT[2] - 52; S(x, g - 30, 104, 30, "#FFF3DC"); S(x - 2, g - 32, 108, 3, INK); for (let i = 0; i < 13; i++) S(x + i * 8, g - 28, 8, 6, i % 2 ? PAPER : YELLOW); for (let i = 0; i < 13; i++) S(x + i * 8 + 1, g - 22, 6, 1, i % 2 ? PAPER : YELLOW);
@@ -162,7 +120,7 @@ export function rideScene(): Scene {
       const blink = (n: number) => (t + n * 1.3) % 3.4 < 0.12;
       if (see(AT[0])) { // the belt: blank on the left, ours after the press
         const x = AT[0] - 60, P = 1.5, turn = (t % P) / P, by = y - 9; person(R, x + 40, y - 3, LOOKS[4], { blink: blink(1) }); person(R, x + 92, y - 3, LOOKS[1], { dir: -1, blink: blink(2) });
-        for (let i = 0; i < 5; i++) { const px = x + 8 + (i + turn) * 22 - 4; if (px > x + 104) continue; if (px < x + 62) pack(R, 0, px, by, 1, "#CFC6B4", "#E6DECE"); else ours(R, px, by); }
+        for (let i = 0; i < 5; i++) { const px = x + 8 + (i + turn) * 22 - 4; if (px > x + 104) continue; mini(R, px, by, 1, px < x + 62); }
         R(x + 6, by, 108, 5, "#3A3A44"); for (let i = 0; i < 18; i++) R(x + 7 + ((i * 6 + t * 14.6) % 106), by + 1, 2, 2, "#77776F"); R(x + 16, by + 5, 3, 4, "#3A3A44"); R(x + 100, by + 5, 3, 4, "#3A3A44");
         const down = Math.max(0, Math.sin((turn - 0.28) * Math.PI * 2)); R(x + 56, y - 35, 16, 7, RED); R(x + 62, y - 28, 4, 3 + down * 6, "#77776F"); R(x + 58, y - 26 + down * 6, 12, 3, INK); if (down > 0.9) { R(x + 54, y - 18, 2, 2, YELLOW); R(x + 73, y - 19, 2, 2, YELLOW); }
       }
@@ -172,21 +130,21 @@ export function rideScene(): Scene {
         if (up > 0.5) for (let i = 0; i < 7; i++) { const u = (t * 0.34 + i / 7) % 1; g.globalAlpha = Math.sin(u * Math.PI); heart(R, x + 60 + Math.sin(u * 7 + i * 2) * 8 + u * 30, y - 36 - u * 62, [RED, PINK, "#FFFFFF"][i % 3]); } g.globalAlpha = 1;
       }
       if (see(AT[2], 120)) { // three videos run, one wins
-        const x = AT[2] - 52, win = k[2], face = (c: number, X: number, Y: number, z: number, W: number, H: number) => { const p = CAST[c]; FACE.forEach((row, j) => { if ((j + 1) * z <= H) [...row].forEach((ch, i) => { if (ch !== "." && (i + 1) * z <= W) R(X + i * z, Y + j * z, z, z, ch === "H" ? p.hair : ch === "T" ? p.shirt : ch === "D" ? p.shade : ch === "E" ? INK : ch === "M" ? "#B23A2E" : p.skin); }); }); };
-        ([[x - 34, 1, BLUE], [x + 116, 2, YELLOW]] as const).forEach(([X, c, wall]) => { R(X + 1, y - 41, 20, 33, wall); face(c, X + 1, y - 34, 1, 20, 26); if (win > 0.35) { g.globalAlpha = ramp(win, 0.35, 0.7); R(X + 1, y - 41, 20, 33, "#2A2A30"); for (let i = 0; i < 9; i++) { R(X + 7 + i, y - 29 + i, 2, 1, "#77776F"); R(X + 15 - i, y - 29 + i, 2, 1, "#77776F"); } g.globalAlpha = 1; } });
-        const X = x + 8, Y = y - 86; R(X, Y, 88, 47, BLUE); for (let i = 0; i < 5; i++) R(X + 46 + i * 9, Y, 4, 47, "#5C78E6"); face(0, X + 2, Y + 1, 2, 88, 46); const bob = Math.round(Math.sin(t * 2.4) * 1.5); ours(R, X + 45, Y + 41 + bob, 3); word(R, "NEW", X + 63, Y + 6, 2, YELLOW);
+        const x = AT[2] - 52, win = k[2], say = ([1, 0, 2, 1] as const)[Math.floor(t * 5) % 4];
+        ([[x - 34, 1, BLUE], [x + 116, 2, YELLOW]] as const).forEach(([X, c, wall]) => { R(X + 1, y - 41, 20, 33, wall); portrait(within(R, X + 1, y - 41, X + 21, y - 8), X + 11, y - 36, CREATORS[c], { talk: say }); if (win > 0.35) { g.globalAlpha = ramp(win, 0.35, 0.7); R(X + 1, y - 41, 20, 33, "#2A2A30"); for (let i = 0; i < 9; i++) { R(X + 7 + i, y - 29 + i, 2, 1, "#77776F"); R(X + 15 - i, y - 29 + i, 2, 1, "#77776F"); } g.globalAlpha = 1; } });
+        const X = x + 8, Y = y - 86; R(X, Y, 88, 47, BLUE); for (let i = 0; i < 5; i++) R(X + 46 + i * 9, Y, 4, 47, "#5C78E6"); portrait(within(R, X, Y, X + 88, Y + 47), X + 22, Y + 7, CREATORS[0], { talk: say, blink: t % 3.1 < 0.13 }); const bob = Math.round(Math.sin(t * 2.4) * 1.5), o = product(HERO, 2); g.drawImage(o.img, X + 43 - left, Y + 42 + bob - o.h + top); word(R, "NEW", X + 63, Y + 6, 2, YELLOW);
         for (let i = 0; i < 4; i++) { const u = (t * 0.4 + i / 4) % 1; g.globalAlpha = 1 - u; heart(R, X + 71 + Math.sin(u * 8 + i) * 3, Y + 34 - u * 22, i % 2 ? "#FFFFFF" : RED); } g.globalAlpha = 1; R(X, Y + 45, 88, 2, "#FFFFFF"); R(X, Y + 45, 88 * ((t * 0.12) % 1), 2, RED);
         if (win < 1) for (let j = 0; j < 12; j++) for (let i = 0; i < 22; i++) if (hit(i * 3.7 + j * 17.3) >= win * 1.02) R(X + i * 4, Y + j * 4, 4, j === 11 ? 3 : 4, "#1C1C22");
       }
       if (see(AT[3], 200)) { // sold, packed, gone
         const x = AT[3] - 34, C = 2.2, n = Math.floor(t / C), on = k[3]; R(x + 4, y - 90, 60, 82, PAPER); R(x + 4, y - 90, 60, 11, PINK); word(R, "SHOP", x + 8, y - 87, 1, INK); R(x + 54, y - 86, 6, 5, INK); R(x + 55, y - 88, 4, 2, INK); R(x + 26, y - 93, 16, 2, "#3A3A44");
-        for (let i = 0; i < 6; i++) { const X = x + 7 + (i % 2) * 28, Y = y - 76 + Math.floor(i / 2) * 22, p = [0, 5, 4, 0, 1, 2][i], hue = [2, 0, 1, 2, 3, 0][i], sold = n % 6 === (i * 5) % 6 && on > 0.5, u = (t % C) / C; R(X, Y, 26, 20, sold ? YELLOW : "#E9E7DF"); goods(R, p, hue, X + (sold ? 2 : 9), Y + 18 - (sold && u < 0.2 ? 2 : 0), 1); if (sold) { R(X + 9, Y + 6, 17, 8, INK); word(R, "SOLD", X + 10, Y + 7.5, 1, PAPER); } }
+        for (let i = 0; i < 4; i++) { const X = x + 6 + (i % 2) * 29, Y = y - 77 + Math.floor(i / 2) * 34, o = product([HERO, 2, 3, HERO][i], [2, 3, 1, 2][i]), sold = n % 4 === [0, 2, 1, 3][i] && on > 0.5, u = (t % C) / C; R(X, Y, 27, 32, sold ? YELLOW : "#E9E7DF"); g.drawImage(o.img, Math.round(X + 13.5 - o.w / 2) - left, Y + 31 - o.h - (sold && u < 0.2 ? 2 : 0) + top); if (sold) { R(X + 5, Y + 21, 17, 8, INK); word(R, "SOLD", X + 6, Y + 22.5, 1, PAPER); } }
         if (on > 0.2) for (let m = n - 2; m <= n + 1; m++) { const a = t - m * C, bx = x + 70 + clamp(a / C) * 46; if (m < 0) continue; if (a >= 0 && a < C) parcel(R, bx, y - 9); const z = a - C; if (z > -1.3 && z < 3.2) { const dx = z < 0 ? -z * 26 : z * z * 17, dy = z < 0 ? Math.pow(-z, 1.6) * 40 : z * z * 15, X = x + 116 + dx, Y = y - 24 - dy; R(X - 2, Y, 15, 3, INK); R(X - 5, Y - 3, 8, 1, Math.floor(t * 24) % 2 ? "#FFFFFF" : "#93A6EC"); R(X + 8, Y - 3, 8, 1, Math.floor(t * 24) % 2 ? "#93A6EC" : "#FFFFFF"); R(X - 1, Y - 2, 1, 2, INK); R(X + 11, Y - 2, 1, 2, INK); R(X + 5, Y + 1, 1, 1, RED); if (z >= 0) { R(X + 5, Y + 3, 1, 3, INK); parcel(R, X, Y + 15); } } }
       }
       if (see(AT[4])) { // the shelves fill
         const x = AT[4] - 78, on = k[4]; word(R, "STORE", x + 59, y - 66, 2, night > 0.3 ? "#FFE08A" : PAPER);
-        for (let j = 0; j < 3; j++) for (let i = 0; i < 8; i++) { const u = clamp((on * 1.5 - (i + j * 3) * 0.06) / 0.16); if (u <= 0) continue; const mine = j === 1, p = mine ? 0 : [4, 1, 5, 6, 2, 1, 4, 5][(i + j) % 8], b = y - 28 + j * 12 - Math.round((1 - ease(u)) * 6); goods(R, p, mine ? 2 : [0, 3, 1][(i + j) % 3], x + 12 + i * 9 - (mine ? -1 : 0), b); }
-        person(R, x + 108, y - 4, LOOKS[7], { dir: -1, blink: blink(4) }); R(x + 98, y - 15, 24, 11, "#8E5E36"); R(x + 97, y - 16, 26, 2, "#C98B5F"); R(x + 108, y - 21, 8, 5, INK); ours(R, x + 100, y - 16); person(R, x + 84, y - 4, LOOKS[3], { blink: blink(5), hold: on > 0.8 ? "wave" : undefined, up: Math.sin(t * 6) });
+        for (let j = 0; j < 3; j++) for (let i = 0; i < 8; i++) { const u = clamp((on * 1.5 - (i + j * 3) * 0.06) / 0.16); if (u <= 0) continue; const mine = j === 1, p = mine ? 0 : [4, 1, 5, 6, 2, 3, 5, 1][(i * 3 + j) % 8] % MINIS, b = y - 28 + j * 12 - Math.round((1 - ease(u)) * 6); tiny(R, p, mine ? 2 : [0, 3, 1][(i + j) % 3], x + 12 + i * 9 - (mine ? -1 : 0), b); }
+        person(R, x + 108, y - 4, LOOKS[7], { dir: -1, blink: blink(4) }); R(x + 98, y - 15, 24, 11, "#8E5E36"); R(x + 97, y - 16, 26, 2, "#C98B5F"); R(x + 108, y - 21, 8, 5, INK); mini(R, x + 100, y - 16); person(R, x + 84, y - 4, LOOKS[3], { blink: blink(5), hold: on > 0.8 ? "wave" : undefined, up: Math.sin(t * 6) });
         R(x + 129, y - 29, 16, 8, INK); if (Math.floor(t * 1.4) % 5) word(R, "OPEN", x + 130, y - 27.5, 1, on > 0.5 ? PINK : "#77776F");
       }
       // Light from the lamps and the rooms.
@@ -213,10 +171,8 @@ export function rideScene(): Scene {
       for (let i = puffs.length - 1; i >= 0; i--) { const p = puffs[i]; p.x -= speed * dt * 0.7; p.y -= dt * 9; p.a -= dt * 1.8; if (p.a <= 0) { puffs.splice(i, 1); continue; } g.globalAlpha = p.a * 0.8; V(p.x, p.y, p.s, p.s, "#FFFFFF"); } g.globalAlpha = 1;
       g.globalAlpha = 0.28; V(vx + 2, ground + 20, W - 2, 2, "#000000"); g.globalAlpha = 1;
       // The product leans back when the van pulls away.
-      const lean = clamp(speed / 120, -1, 1) * 4 * dir, P = PACKS[0]; P.forEach((row, b) => [...row].forEach((ch, a) => { if (ch !== ".") R(12 + a * 2 - Math.round(((P.length - b) / P.length) * lean), -46 + b * 2 - shake - (jump > 3 ? 2 : 0), 2, 2, ch === "#" ? PINK : INK); })); R(9, -27 - shake, 17, 2, INK);
-      const B: Pen = (x, y, ww, hh, c) => R(x, y - shake, ww, hh, c); B(0, -25, 33, 21, PAPER); B(0, -25, 33, 1, "#FFFFFF"); B(33, -19, 10, 15, PAPER); B(43, -12, 5, 8, PAPER); B(35, -17, 7, 6, "#7F99DD"); B(35, -17, 7, 1, "#C3CEF8"); B(0, -6, 48, 2, RED); B(33, -18, 1, 12, "#D3CAB8"); B(46, -10, 2, 3, YELLOW); B(0, -10, 1, 3, RED); B(37, -15, 3, 4, "#F0B88F"); B(37, -16, 3, 1, INK);
-      for (let b = 0; b < 13; b++) for (let a = 0; a < 19; a++) { const m = markAt(a, b); if (m) V(vx + (dir > 0 ? 0 : W - 33) + 7 + a, vy - 21 - shake + b, 1, 1, m === 2 ? RED : INK); }
-      for (const c of [10, 38]) { const X = dir > 0 ? vx + c : vx + W - c, a = roll * 0.22; disc(V, X, vy - 3, 4, INK); disc(V, X, vy - 3, 2, "#AEAEA8"); V(X + Math.round(Math.cos(a) * 1.6), vy - 3 + Math.round(Math.sin(a) * 1.6), 1, 1, INK); V(X - Math.round(Math.cos(a) * 1.6), vy - 3 - Math.round(Math.sin(a) * 1.6), 1, 1, INK); }
+      const lean = clamp(speed / 120, -1, 1) * 6 * dir, o = product(HERO, 2), ox = dir > 0 ? vx + 8 : vx + W - 8 - o.w; for (let b = 0; b < o.h; b++) g.drawImage(o.img, 0, b, o.w, 1, ox - Math.round(((o.h - b) / o.h) * lean), vy - 26 - o.h + b - shake - (jump > 3 ? 2 : 0), o.w, 1); R(9, -27 - shake, 17, 2, INK);
+      van(V, vx, vy, dir, shake, roll);
       dusk(0.22);
       if (night > 0.1) for (let i = 0; i < 11; i++) { g.globalAlpha = night * 0.3 * (1 - i / 11); R(48 + i * 4, -11 - i * 0.6, 4, 5 + i * 1.5, "#FFE08A"); } g.globalAlpha = 1; if (night > 0.1) R(46, -10 - shake, 2, 3, "#FFF6D6");
       if (j >= 0 && j < 2.2) { const X = vx + W - 2, Y = vy - 44; V(X, Y, 25, 12, INK); V(X + 1, Y + 1, 23, 10, "#FFFFFF"); V(X + 3, Y + 12, 4, 3, INK); word(V, "BEEP!", X + 4, Y + 4, 1, RED); }

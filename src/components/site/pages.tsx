@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { openCampaigns } from "@/lib/creators/open";
 import { AGENCIES, COPY, CREATORS, DOORS, type Lang, type Who } from "./copy";
 import { Bits, CallButton, Pix, RIGHT, Shell } from "./chrome";
-import { Cases, Core, Doors, Faq, Film, Foot, HeroFoot, HeroLine, HeroType, Joined, Offers, Paper, Path, Phones, Ride, Shelf, Statement, Steps, Ways } from "./sections";
+import { Cases, Core, Doors, Faq, Film, Foot, HeroFoot, HeroLine, HeroType, Joined, LastCall, Offers, Paper, Path, Phones, Ride, Shelf, Statement, Steps, Ways } from "./sections";
 
 /* The public pages. Each is written once and takes the language; the routes under /(home) and /(home)/ko only pick it. */
 
@@ -23,10 +23,6 @@ function Hero({ h1, lead, typed, acts, side, foot, home }: { h1: string[]; lead:
     </section>
   );
 }
-const LastCall = ({ text, children }: { text: string[]; children: React.ReactNode }) => (
-  <section className="v2-cta"><Paper /><i className="v2-corner a" /><i className="v2-corner b" /><h2 className="v2-big plain">{two(text)}</h2><div className="v2-acts">{children}</div><div className="v2-cta-shelf"><Shelf /></div></section>
-);
-
 export function HomePage({ lang }: { lang: Lang }) {
   const t = COPY[lang], h = t.home, call = <CallButton>{t.nav.call}</CallButton>;
   return (
@@ -58,9 +54,9 @@ export function BrandsPage({ lang }: { lang: Lang }) {
           {b.doing.map(([tag, name], i) => <div key={tag} className={`v2-do d${i + 1}`}><p className="v2-label v2-no"><i className={`v2-sq ${hue[i]}`} />{tag}</p><h3 className="v2-h3">{name}</h3></div>)}
         </div>
       </section>
-      <Steps title={b.how} steps={b.steps} />
+      <Steps who="brands" title={b.how} steps={b.steps} />
       <section id="faq" className="v2-faq"><i className="v2-corner a" /><i className="v2-corner b" /><h2 className="v2-h3p">{b.faq}</h2><Faq items={b.faqs} /></section>
-      <LastCall text={b.cta}>{acts}</LastCall>
+      <LastCall text={b.cta} who="brands">{acts}</LastCall>
       <Foot lang={lang} who="brands" />
     </Shell>
   );
@@ -73,8 +69,8 @@ export function AgenciesPage({ lang }: { lang: Lang }) {
       <Hero h1={a.h1} lead={a.lead} typed={a.typed} acts={acts} side={<Path who="agencies" log={a.log} />} foot={<HeroFoot log={a.log} facts={a.facts} />} />
       <section id="film"><div className="v2-head"><h2 className="v2-title" data-rv>{COPY[lang].home.film}</h2></div><Film names={COPY[lang].films} /></section>
       <section id="get"><Cases title={a.get} items={a.cases} /></section>
-      <Steps title={a.how} steps={a.steps} />
-      <LastCall text={a.cta}>{acts}</LastCall>
+      <Steps who="agencies" title={a.how} steps={a.steps} />
+      <LastCall text={a.cta} who="agencies">{acts}</LastCall>
       <Foot lang={lang} who="agencies" />
     </Shell>
   );
@@ -84,7 +80,7 @@ export function AgenciesPage({ lang }: { lang: Lang }) {
 async function Open({ lang }: { lang: Lang }) {
   await connection();
   const c = CREATORS[lang], list = await openCampaigns();
-  if (!list.length) return <div className="v2-none"><p className="v2-h3">{c.none}</p><p className="v2-body">{c.noneText}</p><Join who="creators" lang={lang} /></div>;
+  if (!list.length) return <div className="v2-none"><div><p className="v2-h3">{c.none}</p><p className="v2-body">{c.noneText}</p><Join who="creators" lang={lang} /></div><div className="v2-none-pic" aria-hidden><Shelf /></div></div>;
   return <ul className="v2-list">{list.map((o) => <li key={o.token}><Pix href={`/f/c/${o.token}`} className="v2-row"><i className={`v2-sq ${o.paid ? "yellow" : "pink"}`} /><b>{o.product}</b><span>{o.brand}</span><span className="v2-label">{o.paid ? c.paid : c.gifted}</span><span className="v2-row-go">{c.apply}<Bits rows={RIGHT} size={2} /></span></Pix></li>)}</ul>;
 }
 
@@ -94,8 +90,8 @@ export function CreatorsPage({ lang }: { lang: Lang }) {
     <Shell key={lang} lang={lang} who="creators">
       <Hero h1={c.h1} lead={c.lead} typed={c.typed} acts={acts} side={<Phones />} foot={<HeroFoot log={c.log} facts={c.facts} />} />
       <section id="open"><div className="v2-head"><h2 className="v2-title" data-rv>{c.open}</h2></div><Suspense fallback={<div className="v2-none" aria-busy="true" />}><Open lang={lang} /></Suspense></section>
-      <Steps title={c.how} steps={c.steps} />
-      <LastCall text={c.cta}>{acts}</LastCall>
+      <Steps who="creators" title={c.how} steps={c.steps} />
+      <LastCall text={c.cta} who="creators">{acts}</LastCall>
       <Foot lang={lang} who="creators" />
     </Shell>
   );
