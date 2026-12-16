@@ -1,53 +1,39 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { count } from "drizzle-orm";
-import { db, schema } from "@/lib/db";
-import { getMember } from "@/lib/auth";
-import { Wordmark } from "@/components/shell/parts";
-import { LoginForm } from "./form";
-import { AuthPanel } from "./panel";
-import "./auth.css";
+import { getMember, homeOf } from "@/lib/auth";
+import { Icon, type IconName } from "@/components/icon";
+import { PortalAuth } from "../portal/auth-shell";
 
 export const metadata = { title: "Sign in" };
 
-async function Form({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await connection(); // first-run check must happen per request, never at build time
-  const error = (await searchParams).oauth_error;
-  const googleError = typeof error === "string" ? error : undefined;
+const WHO: { href: string; icon: IconName; label: string; sub: string }[] = [
+  { href: "/portal/login", icon: "swatches", label: "Brands", sub: "Your brand’s dashboard" },
+  { href: "/agency/login", icon: "squares", label: "Agencies", sub: "Every brand you look after" },
+  { href: "/creator/login", icon: "video", label: "Creators", sub: "Your briefs and videos" },
+];
+
+/** Someone already signed in goes straight to their own dashboard. */
+async function Go() {
   const me = await getMember();
-  if (me) redirect(me.brands ? "/portal" : "/brands");
-  const [{ n }] = await db.select({ n: count() }).from(schema.members);
-  return <LoginForm firstRun={n === 0} googleError={googleError} />;
+  if (me) redirect(homeOf(me));
+  return null;
 }
 
-function FormSkeleton() {
+/** The public sign-in: brands, agencies and creators each have their own. */
+export default function SignInPage() {
   return (
-    <div className="col g16">
-      <div className="skel" style={{ width: 220, height: 32 }} /><div className="skel" style={{ width: 260, height: 14 }} />
-      <div className="skel" style={{ height: 64 }} /><div className="skel" style={{ height: 64 }} /><div className="skel" style={{ height: 44 }} />
-    </div>
-  );
-}
-
-export default function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return (
-    <div className="auth">
-      <div className="auth-left">
-        <div className="row between">
-          <Wordmark href="/" />
-          <Link href="/" className="btn quiet sm">← Back to site</Link>
-        </div>
-        <div className="auth-form">
-          <Suspense fallback={<FormSkeleton />}>
-            <Form searchParams={searchParams} />
-          </Suspense>
-          <p className="xs i3">Kaviar team only. Brand? <Link className="lnk i1 w5" href="/portal/login">Brand sign-in →</Link></p>
-        </div>
-        <span className="xs i4">© 2026 Kaviar</span>
+    <PortalAuth label={null}>
+      <Suspense fallback={null}><Go /></Suspense>
+      <h1 className="h2">Sign in</h1>
+      <div className="col g8">
+        {WHO.map((w) => (
+          <Link key={w.href} href={w.href} className="row g12 hv-2" style={{ padding: "12px 14px", borderRadius: 12, border: "1px solid var(--line)" }}>
+            <span style={{ width: 36, height: 36, borderRadius: 10, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon name={w.icon} size={16} /></span>
+            <span className="col fill" style={{ minWidth: 0 }}><span className="w5 i1">{w.label}</span><span className="xs i3">{w.sub}</span></span>
+            <Icon name="chev-r" size={13} color="#B5B2AC" />
+          </Link>))}
       </div>
-      <AuthPanel />
-    </div>
+    </PortalAuth>
   );
 }

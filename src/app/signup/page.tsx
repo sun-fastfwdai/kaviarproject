@@ -4,7 +4,8 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { getMember } from "@/lib/auth";
+import { getMember, homeOf } from "@/lib/auth";
+import { teamDoor } from "@/lib/door";
 import { sha256 } from "@/lib/crypto";
 import { Wordmark } from "@/components/shell/parts";
 import { AuthPanel } from "../login/panel";
@@ -16,10 +17,11 @@ export const metadata = { title: "Create account" };
 async function Form({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
   const me = await getMember();
-  if (me) redirect(me.brands ? "/portal" : "/brands");
+  if (me) redirect(homeOf(me));
   const sp = await searchParams;
   const code = String(sp.code ?? "").trim();
   const googleError = typeof sp.oauth_error === "string" ? sp.oauth_error : undefined;
+  if (!code && !googleError) redirect("/login"); // the team joins from an invite link, nothing else
   let invite: { role: string; by: string | null } | null = null;
   if (code) {
     const [row] = await db
@@ -29,6 +31,7 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
       .where(and(eq(schema.invites.codeHash, sha256(code)), isNull(schema.invites.revokedAt), gt(schema.invites.expiresAt, sql`now()`)))
       .limit(1);
     // A brand's invite opens the brand portal's own join page.
+    if (row?.role === "agency") redirect(`/agency/join?code=${encodeURIComponent(code)}`);
     if (row && (row.brandId || row.role === "brand" || row.role === "new-brand")) redirect(`/portal/join?code=${encodeURIComponent(code)}`);
     if (row && row.uses < row.maxUses) invite = { role: row.role, by: row.by };
     else {
@@ -36,12 +39,12 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
         <div className="col g16">
           <h1 className="h1">This invite has expired</h1>
           <p className="t i3">Invite links last 7 days and can be used a limited number of times. Ask an owner on the Kaviar team for a new one.</p>
-          <Link href="/login" className="btn lg">Back to sign in</Link>
+          <Link href="/" className="btn lg">Back to site</Link>
         </div>
       );
     }
   }
-  return <SignupForm code={code} invite={invite} googleError={googleError} />;
+  return <SignupForm code={code} invite={invite} googleError={googleError} signIn={invite ? teamDoor() : null} />;
 }
 
 export default function SignupPage({ searchParams }: PageProps<"/signup">) {
@@ -56,7 +59,6 @@ export default function SignupPage({ searchParams }: PageProps<"/signup">) {
           <Suspense fallback={<div className="skel" style={{ height: 420 }} />}>
             <Form searchParams={searchParams} />
           </Suspense>
-          <p className="xs i3">Kaviar team only. Brand? <Link className="lnk i1 w5" href="/portal/login">Brand sign-in →</Link></p>
         </div>
         <span className="xs i4">© 2026 Kaviar</span>
       </div>

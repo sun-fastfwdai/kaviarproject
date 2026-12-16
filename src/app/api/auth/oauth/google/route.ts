@@ -6,7 +6,7 @@ import { env } from "@/lib/env";
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const asked = url.searchParams.get("from");
-  const from = asked === "signup" || asked === "portal" ? asked : "login";
+  const from = asked === "signup" || asked === "portal" || asked === "agency" ? asked : "login";
   const code = url.searchParams.get("code")?.trim() || undefined;
   const back = googleLoginBack(from);
   if (!env.googleConfigured()) {

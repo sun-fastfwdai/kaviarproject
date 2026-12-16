@@ -2,7 +2,8 @@ import "server-only";
 import { and, count, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { sha256 } from "./crypto";
-import { createSession } from "./auth";
+import { createSession, homeOf, SCOPED } from "./auth";
+import { teamDoor } from "./door";
 import { env } from "./env";
 import { startOAuth } from "./oauth-state";
 
@@ -10,12 +11,13 @@ const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
 const SCOPES = "openid email profile";
 
-export type GoogleLoginState = { from: "login" | "signup" | "portal"; code?: string };
+export type GoogleLoginState = { from: "login" | "signup" | "portal" | "agency"; code?: string };
 
 export function googleLoginBack(from: GoogleLoginState["from"]) {
   if (from === "signup") return "/signup";
   if (from === "portal") return "/portal/login";
-  return "/login";
+  if (from === "agency") return "/agency/login";
+  return teamDoor();
 }
 
 /** Same path Gmail uses, so the existing Google client accepts it. The host is the one the person is on. */
@@ -70,6 +72,8 @@ export async function acceptGoogleLogin(identity: Identity, state: GoogleLoginSt
   let member = bySub;
   if (!member) {
     const [byEmail] = await db.select().from(schema.members).where(eq(schema.members.email, email)).limit(1);
+    // An existing account is only joined to a Google identity whose email Google has verified: otherwise anyone could claim it.
+    if (byEmail && !identity.emailVerified) throw new Error("Google hasn’t verified this email.");
     if (byEmail) {
       const [linked] = await db.update(schema.members).set({ googleSub: identity.sub, name: byEmail.name || identity.name }).where(eq(schema.members.id, byEmail.id)).returning();
       member = linked;
@@ -77,7 +81,7 @@ export async function acceptGoogleLogin(identity: Identity, state: GoogleLoginSt
   }
   if (!member) {
     const [{ n }] = await db.select({ n: count() }).from(schema.members);
-    if (n === 0) {
+    if (n === 0 && state.from === "login" && identity.emailVerified) {
       const [created] = await db.insert(schema.members).values({ email, name: identity.name, role: "owner", googleSub: identity.sub }).returning();
       member = created;
     }
@@ -102,7 +106,10 @@ export async function acceptGoogleLogin(identity: Identity, state: GoogleLoginSt
     }).returning();
     member = created;
   }
-  if (state.from === "portal" && member.role !== "brand") throw new Error("This sign-in is for brands.");
+  if (state.from === "portal" && member.role !== "brand") throw new Error(member.role === "agency" ? "This is an agency account. Use the agency sign-in." : "This sign-in is for brands.");
+  if (state.from === "agency" && member.role !== "agency") throw new Error(member.role === "brand" ? "This is a brand account. Use the brand sign-in." : "This sign-in is for agencies.");
+  // The team's page says nothing about anyone else's account.
+  if ((state.from === "login" || state.from === "signup") && SCOPED.includes(member.role)) throw new Error("There’s no Kaviar account for this Google email.");
   await createSession(member.id);
-  return member.role === "brand" ? "/portal" : "/brands";
+  return homeOf(member);
 }

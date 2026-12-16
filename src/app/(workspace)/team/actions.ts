@@ -4,11 +4,12 @@ import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { requireMember } from "@/lib/auth";
+import { teamDoor } from "@/lib/door";
 import { hashPassword, randomToken, sha256, verifyPassword } from "@/lib/crypto";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE } from "@/lib/auth";
 
-export type TeamState = { error?: string; created?: { name: string; email: string; password: string; portal?: boolean }; ok?: string; at?: number } | undefined;
+export type TeamState = { error?: string; created?: { name: string; email: string; password: string; signIn?: string }; ok?: string; at?: number } | undefined;
 
 const tempPassword = () => randomToken(12).replace(/[-_]/g, "x").slice(0, 14);
 
@@ -18,15 +19,21 @@ async function requireOwner() {
   return m;
 }
 
+/** Where a new login signs in: the page to send them, shown once with their password. */
+const signInOf = (role: string) => {
+  const base = (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  return `${base}${role === "agency" ? "/agency/login" : role === "brand" ? "/portal/login" : teamDoor()}`;
+};
+
 const Add = z.object({
   name: z.string().trim().min(1, "Add their name").max(80),
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
-  role: z.enum(["operator", "owner", "brand"]),
+  role: z.enum(["operator", "owner", "brand", "agency"]),
   brand: z.string().uuid().optional().or(z.literal("")),
 });
-/** The brand a brand login is for — it must exist, or the request is refused. */
+/** The brand a brand login is for, or the first brand an agency looks after — it must exist, or the request is refused. */
 async function brandFor(role: string, id: string | undefined | null): Promise<{ id: string } | null | "missing"> {
-  if (role !== "brand") return null;
+  if (role !== "brand" && role !== "agency") return null;
   if (!id) return "missing";
   const [b] = await db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.id, id)).limit(1);
   return b ?? "missing";
@@ -44,7 +51,7 @@ export async function addMember(_: TeamState, form: FormData): Promise<TeamState
   const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: p.data.role, passwordHash: await hashPassword(password) }).returning({ id: schema.members.id });
   if (brand) await db.insert(schema.memberBrands).values({ memberId: m.id, brandId: brand.id });
   revalidatePath("/team");
-  return { created: { name: p.data.name, email: p.data.email, password, portal: p.data.role === "brand" }, at: Date.now() };
+  return { created: { name: p.data.name, email: p.data.email, password, signIn: signInOf(p.data.role) }, at: Date.now() };
 }
 
 /** New one-time password for a teammate; signs them out everywhere. */
@@ -56,7 +63,7 @@ export async function resetPassword(memberId: string): Promise<TeamState> {
   const password = tempPassword();
   await db.update(schema.members).set({ passwordHash: await hashPassword(password) }).where(eq(schema.members.id, memberId));
   await db.delete(schema.sessions).where(eq(schema.sessions.memberId, memberId));
-  return { created: { name: m.name, email: m.email, password, portal: m.role === "brand" }, at: Date.now() };
+  return { created: { name: m.name, email: m.email, password, signIn: signInOf(m.role) }, at: Date.now() };
 }
 
 export async function removeMember(memberId: string) {
@@ -89,7 +96,7 @@ export type InviteState = { error?: string; url?: string; at?: number } | undefi
 
 export async function createInvite(_: InviteState, form: FormData): Promise<InviteState> {
   const me = await requireOwner();
-  const asked = form.get("role"), role = asked === "owner" ? "owner" : asked === "brand" ? "brand" : asked === "new-brand" ? "new-brand" : "operator";
+  const asked = form.get("role"), role = asked === "owner" ? "owner" : asked === "brand" ? "brand" : asked === "agency" ? "agency" : asked === "new-brand" ? "new-brand" : "operator";
   const brand = await brandFor(role, String(form.get("brand") ?? ""));
   if (brand === "missing") return { error: "Pick the brand this link is for.", at: Date.now() };
   const code = randomToken(18);
@@ -100,7 +107,7 @@ export async function createInvite(_: InviteState, form: FormData): Promise<Invi
   revalidatePath("/team");
   const base = (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
   // Brands join through the brand portal; a "new brand" link lets them set up their own brand there.
-  return { url: role === "brand" || role === "new-brand" ? `${base}/portal/join?code=${code}` : `${base}/signup?code=${code}`, at: Date.now() };
+  return { url: role === "agency" ? `${base}/agency/join?code=${code}` : role === "brand" || role === "new-brand" ? `${base}/portal/join?code=${code}` : `${base}/signup?code=${code}`, at: Date.now() };
 }
 
 export async function revokeInvite(id: string) {

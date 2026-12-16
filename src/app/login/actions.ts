@@ -4,7 +4,8 @@ import { count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
-import { createSession, destroySession } from "@/lib/auth";
+import { createSession, destroySession, SCOPED } from "@/lib/auth";
+import { teamDoor } from "@/lib/door";
 
 export type FormState = { error?: string; email?: string; name?: string; at?: number; other?: boolean } | undefined;
 
@@ -23,7 +24,8 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   if (!m || !m.passwordHash || !(await verifyPassword(p.data.password, m.passwordHash))) {
     return { at: Date.now(), error: m && !m.passwordHash ? "This account signs in with Google." : "That email and password don’t match.", email: p.data.email };
   }
-  if (m.role === "brand") return { at: Date.now(), error: "This sign-in is for the Kaviar team.", email: p.data.email, other: true };
+  // A brand's or an agency's account gets the same answer as a wrong password: this page says nothing about who it is for.
+  if (SCOPED.includes(m.role)) return { at: Date.now(), error: "That email and password don’t match.", email: p.data.email };
   await createSession(m.id);
   redirect("/brands");
 }
@@ -44,5 +46,5 @@ export async function setupOwner(_: FormState, form: FormData): Promise<FormStat
 
 export async function signOut() {
   await destroySession();
-  redirect("/login");
+  redirect(teamDoor());
 }

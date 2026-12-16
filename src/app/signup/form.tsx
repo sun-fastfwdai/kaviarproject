@@ -13,7 +13,7 @@ function strength(pw: string): number {
   return pw ? Math.max(1, s) : 0;
 }
 
-export function SignupForm({ code, invite, googleError }: { code: string; invite: { role: string; by: string | null } | null; googleError?: string }) {
+export function SignupForm({ code, invite, googleError, signIn }: { code: string; invite: { role: string; by: string | null } | null; googleError?: string; signIn: string | null }) {
   const [state, action, pending] = useActionState<SignupState, FormData>(signup, undefined);
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
@@ -67,7 +67,7 @@ export function SignupForm({ code, invite, googleError }: { code: string; invite
       <button className="btn dark lg auth-in" style={{ ["--i" as string]: 6 }} disabled={pending}>
         {pending ? <><span className="auth-spin" />Creating your account…</> : <>Create account<span className="arr">→</span></>}
       </button>
-      <p className="sm i3">Already have an account? <Link className="lnk w5 i1" href="/login">Sign in</Link></p>
+      {signIn && <p className="sm i3">Already have an account? <Link className="lnk w5 i1" href={signIn}>Sign in</Link></p>}
     </form>
   );
 }

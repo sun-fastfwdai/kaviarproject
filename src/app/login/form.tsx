@@ -80,7 +80,7 @@ export function LoginForm({ firstRun, googleError }: { firstRun: boolean; google
       {(googleError || state?.error) && (
         <div key={state?.at ?? "google"} className="notice red auth-shake" role="alert">
           <svg width="15" height="15" viewBox="0 0 256 256" fill="currentColor" style={{ marginTop: 1 }}><path d="M128 24a104 104 0 1 0 104 104A104.11 104.11 0 0 0 128 24m0 192a88 88 0 1 1 88-88 88.1 88.1 0 0 1-88 88m-8-80V80a8 8 0 0 1 16 0v56a8 8 0 0 1-16 0m20 36a12 12 0 1 1-12-12 12 12 0 0 1 12 12" /></svg>
-          {googleError || state?.error}{state?.other && <> <Link className="lnk w5" href="/portal/login">Brand sign-in →</Link></>}
+          {googleError || state?.error}
         </div>
       )}
       {!firstRun && (
@@ -92,7 +92,6 @@ export function LoginForm({ firstRun, googleError }: { firstRun: boolean; google
       <button className="btn dark lg auth-in" style={{ ["--i" as string]: 5 }} disabled={pending}>
         {pending ? <><span className="auth-spin" />{firstRun ? "Creating your account…" : "Signing in…"}</> : <>{firstRun ? "Create account" : "Sign in"}<span className="arr">→</span></>}
       </button>
-      {!firstRun && <p className="sm i3">Have an invite? <Link className="lnk w5 i1" href="/signup">Create an account</Link></p>}
     </form>
   );
 }

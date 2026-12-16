@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { requireMember } from "@/lib/auth";
+import { homeOf, requireMember } from "@/lib/auth";
+import { teamDoor } from "@/lib/door";
+import { CopyButton } from "@/components/copy";
 import { ago, daysUntil } from "@/lib/format";
 import { Bar } from "@/components/shell/parts";
 import { Icon, type IconName } from "@/components/icon";
@@ -23,7 +25,7 @@ const AGENTS: { kind: "builder" | "catalog" | "qa" | "analyst"; name: string; ro
 
 export default async function TeamPage() {
   const me = await requireMember();
-  if (me.brands) redirect("/portal"); // a brand's account lives in the brand portal
+  if (me.brands) redirect(homeOf(me)); // a brand's or an agency's account lives in its own dashboard
   const owner = me.role === "owner";
   // A brand login sees only itself here — never the team or the other brands.
   const people = ((await db.execute(sql`
@@ -32,6 +34,8 @@ export default async function TeamPage() {
     from members m order by m.created_at`)).rows as Row[]).filter((p) => !me.brands || p.id === me.id);
   const brandList = owner ? ((await db.execute(sql`select id, name from brands where deleted_at is null and onboarding_step is null order by name`)).rows as { id: string; name: string }[]) : [];
   const meInfo = { initials: initials(me.name), role: me.role };
+  // The team's own sign-in page is linked nowhere, so owners find its address here.
+  const door = `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}${teamDoor()}`;
   const links = owner ? ((await db.execute(sql`
     select i.id, i.hint, i.role, i.uses, i.max_uses as "maxUses", i.expires_at as "expiresAt", m.name as "by", b.name as "brand"
     from invites i left join members m on m.id = i.created_by left join brands b on b.id = i.brand_id
@@ -51,7 +55,10 @@ export default async function TeamPage() {
               <h1 className="h1">Team</h1>
               <p className="lead">The people and agents who run every brand</p>
             </div>
-            <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={14} />A brand login sees one brand only — not the others, and not the team</div>
+            {owner && <div className="col g4" style={{ minWidth: 300 }}>
+              <span className="label">Team sign-in</span>
+              <div className="row g8"><div className="input fill" style={{ background: "var(--tray)" }}><span className="mono i1 ell">{door}</span></div><CopyButton text={door} label="Copy link" /></div>
+            </div>}
           </div>
 
           <div className="col g10">
@@ -74,8 +81,8 @@ export default async function TeamPage() {
                       <span className="xs i3 ell">{p.email}</span>
                     </div>
                   </div>
-                  <div className="td" style={{ width: 140 }}><span className="pill">{p.role === "owner" ? "Owner" : p.role === "brand" ? "Brand login" : "Operator"}</span></div>
-                  <div className="td ell" style={{ width: 160 }} title={p.brands ?? undefined}>{p.role === "brand" ? p.brands ?? "No brand" : "All brands"}</div>
+                  <div className="td" style={{ width: 140 }}><span className="pill">{p.role === "owner" ? "Owner" : p.role === "brand" ? "Brand login" : p.role === "agency" ? "Agency login" : "Operator"}</span></div>
+                  <div className="td ell" style={{ width: 160 }} title={p.brands ?? undefined}>{p.role === "brand" || p.role === "agency" ? p.brands ?? "No brand" : "All brands"}</div>
                   <div className="td" style={{ width: 130 }}>{p.lastActive ? ago(p.lastActive) : <span className="i4">Not yet</span>}</div>
                   <div className="td" style={{ width: 40, justifyContent: "flex-end" }}><RowMenu id={p.id} name={p.name} email={p.email} self={p.id === me.id} me={meInfo} /></div>
                 </div>
@@ -93,7 +100,7 @@ export default async function TeamPage() {
                 {links.map((l, i) => (
                   <div key={l.id} className="row g12" style={{ padding: "10px 16px", borderTop: i ? "1px solid var(--line)" : 0 }}>
                     <span className="mono i1">…{l.hint}</span>
-                    <span className="pill" style={{ height: 22, fontSize: 12 }}>{l.brand ? `Brand login · ${l.brand}` : l.role === "owner" ? "Owner" : "Operator"}</span>
+                    <span className="pill" style={{ height: 22, fontSize: 12 }}>{l.role === "agency" ? `Agency · ${l.brand ?? "No brand"}` : l.brand ? `Brand login · ${l.brand}` : l.role === "new-brand" ? "New brand" : l.role === "owner" ? "Owner" : "Operator"}</span>
                     <span className="sm i2 fill">{l.uses} of {l.maxUses} used · expires in {Math.max(0, daysUntil(l.expiresAt))} days{l.by ? ` · by ${l.by}` : ""}</span>
                     <RevokeInvite id={l.id} />
                   </div>

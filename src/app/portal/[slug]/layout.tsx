@@ -22,6 +22,7 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
         <div className="col fill" style={{ minWidth: 0 }}><span className="nm ell">{brand.name}</span><span className="sb ell">{brand.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") ?? "Brand"}</span></div>
       </div>
       <nav className="nav">
+        {me.role === "agency" && <NavLink href="/agency" exact icon={<Icon name="arrow-l" />} label="All brands" />}
         <NavLink href={base} exact icon={<Icon name="lightning" />} label="Today" />
         <NavLink href={`${base}/creators`} icon={<Icon name="video" />} label="Creators" />
         <NavLink href={`${base}/assets`} icon={<Icon name="swatches" />} label="Brand assets" />
@@ -31,7 +32,7 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
         <div className="av l k">{initials(me.name)}</div>
         <div className="col fill" style={{ minWidth: 0 }}>
           <span className="sm w5 i1 ell">{me.name}</span>
-          <span className="xs i3 ell">{me.brands ? brand.name : "Kaviar team"}</span>
+          <span className="xs i3 ell">{me.role === "agency" ? "Agency" : me.brands ? brand.name : "Kaviar team"}</span>
         </div>
         <form action={portalSignOut}><button className="btn quiet sm ic" title="Sign out" aria-label="Sign out"><Icon name="signout" size={15} color="#8B8883" /></button></form>
       </div>

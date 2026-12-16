@@ -21,7 +21,7 @@ export function PortalLoginForm({ googleError }: { googleError?: string }) {
           <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"}><Icon name="eye" size={15} /></button>
         </div>
       </label>
-      {(googleError || state?.error) && <div key={state?.at ?? "google"} className="notice red" role="alert">{googleError || state?.error}</div>}
+      {(googleError || state?.error) && <div key={state?.at ?? "google"} className="notice red" role="alert"><span className="fill">{googleError || state?.error}</span>{state?.other === "agency" && <Link className="lnk w5" href="/agency/login">Agency sign-in</Link>}</div>}
       <a className="btn lg" href="/api/auth/oauth/google?from=portal">Continue with Google</a>
       <button className="btn dark lg" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
       <div className="hr" />
