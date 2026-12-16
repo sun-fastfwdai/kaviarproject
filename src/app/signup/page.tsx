@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
@@ -7,10 +6,8 @@ import { db, schema } from "@/lib/db";
 import { getMember, homeOf } from "@/lib/auth";
 import { teamDoor } from "@/lib/door";
 import { sha256 } from "@/lib/crypto";
-import { Wordmark } from "@/components/shell/parts";
-import { AuthPanel } from "../login/panel";
+import { AuthPage } from "@/components/site/auth-page";
 import { SignupForm } from "./form";
-import "../login/auth.css";
 
 export const metadata = { title: "Create account" };
 
@@ -37,8 +34,7 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
     if (!invite) {
       return (
         <div className="col g16">
-          <h1 className="h1">This invite has expired</h1>
-          <p className="t i3">Invite links last 7 days and can be used a limited number of times. Ask an owner on the Kaviar team for a new one.</p>
+          <div className="col g4"><h1 className="h2">This invite has expired</h1><span className="sm i3">Ask an owner for a new one</span></div>
           <Link href="/" className="btn lg">Back to site</Link>
         </div>
       );
@@ -48,21 +44,5 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
 }
 
 export default function SignupPage({ searchParams }: PageProps<"/signup">) {
-  return (
-    <div className="auth">
-      <div className="auth-left">
-        <div className="row between">
-          <Wordmark href="/" />
-          <Link href="/" className="btn quiet sm">← Back to site</Link>
-        </div>
-        <div className="auth-form">
-          <Suspense fallback={<div className="skel" style={{ height: 420 }} />}>
-            <Form searchParams={searchParams} />
-          </Suspense>
-        </div>
-        <span className="xs i4">© 2026 Kaviar</span>
-      </div>
-      <AuthPanel />
-    </div>
-  );
+  return <AuthPage who="team">{() => <Form searchParams={searchParams} />}</AuthPage>;
 }

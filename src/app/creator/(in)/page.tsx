@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { requireCreator } from "@/lib/creators/auth";
 import { myBriefs, type MyBrief } from "@/lib/creators/data";
+import { openCampaigns } from "@/lib/creators/open";
 import { Icon, type IconName } from "@/components/icon";
 
 export const metadata = { title: "Your briefs" };
@@ -45,7 +46,7 @@ function Row({ b }: { b: MyBrief }) {
 }
 
 /** Nothing sent yet: a brief on its way to a phone. */
-function Empty() {
+function Empty({ open }: { open: boolean }) {
   return (
     <div className="cr-card col g12" style={{ padding: "44px 20px", alignItems: "center", textAlign: "center" }}>
       <svg width="148" height="96" viewBox="0 0 148 96" fill="none" aria-hidden>
@@ -57,13 +58,13 @@ function Empty() {
         <rect x="102" y="12" width="34" height="72" rx="6" fill="#EFEEEB" />
         <circle cx="119" cy="48" r="9" fill="#fff" /><path d="M116.5 43.8v8.4l7-4.2-7-4.2Z" fill="#121212" />
       </svg>
-      <div className="col g2"><span className="w5 i1">No briefs yet</span><span className="sm i3">New briefs arrive by email and show here.</span></div>
+      <div className="col g2"><span className="w5 i1">No briefs yet</span><span className="sm i3">{open ? "Apply below. If you are picked, the brief shows here." : "New briefs arrive by email and show here."}</span></div>
     </div>
   );
 }
 
 async function Briefs() {
-  const me = await requireCreator(), all = await myBriefs(me.id);
+  const me = await requireCreator(), [all, open] = await Promise.all([myBriefs(me.id), openCampaigns()]);
   const needs = all.filter((b) => b.status in NEXT), review = all.filter((b) => b.status === "submitted"), done = all.filter((b) => b.status === "approved" || b.status === "declined");
   const approved = all.filter((b) => b.status === "approved"), earned = approved.reduce((t, b) => t + (b.fee ?? 0), 0);
   const tiles: [string, string | number, IconName, boolean][] = [
@@ -80,12 +81,23 @@ async function Briefs() {
             <span className="cr-tile-n">{value}</span>
           </div>))}
       </div>
-      {!all.length && <Empty />}
+      {!all.length && <Empty open={open.length > 0} />}
       {([["Needs you", needs], ["In review", review], ["Done", done]] as [string, MyBrief[]][]).filter(([, list]) => list.length).map(([label, list]) => (
         <section key={label} className="col g10">
           <span className="row g6"><h2 className="cr-h2">{label}</h2><span className="xs i3 tnum">{list.length}</span></span>
           {list.map((b) => <Row key={b.sendId} b={b} />)}
         </section>))}
+      {open.length > 0 && (
+        <section className="col g10">
+          <span className="row g6"><h2 className="cr-h2">Open campaigns</h2><span className="xs i3 tnum">{open.length}</span></span>
+          <div className="cr-card col" style={{ padding: "0 16px" }}>
+            {open.map((c, i) => (
+              <Link key={c.token} href={`/f/c/${c.token}`} className="row between g12" style={{ minHeight: 64, borderTop: i ? "1px solid var(--line)" : undefined }}>
+                <span className="col" style={{ minWidth: 0 }}><span className="w5 i1 ell">{c.product}</span><span className="xs i3 ell">{c.brand} · {c.paid ? "Paid" : "Free product"}</span></span>
+                <span className="btn sm">Apply</span>
+              </Link>))}
+          </div>
+        </section>)}
     </>
   );
 }

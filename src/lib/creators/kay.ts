@@ -220,6 +220,6 @@ export async function listInfluencers(limit = 10000): Promise<CreatorRow[]> {
   return rows.map((r) => ({
     id: r.id, name: r.name || r.handle, email: r.email || "", niche: r.niche?.[0] ?? r.platform, country: r.country,
     handles: [{ platform: r.platform, handle: r.handle, followers: r.followers }] satisfies Handle[],
-    rate: null, address: null, sample: false, invited: false, seenAt: null, active: 0, approved: 0,
+    rate: null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0,
   }));
 }

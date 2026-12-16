@@ -1,21 +1,22 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getMember, homeOf } from "@/lib/auth";
 import { sha256 } from "@/lib/crypto";
-import { PortalAuth } from "../auth-shell";
+import { AuthPage } from "@/components/site/auth-page";
+import { AUTH } from "@/components/site/auth-copy";
+import type { Lang } from "@/components/site/copy";
 import { JoinForm } from "./form";
 
 export const metadata = { title: "Create account" };
 
 /** No code: a new brand creates its account. A code: an invite into a brand Kaviar already has (or a "new brand" invite). */
-async function Form({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const me = await getMember();
+async function Form({ lang, searchParams }: { lang: Lang; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const me = await getMember(), t = AUTH[lang];
   const code = String((await searchParams).code ?? "").trim();
   if (me) redirect(me.role === "agency" && code ? `/agency/join?code=${encodeURIComponent(code)}` : homeOf(me));
-  if (!code) return <JoinForm code={null} brand={null} />;
+  if (!code) return <JoinForm lang={lang} code={null} brand={null} />;
   const I = schema.invites;
   const [row] = await db.select({ role: I.role, uses: I.uses, maxUses: I.maxUses, brand: schema.brands.name })
     .from(I).leftJoin(schema.brands, eq(schema.brands.id, I.brandId))
@@ -24,17 +25,17 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
   if (!row || row.uses >= row.maxUses || (!row.brand && row.role !== "new-brand")) {
     return (
       <div className="col g16">
-        <h1 className="h2">This invite has expired</h1>
+        <h1 className="h2">{t.expired}</h1>
         <div className="col g8">
-          <Link href="/portal/join" className="btn dark lg">Create account</Link>
-          <Link href="/portal/login" className="btn lg">Sign in</Link>
+          <Link href="/portal/join" className="btn dark lg">{t.create}</Link>
+          <Link href="/portal/login" className="btn lg">{t.signIn}</Link>
         </div>
       </div>
     );
   }
-  return <JoinForm code={code} brand={row.brand} />;
+  return <JoinForm lang={lang} code={code} brand={row.brand} />;
 }
 
 export default function JoinPage({ searchParams }: PageProps<"/portal/join">) {
-  return <PortalAuth><Suspense fallback={<div className="skel" style={{ height: 420 }} />}><Form searchParams={searchParams} /></Suspense></PortalAuth>;
+  return <AuthPage who="brands">{(lang) => <Form lang={lang} searchParams={searchParams} />}</AuthPage>;
 }

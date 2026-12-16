@@ -155,8 +155,8 @@ async function browseExternal(source: "crawl" | "affiliate", o: { q: string; tag
   );
   const place = (r: { city?: string | null; metro?: string | null; region?: string | null }) => [r.city, r.metro, r.region].map((s) => s?.trim()).filter(Boolean).join(", ") || null;
   const rows = listed.rows.map((r): PoolRow => source === "crawl"
-    ? { id: OWN + r.username, from: "roster", name: (r.name ?? "").trim() || r.username, email: mail(r.email), niche: nicheOf(r.is_ugc, r.is_beauty), country: r.region, place: place(r), engagement: r.engagement_rate, videos: r.videos, following: r.following, handles: [{ platform: "tiktok", handle: r.username, followers: r.followers }], rate: null, address: null, sample: false, invited: false, seenAt: null, active: 0, approved: 0 }
-    : { id: AFF + r.creator_id, from: "roster", name: (r.nickname ?? "").trim() || r.username, email: mail(r.email), niche: `L${r.level}`, country: r.region, place: r.region, engagement: null, videos: null, following: null, handles: [{ platform: "tiktok", handle: r.username, followers: r.followers ?? 0 }], rate: r.revenue ? Math.round(Number(r.revenue)) : null, address: null, sample: false, invited: false, seenAt: null, active: 0, approved: 0 });
+    ? { id: OWN + r.username, from: "roster", name: (r.name ?? "").trim() || r.username, email: mail(r.email), niche: nicheOf(r.is_ugc, r.is_beauty), country: r.region, place: place(r), engagement: r.engagement_rate, videos: r.videos, following: r.following, handles: [{ platform: "tiktok", handle: r.username, followers: r.followers }], rate: null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0 }
+    : { id: AFF + r.creator_id, from: "roster", name: (r.nickname ?? "").trim() || r.username, email: mail(r.email), niche: `L${r.level}`, country: r.region, place: r.region, engagement: null, videos: null, following: null, handles: [{ platform: "tiktok", handle: r.username, followers: r.followers ?? 0 }], rate: r.revenue ? Math.round(Number(r.revenue)) : null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0 });
   const categories = source === "crawl" ? CRAWL_CATEGORIES : (await pool.query<{ category_name: string }>(`SELECT category_name FROM tiktok_kalodata_creator_categories GROUP BY category_name ORDER BY count(*) DESC`)).rows.map((r) => ({ value: r.category_name, label: r.category_name }));
   const countries = source === "crawl" ? CRAWL_COUNTRIES : (await pool.query<{ region: string }>(`SELECT region FROM tiktok_kalodata_creators GROUP BY region ORDER BY count(*) DESC`)).rows.filter((r) => r.region).map((r) => ({ value: r.region, label: r.region }));
   return { rows, total, withEmail: counts.rows[0]?.with_email ?? 0, onBrief: 0, signedIn: 0, sample: 0, page, pages, tags: [], countries, categories };
@@ -201,7 +201,7 @@ async function listRoster(o: { emailOnly?: boolean; limit?: number } = {}): Prom
     if (hit) { hit.handles.push(h); continue; } // the same person on a second platform
     const row: PoolRow = {
       id: ROSTER + r.id, from: "roster", name: r.name || r.handle, email: e, niche: r.niche?.[0] ?? null, country: r.country, handles: [h],
-      rate: null, address: null, sample: false, invited: false, seenAt: null, active: 0, approved: 0,
+      rate: null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0,
     };
     if (e) byMail.set(e, row);
     roster.push(row);

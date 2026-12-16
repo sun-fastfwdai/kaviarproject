@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { confirmBriefAction, saveBriefAction } from "../actions";
+import { confirmBriefAction, listCampaignAction, saveBriefAction } from "../actions";
 
 type OfferKind = "gifted" | "paid" | "paid_affiliate";
 
@@ -8,7 +8,7 @@ const OFFERS: [OfferKind, string][] = [["gifted", "Gifted"], ["paid", "Paid"], [
 
 export function BriefForm(p: {
   slug: string; campaignId: string; ready: boolean; objective: string; product: string; guidelines: string;
-  budget: number; weeks: number; offer: OfferKind; fee: number | null; formPath: string | null;
+  budget: number; weeks: number; offer: OfferKind; fee: number | null; formPath: string | null; listed: boolean;
 }) {
   const [objective, setObjective] = useState(p.objective);
   const [product, setProduct] = useState(p.product);
@@ -18,6 +18,7 @@ export function BriefForm(p: {
   const [offer, setOffer] = useState<OfferKind>(p.offer);
   const [fee, setFee] = useState(p.fee == null ? "" : String(p.fee));
   const [path, setPath] = useState(p.formPath);
+  const [listed, setListed] = useState(p.listed);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -37,6 +38,7 @@ export function BriefForm(p: {
       }
     });
   };
+  const list = () => { const on = !listed; setError(null); setListed(on); start(async () => { const r = await listCampaignAction(p.slug, p.campaignId, on); if ("error" in r) { setListed(!on); setError(r.error); } }); };
   return (
     <form className="card col g12" style={{ padding: 16, maxWidth: 720 }} onSubmit={(e) => { e.preventDefault(); run("confirm"); }}>
       <span className="row between"><span className="sm w5">Campaign brief</span><span className={`pill ${path ? "green" : "amber"}`}>{path ? "Ready" : "Not confirmed"}</span></span>
@@ -54,7 +56,15 @@ export function BriefForm(p: {
         ))}
       </span>
       {offer !== "gifted" && <label className="col g6"><span className="label">Fee / video</span><div className="input"><input value={fee} onChange={(e) => setFee(e.target.value)} inputMode="decimal" /></div></label>}
-      {path && <span className="sm">Signup link <a href={path}>{path}</a></span>}
+      {path && (
+        <span className="col" style={{ borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }}>
+          <span className="row between g12" style={{ minHeight: 48 }}><span className="sm w5">Signup link</span><a className="sm lnk ell" href={path} target="_blank" rel="noreferrer">Open form</a></span>
+          <span className="row between g12" style={{ minHeight: 48, borderTop: "1px solid var(--line)" }}>
+            <span className="row g8"><span className="sm w5">Show on the creators page</span>{listed && <a className="sm lnk" href="/for/creators#open" target="_blank" rel="noreferrer">See it</a>}</span>
+            <button type="button" role="switch" aria-checked={listed} aria-label="Show on the creators page" disabled={pending} className={`switch${listed ? " on" : ""}`} onClick={list}><span className="k" /></button>
+          </span>
+        </span>
+      )}
       {error && <span className="sm" style={{ color: "var(--red, #9b3a3a)" }}>{error}</span>}
       {note && <span className="sm i2">{note}</span>}
       <span className="row g8">

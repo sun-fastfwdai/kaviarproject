@@ -1,39 +1,42 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getMember, homeOf } from "@/lib/auth";
 import { sha256 } from "@/lib/crypto";
-import { PortalAuth } from "../../portal/auth-shell";
+import { AuthPage } from "@/components/site/auth-page";
+import { AUTH } from "@/components/site/auth-copy";
+import type { Lang } from "@/components/site/copy";
 import { AddBrand, AgencyJoinForm } from "./form";
 
 export const metadata = { title: "Agency account" };
 
-/** An agency's invite link. New to Kaviar: it creates the account. Already signed in as an agency: it adds the brand. */
-async function Form({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+/** No code: a new agency creates its account. An invite link: the same, with the brand it was made for; an agency already signed in just adds the brand. */
+async function Form({ lang, searchParams }: { lang: Lang; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await getMember();
   if (me && me.role !== "agency") redirect(homeOf(me));
-  const code = String((await searchParams).code ?? "").trim();
+  const code = String((await searchParams).code ?? "").trim(), t = AUTH[lang];
+  if (!code) { if (me) redirect("/agency"); return <AgencyJoinForm lang={lang} code={null} brand={null} />; }
   const I = schema.invites;
-  const [row] = code ? await db.select({ uses: I.uses, maxUses: I.maxUses, brandId: I.brandId, brand: schema.brands.name })
+  const [row] = await db.select({ uses: I.uses, maxUses: I.maxUses, brandId: I.brandId, brand: schema.brands.name })
     .from(I).leftJoin(schema.brands, eq(schema.brands.id, I.brandId))
-    .where(and(eq(I.codeHash, sha256(code)), eq(I.role, "agency"), isNull(I.revokedAt), gt(I.expiresAt, sql`now()`))).limit(1) : [];
+    .where(and(eq(I.codeHash, sha256(code)), eq(I.role, "agency"), isNull(I.revokedAt), gt(I.expiresAt, sql`now()`))).limit(1);
   if (!row || row.uses >= row.maxUses) {
     return (
       <div className="col g16">
-        <div className="col g4"><h1 className="h2">{code ? "This invite has expired" : "Agencies join by invite"}</h1><span className="sm i3">Ask Kaviar for a link</span></div>
-        <Link href={me ? "/agency" : "/agency/login"} className="btn dark lg">{me ? "Your brands" : "Sign in"}</Link>
+        <h1 className="h2">{t.expired}</h1>
+        <Link href={me ? "/agency" : "/agency/join"} className="btn dark lg">{me ? t.yourBrands : t.create}</Link>
+        {!me && <Link href="/agency/login" className="btn lg">{t.signIn}</Link>}
       </div>
     );
   }
   if (me) {
     if (!row.brandId || !row.brand || me.brands?.includes(row.brandId)) redirect("/agency");
-    return <AddBrand code={code} brand={row.brand} />;
+    return <AddBrand lang={lang} code={code} brand={row.brand} />;
   }
-  return <AgencyJoinForm code={code} brand={row.brand} />;
+  return <AgencyJoinForm lang={lang} code={code} brand={row.brand} />;
 }
 
 export default function AgencyJoinPage({ searchParams }: PageProps<"/agency/join">) {
-  return <PortalAuth label="Agency"><Suspense fallback={<div className="skel" style={{ height: 380 }} />}><Form searchParams={searchParams} /></Suspense></PortalAuth>;
+  return <AuthPage who="agencies">{(lang) => <Form lang={lang} searchParams={searchParams} />}</AuthPage>;
 }

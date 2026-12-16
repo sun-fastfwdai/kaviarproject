@@ -880,6 +880,7 @@ export const creators = pgTable("creators", {
   isSample: boolean("is_sample").notNull().default(false), // example people shown until the real creator list is connected
   passwordHash: text("password_hash"), // null until they are invited
   invitedAt: tz("invited_at"),
+  appliedAt: tz("applied_at"), // signed up by themselves on the creators page
   seenAt: tz("seen_at"),
   createdAt: tz("created_at").notNull().defaultNow(),
 });
@@ -1141,6 +1142,7 @@ export const campaignForms = pgTable("campaign_forms", {
   requirements: jsonb("requirements"),
   fields: jsonb("fields"),
   active: boolean("active").notNull().default(true),
+  listed: boolean("listed").notNull().default(false), // shown on the public creators page, where anyone may apply
   sentAt: stamp("sent_at"),
   createdAt: stamp("created_at").notNull().defaultNow(),
   updatedAt: stamp("updated_at").notNull().defaultNow(),

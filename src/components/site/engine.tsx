@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useRef } from "react";
 
-/** Canvas colours. The page's CSS uses the same two sets (v2.css). */
+/** Canvas colours. The page's CSS uses the same two sets (site.css). */
 export type Pal = {
   bg: string; fg: string; mid: string; dim: string; faint: string; line: string; panel: string;
-  red: string; blue: string; yellow: string; lime: string; limeDim: string; blueDim: string; yellowDim: string; light: boolean;
+  red: string; blue: string; yellow: string; pink: string; pinkDim: string; blueDim: string; yellowDim: string; light: boolean;
 };
-const DARK: Pal = { bg: "#0C0C0C", fg: "#F2F2F0", mid: "#AEAEA8", dim: "#77776F", faint: "#2A2A27", line: "#33332E", panel: "#171716", red: "#E0492A", blue: "#3B5BD9", yellow: "#F5C518", lime: "#D7FF00", limeDim: "#6E7F05", blueDim: "#2A3F8F", yellowDim: "#8F7212", light: false };
-const LIGHT: Pal = { bg: "#FBFCF8", fg: "#0C0C0C", mid: "#55554F", dim: "#8A8A82", faint: "#DADBD3", line: "#D3D4CB", panel: "#F1F2EC", red: "#E0492A", blue: "#3B5BD9", yellow: "#F5C518", lime: "#CFF500", limeDim: "#E6F98F", blueDim: "#93A6EC", yellowDim: "#F6DC7C", light: true };
+const DARK: Pal = { bg: "#0C0C0C", fg: "#F2F2F0", mid: "#AEAEA8", dim: "#77776F", faint: "#2A2A27", line: "#33332E", panel: "#171716", red: "#E0492A", blue: "#3B5BD9", yellow: "#F5C518", pink: "#FF9CC2", pinkDim: "#7D3F58", blueDim: "#2A3F8F", yellowDim: "#8F7212", light: false };
+const LIGHT: Pal = { bg: "#F7F6F2", fg: "#0C0C0C", mid: "#55554F", dim: "#8A8A82", faint: "#DADBD3", line: "#D9D7CF", panel: "#FFFFFF", red: "#E0492A", blue: "#3B5BD9", yellow: "#F5C518", pink: "#FF9CC2", pinkDim: "#FFD3E2", blueDim: "#93A6EC", yellowDim: "#F6DC7C", light: true };
 
 export type Frame = {
   ctx: CanvasRenderingContext2D; w: number; h: number; t: number; dt: number; pal: Pal;
@@ -125,12 +125,10 @@ export const ICON: Record<string, string[]> = {
   plug: ["..#...#..", "..#...#..", ".#######.", ".#.....#.", ".#.....#.", "..#...#..", "...###...", "....#....", "....#...."],
   loop: [".##...##.", "#..#.#..#", "#...#...#", "#...#...#", "#..#.#..#", ".##...##."],
   g: ["..#####..", ".##...##.", "##.......", "##..#####", "##.....##", ".##...##.", "..#####.."],
+  shop: ["#########", "#.#.#.#.#", "#.#.#.#.#", "#########", ".#.....#.", ".#.###.#.", ".#.#.#.#.", ".#.#.#.#.", ".###.###."],
   arrow: ["....#....", "...###...", "..#.#.#..", "....#....", "....#....", "....#...."],
   gear: ["....#....", ".#.###.#.", "..#####..", ".##...##.", "###...###", ".##...##.", "..#####..", ".#.###.#.", "....#...."],
   hand: ["#........", "##.......", "###......", "####.....", "#####....", "######...", "###......", "#.##.....", "..##....."],
-  rocket: ["......#......", ".....###.....", ".....#o#.....", ".....#o#.....", "....#####....", "....#####....", "...#######...", "..#########..", ".###.###.###.", ".#....#....#.", ".#...ooo...#."],
-  ring: ["....#####....", "..##.....##..", ".#.........#.", ".#.........#.", "#........o..#", "#.......oo..#", "#..o...oo...#", "#..oo.oo....#", "#...ooo.....#", ".#...o.....#.", ".#.........#.", "..##.....##..", "....#####...."],
-  nodes: ["###.......###", "###.......###", "####.....####", "...#.....#...", "....#...#....", ".....###.....", ".....#o#.....", ".....###.....", "....#...#....", "...#.....#...", "####.....####", "###.......###", "###.......###"],
 };
 export const bitsAt = (ctx: CanvasRenderingContext2D, name: string, cx: number, cy: number, s: number, color: string, second?: string) => {
   const r = ICON[name]; bits(ctx, r, Math.round(cx - (r[0].length * s) / 2), Math.round(cy - (r.length * s) / 2), s, color, second);

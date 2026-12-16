@@ -1,0 +1,57 @@
+import type { Lang } from "./copy";
+
+/** The words on the sign-in and sign-up forms, and on a campaign's application form. */
+const en = {
+  signIn: "Sign in", signingIn: "Signing in", create: "Create account", creating: "Creating your account", google: "Continue with Google",
+  email: "Email", workEmail: "Work email", password: "Password", show: "Show password", hide: "Hide password", min: "At least 10 characters",
+  name: "Your name", brandName: "Brand name", website: "Website", optional: "optional", agency: "Agency",
+  newHere: "New here?", haveOne: "Have an account?", brandDoor: "Brand sign-in", agencyDoor: "Agency sign-in",
+  brandJoin: "Create your brand account", join: "Join", agencyJoin: "Create your agency account", expired: "This invite has expired", add: "Add", addBrand: "Add brand", adding: "Adding", later: "Not now", yourBrands: "Your brands",
+  codeAsk: "Email me a code", sending: "Sending", usePassword: "Use a password", codeTitle: "Enter your code", sentTo: "Sent to", code: "6-digit code", codeAgain: "Send a new code",
+  creatorJoin: "Join as a creator", handle: "Instagram or TikTok", country: "Country", joinFree: "Join free",
+  who: { brands: "Your brand’s dashboard", agencies: "Your clients", creators: "Your briefs and videos" },
+  apply: { send: "Send application", sending: "Sending", sent: "Application sent", sentText: "If you are picked, we email you and send the product.", phone: "Phone", payment: "How you’d like to be paid", paymentHint: "PayPal, bank or other", address: "Where to send the product", timeline: "Can you make the dates?", yes: "Yes", no: "No", note: "Anything about the dates", agree: "I agree to these terms", more: "Join Kaviar", failed: "Couldn’t send the form." },
+};
+export type AuthCopy = typeof en;
+const ko: AuthCopy = {
+  signIn: "로그인", signingIn: "로그인 중", create: "가입하기", creating: "계정 만드는 중", google: "Google로 계속하기",
+  email: "이메일", workEmail: "업무용 이메일", password: "비밀번호", show: "비밀번호 표시", hide: "비밀번호 숨기기", min: "10자 이상",
+  name: "이름", brandName: "브랜드 이름", website: "웹사이트", optional: "선택", agency: "에이전시",
+  newHere: "처음이신가요?", haveOne: "이미 계정이 있나요?", brandDoor: "브랜드 로그인", agencyDoor: "에이전시 로그인",
+  brandJoin: "브랜드 계정 만들기", join: "참여하기:", agencyJoin: "에이전시 계정 만들기", expired: "만료된 초대입니다", add: "추가:", addBrand: "브랜드 추가", adding: "추가 중", later: "나중에", yourBrands: "내 브랜드",
+  codeAsk: "이메일로 코드 받기", sending: "보내는 중", usePassword: "비밀번호로 로그인", codeTitle: "코드를 입력하세요", sentTo: "보낸 주소:", code: "6자리 코드", codeAgain: "코드 다시 받기",
+  creatorJoin: "크리에이터로 가입하기", handle: "Instagram 또는 TikTok", country: "국가", joinFree: "무료로 가입",
+  who: { brands: "브랜드 대시보드", agencies: "내 고객사", creators: "브리프와 영상" },
+  apply: { send: "지원서 보내기", sending: "보내는 중", sent: "지원이 완료되었습니다", sentText: "선정되면 이메일로 알리고 제품을 보내 드립니다.", phone: "전화번호", payment: "보수 받을 방법", paymentHint: "PayPal, 은행 계좌 등", address: "제품 받을 주소", timeline: "일정이 가능한가요?", yes: "네", no: "아니요", note: "일정 관련 메모", agree: "위 조건에 동의합니다", more: "Kaviar 가입하기", failed: "지원서를 보내지 못했습니다." },
+};
+export const AUTH: Record<Lang, AuthCopy> = { en, ko };
+
+/** What the server says when something is wrong, in Korean. Anything not here shows as it came. */
+const SAID: Record<string, string> = {
+  "Enter your email and password.": "이메일과 비밀번호를 입력하세요.",
+  "That email and password don’t match.": "이메일 또는 비밀번호가 맞지 않습니다.",
+  "This account signs in with Google.": "Google로 로그인하는 계정입니다.",
+  "This is an agency account.": "에이전시 계정입니다.",
+  "This is a brand account.": "브랜드 계정입니다.",
+  "Check the form.": "입력한 내용을 확인하세요.",
+  "Add your name": "이름을 입력하세요.",
+  "Enter a valid email": "올바른 이메일을 입력하세요.",
+  "Use at least 10 characters": "10자 이상 입력하세요.",
+  "There’s already an account with this email. Sign in instead.": "이미 가입된 이메일입니다. 로그인하세요.",
+  "This invite isn’t valid anymore. Create an account instead.": "만료된 초대입니다. 새로 가입하세요.",
+  "This invite isn’t valid anymore. Ask Kaviar for a new link.": "만료된 초대입니다. 새 링크를 요청하세요.",
+  "Add your brand’s name": "브랜드 이름을 입력하세요.",
+  "Check the website, like brand.com": "웹사이트 주소를 확인하세요. 예: brand.com",
+  "Enter your email.": "이메일을 입력하세요.",
+  "Email codes aren’t switched on yet. Use your password.": "아직 이메일 코드를 쓸 수 없습니다. 비밀번호로 로그인하세요.",
+  "The code couldn’t be sent. Try again.": "코드를 보내지 못했습니다. 다시 시도하세요.",
+  "Enter the 6-digit code.": "6자리 코드를 입력하세요.",
+  "That code isn’t right, or it has run out.": "코드가 틀렸거나 만료되었습니다.",
+  "Add your Instagram or TikTok": "Instagram 또는 TikTok 계정을 입력하세요.",
+  "You’re already on our list. Sign in instead.": "이미 등록된 이메일입니다. 로그인하세요.",
+  "There’s no account for this Google email yet. Create one first.": "이 Google 이메일로 가입된 계정이 없습니다. 먼저 가입하세요.",
+  "Agree to the terms to send the form.": "조건에 동의해야 보낼 수 있습니다.",
+  "This form is not open.": "마감된 캠페인입니다.",
+  "Add your name and email.": "이름과 이메일을 입력하세요.",
+};
+export const said = (lang: Lang, text: string | undefined) => (text && lang === "ko" ? (SAID[text] ?? text) : text);
