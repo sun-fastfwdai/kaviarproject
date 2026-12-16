@@ -1,13 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { beginGoogleLogin, type GoogleLoginState } from "@/lib/google-login";
+import { beginGoogleLogin, googleLoginBack, type GoogleLoginState } from "@/lib/google-login";
 import { env } from "@/lib/env";
 
 /** Start Sign in with Google. `from=signup` carries the invite code for a new account. */
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
-  const from = url.searchParams.get("from") === "signup" ? "signup" : "login";
+  const asked = url.searchParams.get("from");
+  const from = asked === "signup" || asked === "portal" ? asked : "login";
   const code = url.searchParams.get("code")?.trim() || undefined;
-  const back = from === "signup" ? "/signup" : "/login";
+  const back = googleLoginBack(from);
   if (!env.googleConfigured()) {
     return NextResponse.redirect(new URL(`${back}?oauth_error=${encodeURIComponent("Google sign-in is not configured")}`, url.origin));
   }

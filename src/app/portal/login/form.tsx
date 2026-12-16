@@ -4,7 +4,7 @@ import Link from "next/link";
 import { portalLogin, type PortalState } from "../actions";
 import { Icon } from "@/components/icon";
 
-export function PortalLoginForm() {
+export function PortalLoginForm({ googleError }: { googleError?: string }) {
   const [state, action, pending] = useActionState<PortalState, FormData>(portalLogin, undefined);
   const [show, setShow] = useState(false);
   return (
@@ -21,7 +21,8 @@ export function PortalLoginForm() {
           <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"}><Icon name="eye" size={15} /></button>
         </div>
       </label>
-      {state?.error && <div key={state.at} className="notice red" role="alert">{state.error}</div>}
+      {(googleError || state?.error) && <div key={state?.at ?? "google"} className="notice red" role="alert">{googleError || state?.error}</div>}
+      <a className="btn lg" href="/api/auth/oauth/google?from=portal">Continue with Google</a>
       <button className="btn dark lg" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
       <div className="hr" />
       <p className="sm i3" style={{ textAlign: "center" }}>New brand? <Link className="lnk i1 w5" href="/portal/join">Create account</Link></p>

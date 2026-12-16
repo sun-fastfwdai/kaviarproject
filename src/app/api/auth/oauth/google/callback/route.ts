@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { unsign } from "@/lib/crypto";
 import { env } from "@/lib/env";
-import { acceptGoogleLogin, exchangeGoogleLogin, type GoogleLoginState } from "@/lib/google-login";
+import { acceptGoogleLogin, exchangeGoogleLogin, googleLoginBack, type GoogleLoginState } from "@/lib/google-login";
 import { gmailRedirectUri } from "@/lib/mail/gmail";
 import { finishGmailCallback } from "../../../../google/gmail/callback/route";
 
@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const login = unsign<GoogleLoginState & { state: string; exp: number }>(jar.get("kv_google_login")?.value, env.sessionSecret());
   if (login && state && login.state === state && login.exp >= Date.now()) {
     jar.delete({ name: "kv_google_login", path: "/api" });
-    const back = login.from === "signup" ? "/signup" : "/login";
+    const back = googleLoginBack(login.from);
     const fail = (reason: string) => NextResponse.redirect(new URL(`${back}?oauth_error=${encodeURIComponent(reason)}`, url.origin));
     const error = url.searchParams.get("error");
     if (error) return fail(error === "access_denied" ? "Google sign-in was cancelled" : error);

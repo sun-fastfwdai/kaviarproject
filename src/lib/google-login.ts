@@ -10,7 +10,13 @@ const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
 const SCOPES = "openid email profile";
 
-export type GoogleLoginState = { from: "login" | "signup"; code?: string };
+export type GoogleLoginState = { from: "login" | "signup" | "portal"; code?: string };
+
+export function googleLoginBack(from: GoogleLoginState["from"]) {
+  if (from === "signup") return "/signup";
+  if (from === "portal") return "/portal/login";
+  return "/login";
+}
 
 /** Same path Gmail uses, so the existing Google client accepts it. The host is the one the person is on. */
 export function googleLoginRedirect(origin: string) {
@@ -96,7 +102,7 @@ export async function acceptGoogleLogin(identity: Identity, state: GoogleLoginSt
     }).returning();
     member = created;
   }
-  if (member.role === "brand") throw new Error("This Google account is a brand login.");
+  if (state.from === "portal" && member.role !== "brand") throw new Error("This sign-in is for brands.");
   await createSession(member.id);
   return member.role === "brand" ? "/portal" : "/brands";
 }
