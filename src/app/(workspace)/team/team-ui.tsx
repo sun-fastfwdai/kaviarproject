@@ -10,11 +10,14 @@ const Key = () => <svg width="17" height="17" viewBox="0 0 256 256" fill="curren
 const Trash = () => <svg width="17" height="17" viewBox="0 0 256 256" fill="currentColor"><path d="M216 48h-40v-8a24 24 0 0 0-24-24h-48a24 24 0 0 0-24 24v8H40a8 8 0 0 0 0 16h8v144a16 16 0 0 0 16 16h128a16 16 0 0 0 16-16V64h8a8 8 0 0 0 0-16M96 40a8 8 0 0 1 8-8h48a8 8 0 0 1 8 8v8H96Zm96 168H64V64h128Zm-80-104v64a8 8 0 0 1-16 0v-64a8 8 0 0 1 16 0m48 0v64a8 8 0 0 1-16 0v-64a8 8 0 0 1 16 0" /></svg>;
 
 export type BrandPick = { id: string; name: string };
-type Role = "operator" | "owner" | "brand" | "new-brand";
+type Role = "operator" | "owner" | "brand" | "agency" | "new-brand";
+/** Logins that are for chosen brands only. */
+const scoped = (r: Role) => r === "brand" || r === "agency";
 const ROLES: [Role, string, string][] = [
   ["operator", "Operator", "Works on every brand: data, signals, ads and stores."],
   ["owner", "Owner", "Everything operators do, plus managing the team."],
   ["brand", "Brand login", "Brand portal for one brand."],
+  ["agency", "Agency login", "The brands it looks after. More can be added by link."],
 ];
 const LINK_ROLES: [Role, string, string][] = [...ROLES, ["new-brand", "New brand", "Sets up their own brand in the brand portal."]];
 
@@ -22,14 +25,16 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="col g6"><span className="label">{label}</span>{children}</label>;
 }
 
-function OneTime({ c }: { c: { name: string; email: string; password: string; portal?: boolean } }) {
+function OneTime({ c }: { c: { name: string; email: string; password: string; signIn?: string } }) {
   return (
     <div className="col g10">
       <div className="notice green"><span><b className="w5">{c.name}</b> can now sign in with <b className="w5">{c.email}</b>.</span></div>
       <Field label="One-time password">
         <div className="row g8"><div className="input fill" style={{ background: "var(--tray)" }}><span className="mono i1">{c.password}</span></div><CopyButton text={c.password} /></div>
       </Field>
-      {c.portal && <span className="xs i2">Signs in at <span className="mono">/portal/login</span></span>}
+      {c.signIn && <Field label="Signs in at">
+        <div className="row g8"><div className="input fill" style={{ background: "var(--tray)" }}><span className="mono i1 ell">{c.signIn}</span></div><CopyButton text={c.signIn} label="Copy link" /></div>
+      </Field>}
       <span className="xs i3">It won’t be shown again. Share it privately — they can change it after signing in.</span>
     </div>
   );
@@ -69,7 +74,7 @@ function InviteModal({ me, brands, onClose }: { me: { initials: string; role: st
       footer={<><As me={me} /><button type="button" className="btn" onClick={onClose}>Cancel</button><button form="invite" className="btn dark" disabled={pending}>{pending ? "Inviting…" : "Invite teammate"}</button></>}>
       <form id="invite" action={action} className="col g14">
         <input type="hidden" name="role" value={role} />
-        <input type="hidden" name="brand" value={role === "brand" ? brand : ""} />
+        <input type="hidden" name="brand" value={scoped(role) ? brand : ""} />
         <div className="row g12">
           <div className="fill"><Field label="Name"><div className="input"><input name="name" placeholder="Jina" required autoFocus /></div></Field></div>
           <div className="fill"><Field label="Email"><div className="input"><input name="email" type="email" placeholder="jina@kaviar.ai" required /></div></Field></div>
@@ -84,7 +89,7 @@ function InviteModal({ me, brands, onClose }: { me: { initials: string; role: st
             ))}
           </div>
         </Field>
-        {role === "brand" && (brands.length ? <label className="col g4"><span className="label">Which brand</span>
+        {scoped(role) && (brands.length ? <label className="col g4"><span className="label">{role === "agency" ? "First brand" : "Which brand"}</span>
           <Select label="Brand" value={brand} onChange={setBrand} width="100%" items={brands.map((b) => ({ value: b.id, label: b.name }))} /></label>
           : <span className="xs i3">Add a brand first</span>)}
         {state?.error && <div key={state.at} className="notice red" role="alert">{state.error}</div>}
@@ -189,19 +194,19 @@ function InviteLinkModal({ me, brands, onClose }: { me: { initials: string; role
   const [brand, setBrand] = useState(brands[0]?.id ?? "");
   if (state?.url) {
     return (
-      <Modal icon={<LinkIcon />} title="Invite link ready" sub="Share it privately. Anyone with the link can create an account." onClose={onClose}
+      <Modal icon={<LinkIcon />} title="Invite link ready" sub={state.uses === 1 ? "Share it privately. The first person to open it creates the account." : "Share it privately. Anyone with the link can create an account."} onClose={onClose}
         footer={<><As me={me} /><button className="btn dark" onClick={onClose}>Done</button></>}>
         <div className="row g8"><div className="input fill" style={{ background: "var(--tray)" }}><span className="mono i1 ell">{state.url}</span></div><CopyButton text={state.url} label="Copy link" /></div>
-        <span className="xs i3">Works for 7 days and up to 10 sign-ups. You can revoke it any time from Team.</span>
+        <span className="xs i3">{state.uses === 1 ? "Works once, for one person, within 7 days." : `Works for 7 days and up to ${state.uses ?? 10} sign-ups.`} Revoke it any time from Team.</span>
       </Modal>
     );
   }
   return (
-    <Modal icon={<LinkIcon />} title="Create an invite link" sub="People who open it create their own account — on the team, or for one brand only" onClose={onClose}
+    <Modal icon={<LinkIcon />} title="Create an invite link" sub="People who open it create their own account: team, brand or agency" onClose={onClose}
       footer={<><As me={me} /><button type="button" className="btn" onClick={onClose}>Cancel</button><button form="invite-link" className="btn dark" disabled={pending}>{pending ? "Creating…" : "Create link"}</button></>}>
       <form id="invite-link" action={action} className="col g8">
         <input type="hidden" name="role" value={role} />
-        <input type="hidden" name="brand" value={role === "brand" ? brand : ""} />
+        <input type="hidden" name="brand" value={scoped(role) ? brand : ""} />
         <span className="label">They join as</span>
         {LINK_ROLES.map(([v, t, d]) => (
           <button key={v} type="button" onClick={() => setRole(v)} className="row g10" style={{ padding: "10px 12px", borderRadius: 10, textAlign: "left", border: `1px solid ${role === v ? "var(--ink)" : "var(--line)"}`, boxShadow: role === v ? "0 0 0 1px var(--ink)" : undefined, background: "#fff" }}>
@@ -209,10 +214,10 @@ function InviteLinkModal({ me, brands, onClose }: { me: { initials: string; role
             <span className="col fill"><span className="sm w5 i1">{t}</span><span className="xs i3">{d}</span></span>
           </button>
         ))}
-        {role === "brand" && (brands.length ? <label className="col g4"><span className="label">Which brand</span>
+        {scoped(role) && (brands.length ? <label className="col g4"><span className="label">{role === "agency" ? "First brand" : "Which brand"}</span>
           <Select label="Brand" value={brand} onChange={setBrand} width="100%" items={brands.map((b) => ({ value: b.id, label: b.name }))} /></label>
           : <span className="xs i3">Add a brand first</span>)}
-        <span className="xs i3">The link lasts 7 days and allows up to 10 sign-ups</span>
+        <span className="xs i3">{scoped(role) || role === "new-brand" ? "The link lasts 7 days and allows up to 10 sign-ups" : "The link lasts 7 days and works once, for one person"}</span>
         {state?.error && <div className="notice red">{state.error}</div>}
       </form>
     </Modal>

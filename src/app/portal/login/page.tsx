@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { getMember } from "@/lib/auth";
+import { getMember, homeOf } from "@/lib/auth";
 import { PortalAuth } from "../auth-shell";
 import { PortalLoginForm } from "./form";
 
@@ -12,7 +12,7 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
   const error = (await searchParams).oauth_error;
   const googleError = typeof error === "string" ? error : undefined;
   const me = await getMember();
-  if (me) redirect(me.brands ? "/portal" : "/brands");
+  if (me) redirect(homeOf(me));
   return <PortalLoginForm googleError={googleError} />;
 }
 

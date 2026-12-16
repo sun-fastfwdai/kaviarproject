@@ -5,13 +5,13 @@ import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { hashPassword, sha256, verifyPassword } from "@/lib/crypto";
-import { createSession, destroySession } from "@/lib/auth";
+import { createSession, destroySession, getMember } from "@/lib/auth";
 import { slugify } from "@/lib/format";
 import { toUrl } from "@/lib/ai/site";
 import { freshScan, runScan } from "@/lib/portal/scan";
 import type { BrandPortal } from "@/lib/db/schema";
 
-export type PortalState = { error?: string; email?: string; name?: string; brand?: string; website?: string; other?: boolean; at?: number } | undefined;
+export type PortalState = { error?: string; email?: string; name?: string; brand?: string; website?: string; other?: "agency"; at?: number } | undefined;
 
 const Login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) });
 
@@ -21,7 +21,8 @@ export async function portalLogin(_: PortalState, form: FormData): Promise<Porta
   if (!p.success) return { at: Date.now(), error: "Enter your email and password.", email: String(form.get("email") ?? "") };
   const [m] = await db.select().from(schema.members).where(eq(schema.members.email, p.data.email)).limit(1);
   if (!m || !m.passwordHash || !(await verifyPassword(p.data.password, m.passwordHash))) return { at: Date.now(), error: m && !m.passwordHash ? "This account signs in with Google." : "That email and password don’t match.", email: p.data.email };
-  if (m.role !== "brand") return { at: Date.now(), error: "This sign-in is for brands.", email: p.data.email, other: true };
+  if (m.role === "agency") return { at: Date.now(), error: "This is an agency account.", email: p.data.email, other: "agency" };
+  if (m.role !== "brand") return { at: Date.now(), error: "That email and password don’t match.", email: p.data.email };
   await createSession(m.id);
   redirect("/portal");
 }
@@ -65,7 +66,7 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
   if (code) {
     // Claim one use of the invite atomically, so a link can’t be used more times than allowed.
     const [invite] = await db.update(I).set({ uses: sql`${I.uses} + 1` })
-      .where(and(eq(I.codeHash, sha256(code)), isNull(I.revokedAt), gt(I.expiresAt, sql`now()`), lt(I.uses, I.maxUses), sql`(${I.brandId} is not null or ${I.role} = 'new-brand')`))
+      .where(and(eq(I.codeHash, sha256(code)), isNull(I.revokedAt), gt(I.expiresAt, sql`now()`), lt(I.uses, I.maxUses), sql`(${I.brandId} is not null or ${I.role} = 'new-brand')`, sql`${I.role} <> 'agency'`)) // an agency's link is used at /agency/join
       .returning({ brandId: I.brandId });
     if (!invite) return { ...keep, error: "This invite isn’t valid anymore. Create an account instead." };
     brandId = invite.brandId;
@@ -90,6 +91,7 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
 }
 
 export async function portalSignOut() {
+  const me = await getMember();
   await destroySession();
-  redirect("/portal/login");
+  redirect(me?.role === "agency" ? "/agency/login" : "/portal/login"); // each back to their own sign-in
 }

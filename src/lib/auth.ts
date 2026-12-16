@@ -5,12 +5,15 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db, schema } from "./db";
+import { homeOf, SCOPED } from "./roles";
+
+export { homeOf, SCOPED };
 import { randomToken, sha256 } from "./crypto";
 
 export const SESSION_COOKIE = "kv_session";
 const SESSION_DAYS = 30;
 
-/** `brands` is null for the team (every brand) and a list of brand ids for a brand login. */
+/** `brands` is null for the team (every brand) and a list of brand ids for a brand login or an agency login. */
 export type Member = { id: string; name: string; email: string; role: string; brands: string[] | null };
 export const canSee = (m: Member, brandId: string) => !m.brands || m.brands.includes(brandId);
 
@@ -47,12 +50,12 @@ export const getMember = cache(async (): Promise<Member | null> => {
     .where(and(eq(schema.sessions.id, sha256(token)), gt(schema.sessions.expiresAt, sql`now()`)))
     .limit(1);
   if (!row) return null;
-  if (row.role !== "brand") return { ...row, brands: null };
+  if (!SCOPED.includes(row.role)) return { ...row, brands: null };
   const own = await db.select({ id: schema.memberBrands.brandId }).from(schema.memberBrands).where(eq(schema.memberBrands.memberId, row.id));
   return { ...row, brands: own.map((x) => x.id) };
 });
 
-/** Every page, action and route handler that touches brand data calls this first. Brands sign in at /portal/login, the team at /login. */
+/** Every page, action and route handler that touches brand data calls this first. /login only offers the brand, agency and creator sign-ins. */
 export async function requireMember(login = "/login"): Promise<Member> {
   const m = await getMember();
   if (!m) redirect(login);
@@ -62,6 +65,13 @@ export async function requireMember(login = "/login"): Promise<Member> {
 /** For the workspace itself — every brand, the team, new brands, leads. A brand login is sent to its brand portal. */
 export async function requireTeam(): Promise<Member> {
   const m = await requireMember();
-  if (m.brands) redirect("/portal");
+  if (m.brands) redirect(homeOf(m));
   return m;
+}
+
+/** For an agency's own pages. Anyone else is sent to their own dashboard. */
+export async function requireAgency(): Promise<Member & { brands: string[] }> {
+  const m = await requireMember("/agency/login");
+  if (m.role !== "agency" || !m.brands) redirect(homeOf(m));
+  return m as Member & { brands: string[] };
 }

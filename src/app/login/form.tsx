@@ -1,21 +1,13 @@
 "use client";
 import { useActionState, useEffect, useState } from "react";
-import Link from "next/link";
-import { login, setupOwner, type FormState } from "./actions";
+import { login, type FormState } from "./actions";
 
 /** Tells the mascot panel what the form is doing (typing a password, error, sending). */
 const emit = (state: string) => window.dispatchEvent(new CustomEvent("kaviar:auth", { detail: state }));
 
-function strength(pw: string): number {
-  let s = 0;
-  if (pw.length >= 10) s++;
-  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw) && /\d/.test(pw)) s++;
-  if (pw.length >= 14 || /[^A-Za-z0-9]/.test(pw)) s++;
-  return pw ? Math.max(1, s) : 0;
-}
-
-export function LoginForm({ firstRun, googleError }: { firstRun: boolean; googleError?: string }) {
-  const [state, action, pending] = useActionState<FormState, FormData>(firstRun ? setupOwner : login, undefined);
+/** The team's sign-in, and nothing else: accounts come from an invite link, never from this page. */
+export function LoginForm({ googleError }: { googleError?: string }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(login, undefined);
   const [show, setShow] = useState(false);
   const [caps, setCaps] = useState(false);
   const [pw, setPw] = useState("");
@@ -23,37 +15,22 @@ export function LoginForm({ firstRun, googleError }: { firstRun: boolean; google
   useEffect(() => { if (state?.error) emit("error"); }, [state]);
   useEffect(() => { if (pending) emit("sending"); }, [pending]);
 
-  const level = strength(pw);
-  const meter = ["", "#B7791F", "#B7791F", "#1F8A5B"][level];
-
   return (
     <form action={action} className="col g16" onSubmit={() => setPw("")}>
       <div className="col g6 auth-in">
-        <h1 className="h1">{firstRun ? "Set up Kaviar" : "Welcome back"}</h1>
-        <p className="t i3">{firstRun ? "Create the owner account. Add the rest of the team after." : "Sign in to the Kaviar console."}</p>
+        <h1 className="h1">Welcome back</h1>
+        <p className="t i3">Sign in to the Kaviar console.</p>
       </div>
-      {firstRun && (
-        <div className="notice auth-in" style={{ ["--i" as string]: 1 }}>
-          <span>This database has no accounts yet, so this one-time setup appears instead of sign in. Once the owner account exists, everyone signs in here.</span>
-        </div>
-      )}
-
-      {firstRun && (
-        <label className="field auth-in" style={{ ["--i" as string]: 1 }}>
-          <span className="label">Name</span>
-          <div className="input"><input name="name" autoComplete="name" defaultValue={state?.name} required /></div>
-        </label>
-      )}
       <label className="field auth-in" style={{ ["--i" as string]: 2 }}>
         <span className="label">Email</span>
         <div className="input"><input name="email" type="email" autoComplete="email" defaultValue={state?.email} placeholder="you@kaviar.ai" required onFocus={() => emit("email")} /></div>
       </label>
       <label className="field auth-in" style={{ ["--i" as string]: 3 }}>
-        <span className="row between"><span className="label">Password</span>{!firstRun && <span className="xs i3">Forgot it? Ask an owner to reset it.</span>}</span>
+        <span className="row between"><span className="label">Password</span><span className="xs i3">Forgot it? Ask an owner to reset it.</span></span>
         <div className="input">
           <input
-            name="password" type={show ? "text" : "password"} required minLength={firstRun ? 10 : 1}
-            autoComplete={firstRun ? "new-password" : "current-password"}
+            name="password" type={show ? "text" : "password"} required
+            autoComplete="current-password"
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             onFocus={() => emit(show ? "peek" : "password")}
@@ -69,30 +46,18 @@ export function LoginForm({ firstRun, googleError }: { firstRun: boolean; google
           </button>
         </div>
         {caps && <span className="xs c-amber">Caps Lock is on</span>}
-        {firstRun && (
-          <div className="col g6" style={{ paddingTop: 2 }}>
-            <div className="auth-meter">{[1, 2, 3].map((n) => <i key={n} style={{ background: level >= n ? meter : undefined }} />)}</div>
-            <span className="xs i3">{level === 0 ? "At least 10 characters." : level === 1 ? "Long enough — mix in numbers and capitals." : level === 2 ? "Good. A symbol or a few more characters makes it strong." : "Strong password."}</span>
-          </div>
-        )}
       </label>
 
       {(googleError || state?.error) && (
         <div key={state?.at ?? "google"} className="notice red auth-shake" role="alert">
           <svg width="15" height="15" viewBox="0 0 256 256" fill="currentColor" style={{ marginTop: 1 }}><path d="M128 24a104 104 0 1 0 104 104A104.11 104.11 0 0 0 128 24m0 192a88 88 0 1 1 88-88 88.1 88.1 0 0 1-88 88m-8-80V80a8 8 0 0 1 16 0v56a8 8 0 0 1-16 0m20 36a12 12 0 1 1-12-12 12 12 0 0 1 12 12" /></svg>
-          {googleError || state?.error}{state?.other && <> <Link className="lnk w5" href="/portal/login">Brand sign-in →</Link></>}
+          {googleError || state?.error}
         </div>
       )}
-      {!firstRun && (
-        <a className="btn lg auth-in" style={{ ["--i" as string]: 4 }} href="/api/auth/oauth/google?from=login">Continue with Google</a>
-      )}
-      {firstRun && (
-        <a className="btn lg auth-in" style={{ ["--i" as string]: 4 }} href="/api/auth/oauth/google?from=signup">Continue with Google</a>
-      )}
+      <a className="btn lg auth-in" style={{ ["--i" as string]: 4 }} href="/api/auth/oauth/google?from=login">Continue with Google</a>
       <button className="btn dark lg auth-in" style={{ ["--i" as string]: 5 }} disabled={pending}>
-        {pending ? <><span className="auth-spin" />{firstRun ? "Creating your account…" : "Signing in…"}</> : <>{firstRun ? "Create account" : "Sign in"}<span className="arr">→</span></>}
+        {pending ? <><span className="auth-spin" />Signing in…</> : <>Sign in<span className="arr">→</span></>}
       </button>
-      {!firstRun && <p className="sm i3">Have an invite? <Link className="lnk w5 i1" href="/signup">Create an account</Link></p>}
     </form>
   );
 }

@@ -19,6 +19,8 @@ export const env = {
   // Google sign-in for Search Console (an OAuth client in Google Cloud with the Search Console API on).
   google: () => ({ clientId: need("GOOGLE_CLIENT_ID"), clientSecret: need("GOOGLE_CLIENT_SECRET") }),
   googleConfigured: () => Boolean(read("GOOGLE_CLIENT_ID") && read("GOOGLE_CLIENT_SECRET")),
+  /** Emails that are always owners. Each signs in with Google on the team's page and gets an owner account if it has none: how the first owner exists, and the way back in if every owner is lost. */
+  ownerEmails: () => (read("OWNER_EMAILS") ?? "").split(/[\s,;]+/).map((e) => e.toLowerCase()).filter((e) => e.includes("@")),
   /** Pub/Sub topic Gmail users.watch pushes to. Unset means watch is not registered. */
   gmailPubSubTopic: () => read("GMAIL_PUBSUB_TOPIC") ?? null,
   gmailPushSecret: () => read("GMAIL_PUSH_SECRET"),

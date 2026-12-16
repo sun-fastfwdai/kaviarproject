@@ -14,8 +14,7 @@ export async function GET(req: NextRequest) {
   const login = unsign<GoogleLoginState & { state: string; exp: number }>(jar.get("kv_google_login")?.value, env.sessionSecret());
   if (login && state && login.state === state && login.exp >= Date.now()) {
     jar.delete({ name: "kv_google_login", path: "/api" });
-    const back = googleLoginBack(login.from);
-    const fail = (reason: string) => NextResponse.redirect(new URL(`${back}?oauth_error=${encodeURIComponent(reason)}`, url.origin));
+    const fail = (reason: string) => NextResponse.redirect(new URL(googleLoginBack(login.from, reason, login.code), url.origin));
     const error = url.searchParams.get("error");
     if (error) return fail(error === "access_denied" ? "Google sign-in was cancelled" : error);
     const code = url.searchParams.get("code");

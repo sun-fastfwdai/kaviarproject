@@ -13,35 +13,24 @@ function strength(pw: string): number {
   return pw ? Math.max(1, s) : 0;
 }
 
-export function SignupForm({ code, invite, googleError }: { code: string; invite: { role: string; by: string | null } | null; googleError?: string }) {
+export function SignupForm({ code, invite, googleError, signIn }: { code: string; invite: { role: string; by: string | null }; googleError?: string; signIn: string }) {
   const [state, action, pending] = useActionState<SignupState, FormData>(signup, undefined);
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
-  const [inviteCode, setInviteCode] = useState(code);
   useEffect(() => { if (state?.error) emit("error"); }, [state]);
   useEffect(() => { if (pending) emit("sending"); }, [pending]);
   const level = strength(pw);
   const meter = ["", "#B7791F", "#B7791F", "#1F8A5B"][level];
-  const googleCode = (invite ? code : inviteCode).trim();
 
   return (
     <form action={action} className="col g16" onSubmit={() => setPw("")}>
       <div className="col g6 auth-in">
         <h1 className="h1">Create your account</h1>
-        <p className="t i3">{invite ? <>You’re invited{invite.by ? <> by <b className="w5 i1">{invite.by}</b></> : null} to join the Kaviar team{invite.role === "owner" ? " as an owner" : ""}.</> : "Enter the invite code an owner shared with you."}</p>
+        <p className="t i3">You’re invited{invite.by ? <> by <b className="w5 i1">{invite.by}</b></> : null} to join the Kaviar team{invite.role === "owner" ? " as an owner" : ""}.</p>
       </div>
 
-      {invite ? (
-        <>
-          <input type="hidden" name="code" value={code} />
-          <div className="notice green auth-in" style={{ ["--i" as string]: 1 }}><span>Invite link verified</span></div>
-        </>
-      ) : (
-        <label className="field auth-in" style={{ ["--i" as string]: 1 }}>
-          <span className="label">Invite code</span>
-          <div className="input"><input name="code" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} autoComplete="off" required /></div>
-        </label>
-      )}
+      <input type="hidden" name="code" value={code} />
+      <div className="notice green auth-in" style={{ ["--i" as string]: 1 }}><span>Invite link verified</span></div>
       <label className="field auth-in" style={{ ["--i" as string]: 2 }}>
         <span className="label">Name</span>
         <div className="input"><input name="name" autoComplete="name" defaultValue={state?.name} required autoFocus /></div>
@@ -63,11 +52,11 @@ export function SignupForm({ code, invite, googleError }: { code: string; invite
         </div>
       </label>
       {(googleError || state?.error) && <div key={state?.at ?? "google"} className="notice red auth-shake" role="alert">{googleError || state?.error}</div>}
-      <a className="btn lg auth-in" style={{ ["--i" as string]: 5 }} href={`/api/auth/oauth/google?from=signup${googleCode ? `&code=${encodeURIComponent(googleCode)}` : ""}`}>Continue with Google</a>
+      <a className="btn lg auth-in" style={{ ["--i" as string]: 5 }} href={`/api/auth/oauth/google?from=signup&code=${encodeURIComponent(code)}`}>Continue with Google</a>
       <button className="btn dark lg auth-in" style={{ ["--i" as string]: 6 }} disabled={pending}>
         {pending ? <><span className="auth-spin" />Creating your account…</> : <>Create account<span className="arr">→</span></>}
       </button>
-      <p className="sm i3">Already have an account? <Link className="lnk w5 i1" href="/login">Sign in</Link></p>
+      <p className="sm i3">Already have an account? <Link className="lnk w5 i1" href={signIn}>Sign in</Link></p>
     </form>
   );
 }

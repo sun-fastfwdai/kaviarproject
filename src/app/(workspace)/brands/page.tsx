@@ -3,7 +3,7 @@ import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { listBrands, listDrafts, type BrandRow } from "@/lib/queries/brands";
-import { requireMember } from "@/lib/auth";
+import { homeOf, requireMember } from "@/lib/auth";
 import { ago, money } from "@/lib/format";
 import { Bar, BrandThumb } from "@/components/shell/parts";
 import { Icon } from "@/components/icon";
@@ -39,7 +39,7 @@ function attention(b: BrandRow): { title: string; sub: string; cta: string; href
 
 export default async function BrandsPage() {
   const me = await requireMember();
-  if (me.brands) redirect("/portal"); // brands use the brand portal
+  if (me.brands) redirect(homeOf(me)); // brands and agencies have their own dashboards
   const [brands, team, drafts] = await Promise.all([
     listBrands(),
     db.select({ name: schema.members.name }).from(schema.members).orderBy(asc(schema.members.createdAt)),
