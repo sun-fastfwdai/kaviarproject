@@ -2,7 +2,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { requireCreator } from "@/lib/creators/auth";
-import { myCampaigns, type AssignedBrief, type MyBrief, type MyCampaign } from "@/lib/creators/data";
+import { myCampaigns, type AssignedBrief, type MyCampaign } from "@/lib/creators/assigned";
+import type { MyBrief } from "@/lib/creators/data";
 import { Icon, type IconName } from "@/components/icon";
 
 export const metadata = { title: "Your campaigns" };

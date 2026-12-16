@@ -9,6 +9,7 @@ import { copyStored } from "./files";
 import { inviteLogin } from "./roster";
 import { post, type Posted } from "./email";
 import { emailReady } from "../mail/resend";
+import { onAssignedCampaign } from "./assigned";
 import { BOARDS, agreementLines, boardFor, stageOf, trackUrl, type Agreement, type BriefBody, type BriefTerms, type Handle, type RefAd, type SendEvent, type SendStatus, type ShipStatus, type Shipping, type Stage, type UploadNote, type UploadStatus } from "./types";
 
 const B = schema.creatorBoards, A = schema.creatorAds, BR = schema.creatorBriefs, S = schema.creatorSends, U = schema.creatorUploads, E = schema.creatorEmails, C = schema.creators;
@@ -261,79 +262,6 @@ export async function myBriefs(creatorId: string): Promise<MyBrief[]> {
   const rows = await db.select({ sendId: S.id, title: BR.title, brand: schema.brands.name, body: BR.body, terms: BR.terms, ad: BR.ad, status: S.status, fee: S.fee, at: S.createdAt, shipping: S.shipping })
     .from(S).innerJoin(BR, eq(BR.id, S.briefId)).innerJoin(schema.brands, eq(schema.brands.id, BR.brandId)).where(eq(S.creatorId, creatorId)).orderBy(desc(S.createdAt));
   return rows.map((r) => ({ sendId: r.sendId, title: r.title, brand: r.brand, product: r.body.product?.name ?? null, status: r.status, fee: r.fee ?? r.terms.fee, currency: r.terms.currency, due: r.terms.due, tone: r.ad?.tone ?? null, image: r.ad?.image ?? null, hook: r.body.hooks[0] || null, at: r.at, shipping: shipOf(r.terms.ships, r.status, r.shipping ?? null) }));
-}
-
-export type AssignedBrief = {
-  sendId: string | null; title: string; product: string | null; status: SendStatus | null;
-  fee: number | null; currency: string; due: string | null; tone: string | null; image: string | null; shipping: ShipStatus | null;
-};
-/** A campaign the admin assigned this creator to, and the brief once one is assigned to that campaign. */
-export type MyCampaign = { id: string; title: string; brand: string; product: string | null; brief: AssignedBrief | null };
-
-type CampHit = { id: string; title: string; brand: string; product: string | null; briefId: string | null; at: Date };
-
-/** True when this send belongs to a brief an admin assigned to a live creator campaign. */
-async function onAssignedCampaign(creatorId: string, sendId: string): Promise<boolean> {
-  const Camp = schema.kayCampaigns, KB = schema.kayCampaignBriefs;
-  const [row] = await db.select({ id: S.id }).from(S)
-    .innerJoin(BR, eq(BR.id, S.briefId))
-    .innerJoin(KB, eq(KB.studioBriefId, BR.id))
-    .innerJoin(Camp, eq(Camp.id, KB.campaignId))
-    .where(and(eq(S.id, sendId), eq(S.creatorId, creatorId), eq(Camp.status, "active")))
-    .limit(1);
-  return Boolean(row);
-}
-
-/**
- * Campaigns an admin assigned this creator to. A brief shows inside a campaign only after the admin assigns that brief to it.
- * A loose brief that was never put on a campaign does not appear.
- */
-export async function myCampaigns(creatorId: string): Promise<MyCampaign[]> {
-  const Camp = schema.kayCampaigns, KB = schema.kayCampaignBriefs, P = schema.campaignInfluencers, I = schema.influencers;
-  const [me] = await db.select({ email: schema.creators.email }).from(schema.creators).where(eq(schema.creators.id, creatorId)).limit(1);
-  if (!me) return [];
-  const email = me.email.trim().toLowerCase();
-  const cols = { id: Camp.id, title: Camp.name, brand: schema.brands.name, productInfo: KB.productInfo, briefId: KB.studioBriefId, at: Camp.updatedAt };
-  const [byPerson, bySend] = await Promise.all([
-    db.select(cols).from(P)
-      .innerJoin(I, eq(I.id, P.influencerId))
-      .innerJoin(Camp, eq(Camp.id, P.campaignId))
-      .innerJoin(schema.brands, eq(schema.brands.id, Camp.brandId))
-      .leftJoin(KB, eq(KB.campaignId, Camp.id))
-      .where(and(sql`lower(${I.email}) = ${email}`, eq(Camp.status, "active"), sql`${P.approvalStatus} <> 'dropped'`, sql`${P.contactStatus} <> 'declined'`)),
-    db.select(cols).from(S)
-      .innerJoin(KB, eq(KB.studioBriefId, S.briefId))
-      .innerJoin(Camp, eq(Camp.id, KB.campaignId))
-      .innerJoin(schema.brands, eq(schema.brands.id, Camp.brandId))
-      .where(and(eq(S.creatorId, creatorId), eq(Camp.status, "active"))),
-  ]);
-  const campaigns = new Map<string, CampHit>();
-  for (const row of [...byPerson, ...bySend]) {
-    if (campaigns.has(row.id)) continue;
-    campaigns.set(row.id, { id: row.id, title: row.title, brand: row.brand, product: (row.productInfo as { name?: string } | null)?.name ?? null, briefId: row.briefId, at: row.at });
-  }
-  const briefIds = [...new Set([...campaigns.values()].flatMap((c) => (c.briefId ? [c.briefId] : [])))];
-  const [briefs, sends] = briefIds.length
-    ? await Promise.all([
-      db.select({ id: BR.id, title: BR.title, body: BR.body, terms: BR.terms, ad: BR.ad }).from(BR).where(inArray(BR.id, briefIds)),
-      db.select({ id: S.id, briefId: S.briefId, status: S.status, fee: S.fee, shipping: S.shipping }).from(S).where(and(eq(S.creatorId, creatorId), inArray(S.briefId, briefIds))),
-    ])
-    : [[], []];
-  const briefOf = new Map(briefs.map((b) => [b.id, b]));
-  const sendOf = new Map(sends.map((s) => [s.briefId, s]));
-  return [...campaigns.values()].sort((a, b) => b.at.getTime() - a.at.getTime()).map((c) => {
-    const b = c.briefId ? briefOf.get(c.briefId) : undefined;
-    if (!b) return { id: c.id, title: c.title, brand: c.brand, product: c.product, brief: null };
-    const send = sendOf.get(b.id);
-    return {
-      id: c.id, title: c.title, brand: c.brand, product: c.product ?? b.body.product?.name ?? null,
-      brief: {
-        sendId: send?.id ?? null, title: b.title, product: b.body.product?.name ?? null, status: send?.status ?? null,
-        fee: send?.fee ?? b.terms.fee, currency: b.terms.currency, due: b.terms.due, tone: b.ad?.tone ?? null, image: b.ad?.image ?? null,
-        shipping: send ? shipOf(b.terms.ships, send.status, send.shipping ?? null) : null,
-      },
-    };
-  });
 }
 
 /** What a creator sees of the ad the brief is modelled on: the video and what it says — never who ran it. */
