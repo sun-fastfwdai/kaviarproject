@@ -92,7 +92,7 @@ export async function changePassword(_: TeamState, form: FormData): Promise<Team
 const INVITE_DAYS = 7;
 const INVITE_USES = 10;
 
-export type InviteState = { error?: string; url?: string; at?: number } | undefined;
+export type InviteState = { error?: string; url?: string; uses?: number; at?: number } | undefined;
 
 export async function createInvite(_: InviteState, form: FormData): Promise<InviteState> {
   const me = await requireOwner();
@@ -100,14 +100,16 @@ export async function createInvite(_: InviteState, form: FormData): Promise<Invi
   const brand = await brandFor(role, String(form.get("brand") ?? ""));
   if (brand === "missing") return { error: "Pick the brand this link is for.", at: Date.now() };
   const code = randomToken(18);
+  // A link into the team is for one person. A brand's or an agency's link can bring several colleagues.
+  const uses = role === "owner" || role === "operator" ? 1 : INVITE_USES;
   await db.insert(schema.invites).values({
-    codeHash: sha256(code), hint: code.slice(-4), role, brandId: brand?.id ?? null, maxUses: INVITE_USES,
+    codeHash: sha256(code), hint: code.slice(-4), role, brandId: brand?.id ?? null, maxUses: uses,
     expiresAt: new Date(Date.now() + INVITE_DAYS * 864e5), createdBy: me.id,
   });
   revalidatePath("/team");
   const base = (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
   // Brands join through the brand portal; a "new brand" link lets them set up their own brand there.
-  return { url: role === "agency" ? `${base}/agency/join?code=${code}` : role === "brand" || role === "new-brand" ? `${base}/portal/join?code=${code}` : `${base}/signup?code=${code}`, at: Date.now() };
+  return { url: role === "agency" ? `${base}/agency/join?code=${code}` : role === "brand" || role === "new-brand" ? `${base}/portal/join?code=${code}` : `${base}/signup?code=${code}`, uses, at: Date.now() };
 }
 
 export async function revokeInvite(id: string) {

@@ -5,6 +5,9 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db, schema } from "./db";
+import { homeOf, SCOPED } from "./roles";
+
+export { homeOf, SCOPED };
 import { randomToken, sha256 } from "./crypto";
 
 export const SESSION_COOKIE = "kv_session";
@@ -13,10 +16,6 @@ const SESSION_DAYS = 30;
 /** `brands` is null for the team (every brand) and a list of brand ids for a brand login or an agency login. */
 export type Member = { id: string; name: string; email: string; role: string; brands: string[] | null };
 export const canSee = (m: Member, brandId: string) => !m.brands || m.brands.includes(brandId);
-/** Logins that see only the brands listed for them: a brand's own login, and an agency's (the brands it looks after). */
-export const SCOPED = ["brand", "agency"];
-/** A member's own dashboard: the team's workspace, a brand's portal, or an agency's list of brands. */
-export const homeOf = (m: { role: string }) => (m.role === "agency" ? "/agency" : m.role === "brand" ? "/portal" : "/brands");
 
 export async function createSession(memberId: string) {
   const token = randomToken();

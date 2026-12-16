@@ -194,10 +194,10 @@ function InviteLinkModal({ me, brands, onClose }: { me: { initials: string; role
   const [brand, setBrand] = useState(brands[0]?.id ?? "");
   if (state?.url) {
     return (
-      <Modal icon={<LinkIcon />} title="Invite link ready" sub="Share it privately. Anyone with the link can create an account." onClose={onClose}
+      <Modal icon={<LinkIcon />} title="Invite link ready" sub={state.uses === 1 ? "Share it privately. The first person to open it creates the account." : "Share it privately. Anyone with the link can create an account."} onClose={onClose}
         footer={<><As me={me} /><button className="btn dark" onClick={onClose}>Done</button></>}>
         <div className="row g8"><div className="input fill" style={{ background: "var(--tray)" }}><span className="mono i1 ell">{state.url}</span></div><CopyButton text={state.url} label="Copy link" /></div>
-        <span className="xs i3">Works for 7 days and up to 10 sign-ups. You can revoke it any time from Team.</span>
+        <span className="xs i3">{state.uses === 1 ? "Works once, for one person, within 7 days." : `Works for 7 days and up to ${state.uses ?? 10} sign-ups.`} Revoke it any time from Team.</span>
       </Modal>
     );
   }
@@ -217,7 +217,7 @@ function InviteLinkModal({ me, brands, onClose }: { me: { initials: string; role
         {scoped(role) && (brands.length ? <label className="col g4"><span className="label">{role === "agency" ? "First brand" : "Which brand"}</span>
           <Select label="Brand" value={brand} onChange={setBrand} width="100%" items={brands.map((b) => ({ value: b.id, label: b.name }))} /></label>
           : <span className="xs i3">Add a brand first</span>)}
-        <span className="xs i3">The link lasts 7 days and allows up to 10 sign-ups</span>
+        <span className="xs i3">{scoped(role) || role === "new-brand" ? "The link lasts 7 days and allows up to 10 sign-ups" : "The link lasts 7 days and works once, for one person"}</span>
         {state?.error && <div className="notice red">{state.error}</div>}
       </form>
     </Modal>
