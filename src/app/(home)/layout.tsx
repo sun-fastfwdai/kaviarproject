@@ -8,11 +8,11 @@ const mono = Chivo_Mono({ variable: "--v2-mono", subsets: ["latin"] });
 
 const title = "Kaviar: ads built from your store data", description = "Kaviar plans, makes and runs your Meta ads from your Shopify orders and stock. Nothing is spent until you approve it.";
 export const metadata: Metadata = {
-  title: { absolute: title }, description,
+  title: { absolute: title }, description, robots: { index: true, follow: true },
   openGraph: { title, description, images: [{ url: "/brand/v2-share.jpg", width: 1200, height: 630 }] }, twitter: { card: "summary_large_image" },
 };
 export const viewport: Viewport = { themeColor: "#0C0C0C" };
 
-export default function V2Layout({ children }: { children: React.ReactNode }) {
+export default function HomeLayout({ children }: { children: React.ReactNode }) {
   return <div className={`${pixel.variable} ${sans.variable} ${mono.variable}`}>{children}</div>;
 }

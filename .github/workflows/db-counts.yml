@@ -1,0 +1,35 @@
+name: Database check
+
+# Row counts of the production database, read only. Run it before and after
+# changing which database production uses.
+# This log is public: the script prints table names, counts and dates only.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/db-counts.yml
+      - scripts/db-counts.ts
+
+permissions:
+  contents: read
+
+jobs:
+  counts:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Count rows
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+        run: npm run db:counts
