@@ -21,9 +21,9 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
   const sp = await searchParams;
   const code = String(sp.code ?? "").trim();
   const googleError = typeof sp.oauth_error === "string" ? sp.oauth_error : undefined;
-  if (!code && !googleError) redirect("/login"); // the team joins from an invite link, nothing else
+  if (!code) redirect("/login"); // no sign-up here: the team joins from an invite link, nothing else
   let invite: { role: string; by: string | null } | null = null;
-  if (code) {
+  {
     const [row] = await db
       .select({ role: schema.invites.role, brandId: schema.invites.brandId, uses: schema.invites.uses, maxUses: schema.invites.maxUses, by: schema.members.name })
       .from(schema.invites)
@@ -34,7 +34,7 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
     if (row?.role === "agency") redirect(`/agency/join?code=${encodeURIComponent(code)}`);
     if (row && (row.brandId || row.role === "brand" || row.role === "new-brand")) redirect(`/portal/join?code=${encodeURIComponent(code)}`);
     if (row && row.uses < row.maxUses) invite = { role: row.role, by: row.by };
-    else {
+    if (!invite) {
       return (
         <div className="col g16">
           <h1 className="h1">This invite has expired</h1>
@@ -44,7 +44,7 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
       );
     }
   }
-  return <SignupForm code={code} invite={invite} googleError={googleError} signIn={invite ? teamDoor() : null} />;
+  return <SignupForm code={code} invite={invite} googleError={googleError} signIn={teamDoor()} />;
 }
 
 export default function SignupPage({ searchParams }: PageProps<"/signup">) {

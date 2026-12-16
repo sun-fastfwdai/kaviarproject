@@ -8,15 +8,16 @@ export async function GET(req: NextRequest) {
   const asked = url.searchParams.get("from");
   const from = asked === "signup" || asked === "portal" || asked === "agency" ? asked : "login";
   const code = url.searchParams.get("code")?.trim() || undefined;
-  const back = googleLoginBack(from);
+  // The team has no sign-up: a new account starts from an invite link, or not at all.
+  if (from === "signup" && !code) return NextResponse.redirect(new URL("/login", url.origin));
   if (!env.googleConfigured()) {
-    return NextResponse.redirect(new URL(`${back}?oauth_error=${encodeURIComponent("Google sign-in is not configured")}`, url.origin));
+    return NextResponse.redirect(new URL(googleLoginBack(from, "Google sign-in is not configured", code), url.origin));
   }
   const state: GoogleLoginState = { from, code };
   try {
     return NextResponse.redirect(await beginGoogleLogin(url.origin, state));
   } catch (e) {
     const message = e instanceof Error ? e.message : "Google sign-in didn’t start";
-    return NextResponse.redirect(new URL(`${back}?oauth_error=${encodeURIComponent(message)}`, url.origin));
+    return NextResponse.redirect(new URL(googleLoginBack(from, message, code), url.origin));
   }
 }

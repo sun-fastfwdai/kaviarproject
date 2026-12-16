@@ -13,8 +13,14 @@ const SCOPES = "openid email profile";
 
 export type GoogleLoginState = { from: "login" | "signup" | "portal" | "agency"; code?: string };
 
-export function googleLoginBack(from: GoogleLoginState["from"]) {
-  if (from === "signup") return "/signup";
+/** Where a failed Google sign-in returns to, with the reason. A team invite keeps its code: there is no sign-up without one. */
+export function googleLoginBack(from: GoogleLoginState["from"], reason: string, code?: string) {
+  const q = new URLSearchParams(from === "signup" && code ? { code, oauth_error: reason } : { oauth_error: reason });
+  return `${googleLoginPage(from, code)}?${q}`;
+}
+
+function googleLoginPage(from: GoogleLoginState["from"], code?: string) {
+  if (from === "signup" && code) return "/signup";
   if (from === "portal") return "/portal/login";
   if (from === "agency") return "/agency/login";
   return teamDoor();

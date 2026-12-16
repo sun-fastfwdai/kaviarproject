@@ -34,7 +34,7 @@ export function LoginForm({ firstRun, googleError }: { firstRun: boolean; google
       </div>
       {firstRun && (
         <div className="notice auth-in" style={{ ["--i" as string]: 1 }}>
-          <span>This database has no accounts yet, so this one-time setup appears instead of sign in. Once the owner account exists, everyone signs in here.</span>
+          <span>No accounts yet. The first one becomes the owner, who then invites everyone else.</span>
         </div>
       )}
 
