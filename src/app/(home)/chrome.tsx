@@ -105,7 +105,12 @@ function Opening({ done }: { done: () => void }) {
 function CallDialog() {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, action, pending] = useActionState<LeadState, FormData>(submitLead, undefined);
-  useEffect(() => { const on = () => ref.current?.showModal(); window.addEventListener("v2:call", on); return () => window.removeEventListener("v2:call", on); }, []);
+  useEffect(() => {
+    const on = () => { if (!ref.current?.open) ref.current?.showModal(); }, linked = () => { if (window.location.hash === "#contact") on(); };
+    linked(); // "/#contact" is linked from the privacy page
+    window.addEventListener("v2:call", on); window.addEventListener("hashchange", linked);
+    return () => { window.removeEventListener("v2:call", on); window.removeEventListener("hashchange", linked); };
+  }, []);
   const v = state?.values ?? {};
   const field = (label: string, name: string, p: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="v2-field"><span className="v2-label">{label}</span><input name={name} defaultValue={v[name]} required {...p} /></label>

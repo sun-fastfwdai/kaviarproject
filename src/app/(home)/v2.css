@@ -1,4 +1,4 @@
-/* Second landing page: a black (or paper) board ruled in hairlines, pixel lettering, four flat colours. Nothing here leaks out of .v2. */
+/* Landing page: a black (or paper) board ruled in hairlines, pixel lettering, four flat colours. Nothing here leaks out of .v2. */
 .v2 {
   --m: 20px; --p: 32px; --nav: 60px;
   --bg: #0C0C0C; --fg: #F2F2F0; --mid: #AEAEA8; --dim: #8A8A83; --line: #33332E; --dash: #3A3A35; --panel: #151514; --flip: #EEEEEC; --flip-fg: #0C0C0C; --flip-mid: #55554F; --flip-line: #C9CAC1;

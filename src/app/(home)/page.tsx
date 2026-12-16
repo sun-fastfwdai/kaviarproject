@@ -10,8 +10,8 @@ const DOES: { hue: "blue" | "red" | "lime" | "yellow"; tag: string; name: string
   { hue: "lime", tag: "Proof", name: "Numbers that add up", text: "Shopify orders beside Meta spend, so you can see which ad sold which product." },
 ];
 
-/** The second landing page: the same Kaviar, told in pixels. The first one stays at "/". */
-export default function V2Page() {
+/** The public landing page. /v2, where it was first shared, forwards here. */
+export default function HomePage() {
   return (
     <Shell>
       <section className="v2-hero">

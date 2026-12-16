@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
   // A native binary: load it from node_modules at runtime instead of bundling it.
   serverExternalPackages: ["ffmpeg-static"],
   partialPrefetching: true,
+  // The landing page was first shared at /v2.
+  redirects: async () => [{ source: "/v2", destination: "/", permanent: false }],
   experimental: {
     // Brand assets (decks, logos, photos) and theme files are uploaded through Server Actions; Vercel caps a request at 4.5 MB.
     serverActions: { bodySizeLimit: "4.4mb" },
