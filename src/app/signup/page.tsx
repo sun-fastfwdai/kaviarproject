@@ -17,7 +17,9 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
   await connection();
   const me = await getMember();
   if (me) redirect(me.brands ? "/portal" : "/brands");
-  const code = String((await searchParams).code ?? "").trim();
+  const sp = await searchParams;
+  const code = String(sp.code ?? "").trim();
+  const googleError = typeof sp.oauth_error === "string" ? sp.oauth_error : undefined;
   let invite: { role: string; by: string | null } | null = null;
   if (code) {
     const [row] = await db
@@ -39,7 +41,7 @@ async function Form({ searchParams }: { searchParams: Promise<Record<string, str
       );
     }
   }
-  return <SignupForm code={code} invite={invite} />;
+  return <SignupForm code={code} invite={invite} googleError={googleError} />;
 }
 
 export default function SignupPage({ searchParams }: PageProps<"/signup">) {

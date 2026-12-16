@@ -1,4 +1,5 @@
 import "server-only";
+import { Pool } from "pg";
 import { desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { listCreators, type CreatorRow } from "./roster";
@@ -10,11 +11,181 @@ import type { Handle } from "./types";
  * list shows each person once: with their sign-in if they have one, from the roster otherwise.
  */
 const I = schema.influencers, C = schema.creators;
-export type PoolRow = CreatorRow & { from: "portal" | "roster" };
+export type PoolRow = CreatorRow & {
+  from: "portal" | "roster";
+  /** Present on a collected or affiliate account. The roster leaves these empty. */
+  place?: string | null;
+  engagement?: number | null;
+  videos?: number | null;
+  following?: number | null;
+};
+
+export type CreatorDetail = {
+  name: string;
+  handle: string;
+  email: string;
+  bio: string;
+  link: string | null;
+  avatar: string | null;
+  followers: number;
+  following: number | null;
+  videos: number | null;
+  hearts: number | null;
+  engagement: number | null;
+  place: string | null;
+  flags: string[];
+  gmv: string | null;
+  topics: string[];
+  revenue: string | null;
+  level: string | null;
+};
 const ROSTER = "roster:";
+const OWN = "own:";
+const AFF = "aff:";
 const mail = (s: string | null) => (s ?? "").trim().toLowerCase();
 
-export async function listPool(o: { emailOnly?: boolean; limit?: number } = {}): Promise<PoolRow[]> {
+/** Which list the Creator Pool is reading. Crawl and affiliate live in the own-pool database. Roster is this app. */
+export const POOL_SOURCES = ["crawl", "affiliate", "roster"] as const;
+export type PoolSource = (typeof POOL_SOURCES)[number];
+
+const slots = globalThis as unknown as { __ownPool?: Pool };
+/** Kay's collected TikTok accounts. Set only in local `.env.local`; dev and production keep the roster. */
+function ownPool(): Pool | null {
+  const url = process.env.OWN_POOL_DATABASE_URL?.trim();
+  if (!url) return null;
+  return slots.__ownPool ??= new Pool({ connectionString: url, max: 2 });
+}
+
+type OwnAccount = { username: string; name: string; email: string | null; followers: number; region: string | null; is_ugc: boolean; is_beauty: boolean };
+
+const nicheOf = (ugc: boolean, beauty: boolean) => (ugc && beauty ? "UGC · Beauty" : ugc ? "UGC" : beauty ? "Beauty" : null);
+
+function like(q: string) {
+  return `%${q.replace(/[%_\\]/g, "\\$&")}%`;
+}
+
+type AffAccount = { creator_id: string; username: string; nickname: string; email: string | null; followers: number | null; region: string; level: number };
+
+/** Sources an admin can switch on the Creator Pool. One entry when the own-pool database is not configured. */
+export function poolChoices(): PoolSource[] {
+  return ownPool() ? ["crawl", "affiliate", "roster"] : ["roster"];
+}
+
+export const POOL_PAGE = 50;
+
+export type PoolOption = { value: string; label: string };
+export type PoolBrowse = { rows: PoolRow[]; total: number; withEmail: number; onBrief: number; signedIn: number; sample: number; page: number; pages: number; tags: string[]; countries: PoolOption[]; categories: PoolOption[] };
+
+const CRAWL_COUNTRIES: PoolOption[] = [
+  { value: "la", label: "Los Angeles" },
+  { value: "california", label: "California" },
+  { value: "new_york", label: "New York" },
+  { value: "miami", label: "Miami" },
+  { value: "intl", label: "International" },
+  { value: "other", label: "Other" },
+];
+const CRAWL_CATEGORIES = ["mom", "lifestyle", "fashion", "collab", "tiktok_shop", "wellness", "food", "travel", "fitness", "tech", "home", "pets", "amazon", "agency", "wedding"].map((value) => ({ value, label: value.replace(/_/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase()) }));
+
+/** One page of a pool. Crawl is every collected account, not only the UGC flag. */
+export async function browsePool(o: { source: PoolSource; q?: string; tag?: string; email?: boolean; country?: string; category?: string; page?: number }): Promise<PoolBrowse> {
+  const page = Math.max(1, o.page ?? 1);
+  if (o.source === "crawl" || o.source === "affiliate") {
+    const found = await browseExternal(o.source, { q: o.q ?? "", tag: o.tag ?? "", email: Boolean(o.email), country: o.country ?? "", category: o.category ?? "", page });
+    if (found) return found;
+  }
+  const all = await listRoster({ emailOnly: Boolean(o.email) });
+  const q = (o.q ?? "").trim().toLowerCase();
+  const tags = [...new Set(all.map((c) => c.niche).filter((n): n is string => Boolean(n)))].sort();
+  const filtered = all.filter((c) => (!o.tag || c.niche === o.tag) && (!q || `${c.name} ${c.email} ${c.handles.map((h) => h.handle).join(" ")}`.toLowerCase().includes(q)));
+  return { ...pageOf(filtered, page), tags, countries: [], categories: [] };
+}
+
+async function browseExternal(source: "crawl" | "affiliate", o: { q: string; tag: string; email: boolean; country: string; category: string; page: number }): Promise<PoolBrowse | null> {
+  const pool = ownPool();
+  if (!pool) return null;
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const q = o.q.trim().slice(0, 80);
+  if (q) {
+    params.push(like(q));
+    const i = `$${params.length}`;
+    where.push(source === "crawl"
+      ? `(username ILIKE ${i} OR name ILIKE ${i} OR COALESCE(email, '') ILIKE ${i})`
+      : `(username ILIKE ${i} OR nickname ILIKE ${i} OR COALESCE(email, '') ILIKE ${i})`);
+  }
+  if (o.email) where.push(`email IS NOT NULL AND btrim(email) <> ''`);
+  if (source === "crawl" && o.tag === "ugc") where.push("is_ugc");
+  else if (source === "crawl" && o.tag === "beauty") where.push("is_beauty");
+  else if (source === "crawl" && o.tag === "other") where.push("NOT is_ugc AND NOT is_beauty");
+  else if (source === "affiliate" && /^[0-7]$/.test(o.tag)) {
+    params.push(Number(o.tag));
+    where.push(`level = $${params.length}`);
+  }
+  if (source === "crawl" && CRAWL_COUNTRIES.some((c) => c.value === o.country)) {
+    params.push(o.country);
+    where.push(`metro = $${params.length}`);
+  }
+  if (source === "crawl" && CRAWL_CATEGORIES.some((c) => c.value === o.category)) {
+    params.push(JSON.stringify([o.category]));
+    where.push(`topics @> $${params.length}::jsonb`);
+  }
+  if (source === "affiliate" && o.category.trim()) {
+    params.push(o.category.trim().slice(0, 80));
+    where.push(`EXISTS (SELECT 1 FROM tiktok_kalodata_creator_categories c WHERE c.creator_id = tiktok_kalodata_creators.creator_id AND c.category_name = $${params.length})`);
+  }
+  if (source === "affiliate" && o.country.trim()) {
+    params.push(o.country.trim().slice(0, 8));
+    where.push(`region = $${params.length}`);
+  }
+  const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const table = source === "crawl" ? "tiktok_accounts" : "tiktok_kalodata_creators";
+  const counts = await pool.query<{ total: number; with_email: number }>(
+    `SELECT count(*)::int AS total, count(*) FILTER (WHERE email IS NOT NULL AND btrim(email) <> '')::int AS with_email FROM ${table} ${clause}`,
+    params,
+  );
+  const total = counts.rows[0]?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / POOL_PAGE));
+  const page = Math.min(o.page, pages);
+  const offset = (page - 1) * POOL_PAGE;
+  const listed = await pool.query<OwnAccount & AffAccount & { following: number | null; videos: number | null; engagement_rate: number | null; city: string | null; metro: string | null; revenue: string | null }>(
+    source === "crawl"
+      ? `SELECT username, name, email, followers, following, videos, engagement_rate, city, metro, region, is_ugc, is_beauty FROM tiktok_accounts ${clause} ORDER BY followers DESC LIMIT ${POOL_PAGE} OFFSET ${offset}`
+      : `SELECT creator_id, username, nickname, email, followers, region, level, revenue::text AS revenue FROM tiktok_kalodata_creators ${clause} ORDER BY followers DESC NULLS LAST LIMIT ${POOL_PAGE} OFFSET ${offset}`,
+    params,
+  );
+  const place = (r: { city?: string | null; metro?: string | null; region?: string | null }) => [r.city, r.metro, r.region].map((s) => s?.trim()).filter(Boolean).join(", ") || null;
+  const rows = listed.rows.map((r): PoolRow => source === "crawl"
+    ? { id: OWN + r.username, from: "roster", name: (r.name ?? "").trim() || r.username, email: mail(r.email), niche: nicheOf(r.is_ugc, r.is_beauty), country: r.region, place: place(r), engagement: r.engagement_rate, videos: r.videos, following: r.following, handles: [{ platform: "tiktok", handle: r.username, followers: r.followers }], rate: null, address: null, sample: false, invited: false, seenAt: null, active: 0, approved: 0 }
+    : { id: AFF + r.creator_id, from: "roster", name: (r.nickname ?? "").trim() || r.username, email: mail(r.email), niche: `L${r.level}`, country: r.region, place: r.region, engagement: null, videos: null, following: null, handles: [{ platform: "tiktok", handle: r.username, followers: r.followers ?? 0 }], rate: r.revenue ? Math.round(Number(r.revenue)) : null, address: null, sample: false, invited: false, seenAt: null, active: 0, approved: 0 });
+  const categories = source === "crawl" ? CRAWL_CATEGORIES : (await pool.query<{ category_name: string }>(`SELECT category_name FROM tiktok_kalodata_creator_categories GROUP BY category_name ORDER BY count(*) DESC`)).rows.map((r) => ({ value: r.category_name, label: r.category_name }));
+  const countries = source === "crawl" ? CRAWL_COUNTRIES : (await pool.query<{ region: string }>(`SELECT region FROM tiktok_kalodata_creators GROUP BY region ORDER BY count(*) DESC`)).rows.filter((r) => r.region).map((r) => ({ value: r.region, label: r.region }));
+  return { rows, total, withEmail: counts.rows[0]?.with_email ?? 0, onBrief: 0, signedIn: 0, sample: 0, page, pages, tags: [], countries, categories };
+}
+
+function pageOf(rows: PoolRow[], page: number): PoolBrowse {
+  const pages = Math.max(1, Math.ceil(rows.length / POOL_PAGE));
+  const current = Math.min(page, pages);
+  return {
+    rows: rows.slice((current - 1) * POOL_PAGE, current * POOL_PAGE),
+    total: rows.length,
+    withEmail: rows.filter((r) => r.email).length,
+    onBrief: rows.filter((r) => r.active).length,
+    signedIn: rows.filter((r) => r.invited).length,
+    sample: rows.filter((r) => r.sample).length,
+    page: current,
+    pages,
+    tags: [],
+    countries: [],
+    categories: [],
+  };
+}
+
+export async function listPool(o: { emailOnly?: boolean; limit?: number; source?: PoolSource } = {}): Promise<PoolRow[]> {
+  if (o.source === "crawl" || o.source === "affiliate") return (await browsePool({ source: o.source, email: o.emailOnly, page: 1 })).rows;
+  return listRoster(o);
+}
+
+async function listRoster(o: { emailOnly?: boolean; limit?: number } = {}): Promise<PoolRow[]> {
   const [mine, rows] = await Promise.all([
     listCreators(),
     db.select({ id: I.id, handle: I.handle, platform: I.platform, name: I.name, email: I.email, followers: I.followers, niche: I.niche, country: I.locationCountry })
@@ -44,8 +215,113 @@ export async function listPool(o: { emailOnly?: boolean; limit?: number } = {}):
  * Turn picked people into creators a brief can be sent to. Someone picked from the roster gets a creator record (found by email, or
  * made from their roster rows); their sign-in is made when the brief is sent. People without an email are left out.
  */
+async function enlistAffiliate(ids: string[]): Promise<string[]> {
+  const pool = ownPool();
+  if (!pool || !ids.length) return [];
+  const { rows } = await pool.query<AffAccount>(
+    `SELECT creator_id, username, nickname, email, followers, region, level FROM tiktok_kalodata_creators WHERE creator_id = ANY($1::text[])`,
+    [ids],
+  );
+  const out: string[] = [];
+  for (const r of rows) {
+    const e = mail(r.email);
+    if (!e) continue;
+    const [have] = await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1);
+    if (have) { out.push(have.id); continue; }
+    const [made] = await db.insert(C).values({
+      email: e, name: r.nickname.trim() || r.username, niche: `L${r.level}`, country: r.region, isSample: false,
+      handles: [{ platform: "tiktok", handle: r.username, followers: r.followers ?? 0 }],
+    }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
+    const id = made?.id ?? (await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1))[0]?.id;
+    if (id) out.push(id);
+  }
+  return out;
+}
+
+async function enlistOwn(usernames: string[]): Promise<string[]> {
+  const pool = ownPool();
+  if (!pool || !usernames.length) return [];
+  const { rows } = await pool.query<OwnAccount>(
+    `SELECT username, name, email, followers, region, is_ugc FROM tiktok_accounts WHERE username = ANY($1::text[])`,
+    [usernames],
+  );
+  const out: string[] = [];
+  for (const r of rows) {
+    const e = mail(r.email);
+    if (!e) continue;
+    const [have] = await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1);
+    if (have) { out.push(have.id); continue; }
+    const [made] = await db.insert(C).values({
+      email: e, name: r.name.trim() || r.username, niche: r.is_ugc ? "UGC" : "Beauty", country: r.region, isSample: false,
+      handles: [{ platform: "tiktok", handle: r.username, followers: r.followers }],
+    }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
+    const id = made?.id ?? (await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1))[0]?.id;
+    if (id) out.push(id);
+  }
+  return out;
+}
+
+const flag = (on: boolean, label: string) => (on ? [label] : []);
+const money = (amount: number | null, currency: string | null, range: string | null) => {
+  if (amount != null && amount > 0) return `${currency ? currency + " " : ""}${Math.round(amount).toLocaleString("en-US")}`;
+  return range?.trim() || null;
+};
+
+/** The rest of a collected or affiliate account, for the row the team opened. */
+export async function creatorDetail(id: string): Promise<CreatorDetail | null> {
+  const pool = ownPool();
+  if (!pool) return null;
+  if (id.startsWith(OWN)) {
+    const { rows } = await pool.query<{
+      username: string; name: string; bio: string; email: string | null; followers: number; following: number | null;
+      hearts: number | null; videos: number | null; engagement_rate: number | null; verified: boolean; tt_seller: boolean;
+      private: boolean; avatar_url: string | null; bio_link: string | null; is_ugc: boolean; is_beauty: boolean;
+      is_beauty_business: boolean; city: string | null; metro: string | null; region: string | null;
+      shop_gmv_amount: number | null; shop_gmv_currency: string | null; shop_gmv_range: string | null; topics: unknown;
+    }>(
+      `SELECT username, name, bio, email, followers, following, hearts::float8 AS hearts, videos, engagement_rate,
+              verified, tt_seller, private, avatar_url, bio_link, is_ugc, is_beauty, is_beauty_business,
+              city, metro, region, shop_gmv_amount::float8 AS shop_gmv_amount, shop_gmv_currency, shop_gmv_range, topics
+       FROM tiktok_accounts WHERE username = $1`,
+      [id.slice(OWN.length)],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    const topics = Array.isArray(r.topics) ? r.topics.filter((t): t is string => typeof t === "string") : [];
+    return {
+      name: r.name.trim() || r.username, handle: r.username, email: mail(r.email), bio: r.bio.trim(), link: r.bio_link, avatar: r.avatar_url,
+      followers: r.followers, following: r.following, videos: r.videos, hearts: r.hearts, engagement: r.engagement_rate,
+      place: [r.city, r.metro, r.region].map((s) => s?.trim()).filter(Boolean).join(", ") || null,
+      flags: [...flag(r.is_ugc, "UGC"), ...flag(r.is_beauty, "Beauty"), ...flag(r.is_beauty_business, "Beauty business"), ...flag(r.verified, "Verified"), ...flag(r.tt_seller, "Shop"), ...flag(r.private, "Private")],
+      gmv: money(r.shop_gmv_amount, r.shop_gmv_currency, r.shop_gmv_range), topics, revenue: null, level: null,
+    };
+  }
+  if (id.startsWith(AFF)) {
+    const { rows } = await pool.query<{
+      username: string; nickname: string; email: string | null; followers: number | null; region: string; level: number;
+      revenue: string | null; growth: string | null; views: number | null; sales: number | null; video: string | null; live: string | null;
+    }>(
+      `SELECT username, nickname, email, followers, region, level, revenue::text AS revenue, revenue_growth_rate::text AS growth,
+              content_views::float8 AS views, sales_volume::float8 AS sales, video_revenue::text AS video, live_revenue::text AS live
+       FROM tiktok_kalodata_creators WHERE creator_id = $1`,
+      [id.slice(AFF.length)],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    const bits = [r.revenue ? `30-day GMV $${Math.round(Number(r.revenue)).toLocaleString("en-US")}` : "", r.video ? `video $${Math.round(Number(r.video)).toLocaleString("en-US")}` : "", r.live ? `live $${Math.round(Number(r.live)).toLocaleString("en-US")}` : ""].filter(Boolean);
+    return {
+      name: r.nickname.trim() || r.username, handle: r.username, email: mail(r.email), bio: "", link: null, avatar: null,
+      followers: r.followers ?? 0, following: null, videos: null, hearts: r.views, engagement: r.growth ? Number(r.growth) : null,
+      place: r.region, flags: [`L${r.level}`], gmv: bits.join(" · ") || null, topics: [], revenue: r.sales != null ? Math.round(r.sales).toLocaleString("en-US") : null, level: `L${r.level}`,
+    };
+  }
+  return null;
+}
+
 export async function enlist(ids: string[]): Promise<string[]> {
-  const out = ids.filter((i) => !i.startsWith(ROSTER));
+  const out = ids.filter((i) => !i.startsWith(ROSTER) && !i.startsWith(OWN) && !i.startsWith(AFF));
+  out.push(...await enlistOwn(ids.filter((i) => i.startsWith(OWN)).map((i) => i.slice(OWN.length))));
+  out.push(...await enlistAffiliate(ids.filter((i) => i.startsWith(AFF)).map((i) => i.slice(AFF.length))));
   const picked = ids.filter((i) => i.startsWith(ROSTER)).map((i) => i.slice(ROSTER.length));
   if (!picked.length) return out;
   const first = await db.select({ email: I.email }).from(I).where(inArray(I.id, picked));

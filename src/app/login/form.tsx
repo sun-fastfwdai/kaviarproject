@@ -14,7 +14,7 @@ function strength(pw: string): number {
   return pw ? Math.max(1, s) : 0;
 }
 
-export function LoginForm({ firstRun }: { firstRun: boolean }) {
+export function LoginForm({ firstRun, googleError }: { firstRun: boolean; googleError?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(firstRun ? setupOwner : login, undefined);
   const [show, setShow] = useState(false);
   const [caps, setCaps] = useState(false);
@@ -77,13 +77,19 @@ export function LoginForm({ firstRun }: { firstRun: boolean }) {
         )}
       </label>
 
-      {state?.error && (
-        <div key={state.at} className="notice red auth-shake" role="alert">
+      {(googleError || state?.error) && (
+        <div key={state?.at ?? "google"} className="notice red auth-shake" role="alert">
           <svg width="15" height="15" viewBox="0 0 256 256" fill="currentColor" style={{ marginTop: 1 }}><path d="M128 24a104 104 0 1 0 104 104A104.11 104.11 0 0 0 128 24m0 192a88 88 0 1 1 88-88 88.1 88.1 0 0 1-88 88m-8-80V80a8 8 0 0 1 16 0v56a8 8 0 0 1-16 0m20 36a12 12 0 1 1-12-12 12 12 0 0 1 12 12" /></svg>
-          {state.error}{state.other && <> <Link className="lnk w5" href="/portal/login">Brand sign-in →</Link></>}
+          {googleError || state?.error}{state?.other && <> <Link className="lnk w5" href="/portal/login">Brand sign-in →</Link></>}
         </div>
       )}
-      <button className="btn dark lg auth-in" style={{ ["--i" as string]: 4 }} disabled={pending}>
+      {!firstRun && (
+        <a className="btn lg auth-in" style={{ ["--i" as string]: 4 }} href="/api/auth/oauth/google?from=login">Continue with Google</a>
+      )}
+      {firstRun && (
+        <a className="btn lg auth-in" style={{ ["--i" as string]: 4 }} href="/api/auth/oauth/google?from=signup">Continue with Google</a>
+      )}
+      <button className="btn dark lg auth-in" style={{ ["--i" as string]: 5 }} disabled={pending}>
         {pending ? <><span className="auth-spin" />{firstRun ? "Creating your account…" : "Signing in…"}</> : <>{firstRun ? "Create account" : "Sign in"}<span className="arr">→</span></>}
       </button>
       {!firstRun && <p className="sm i3">Have an invite? <Link className="lnk w5 i1" href="/signup">Create an account</Link></p>}

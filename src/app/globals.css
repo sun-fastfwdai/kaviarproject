@@ -314,6 +314,11 @@ details > summary::-webkit-details-marker { display: none; }
 .scrim.fx .modal { width: 100%; max-height: calc(100dvh - 48px); overflow: auto; animation: modalIn .22s cubic-bezier(.22,1,.36,1) both; }
 @keyframes scrimIn { from { opacity: 0; } }
 @keyframes modalIn { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+.scrim.fx.end { padding: 0; justify-content: flex-end; align-items: stretch; }
+.drawer { width: min(420px, 100%); height: 100%; background: var(--sheet); border-left: 1px solid var(--line); box-shadow: -16px 0 40px rgba(18,18,18,0.12); display: flex; flex-direction: column; animation: drawerIn .28s cubic-bezier(.22,1,.36,1) both; }
+.drawer .modal-b { flex: 1; overflow: auto; }
+@keyframes drawerIn { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
 .modal-h { display: flex; align-items: flex-start; gap: 12px; padding: 20px 20px 0; }
 .modal-ic { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .modal-b { padding: 20px; display: flex; flex-direction: column; gap: 16px; }

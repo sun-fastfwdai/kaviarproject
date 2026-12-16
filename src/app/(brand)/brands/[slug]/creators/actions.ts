@@ -10,7 +10,7 @@ import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from
 import { confirmCampaignBrief, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
-import { enlist } from "@/lib/creators/pool";
+import { creatorDetail, enlist } from "@/lib/creators/pool";
 import type { RefAd } from "@/lib/creators/types";
 import { discoverMore, type More } from "@/lib/creators/discover";
 
@@ -117,9 +117,16 @@ export async function rewriteBrief(slug: string, id: string): Promise<{ title: s
 
 export async function deleteBriefAction(slug: string, id: string) { const { brand } = await ctx(slug); await deleteBrief(brand.id, id); fresh(slug); }
 
+/** The collected or affiliate record behind one pool row. */
+export async function poolDetailAction(id: string) {
+  await requireTeam();
+  const row = await creatorDetail(id);
+  return row ?? { error: "That creator isn’t in this list." };
+}
+
 export async function sendAction(slug: string, id: string, creatorIds: string[]): Promise<{ sent: Sent[] } | { error: string }> {
   const { brand } = await ctx(slug);
-  const ids = z.array(z.string().regex(/^(roster:)?[0-9a-f-]{36}$/i)).min(1).max(50).safeParse(creatorIds);
+  const ids = z.array(z.string().regex(/^(roster:[0-9a-f-]{36}|own:[A-Za-z0-9._]{1,64}|aff:[0-9]{1,32}|[0-9a-f-]{36})$/i)).min(1).max(50).safeParse(creatorIds);
   if (!ids.success) return { error: "Pick at least one creator." };
   const people = await enlist(ids.data); // someone picked from the roster becomes a creator with a sign-in
   if (!people.length) return { error: "Those creators have no email." };

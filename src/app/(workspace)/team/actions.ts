@@ -73,7 +73,7 @@ export async function changePassword(_: TeamState, form: FormData): Promise<Team
   const p = Change.safeParse(Object.fromEntries(form));
   if (!p.success) return { error: p.error.issues[0]?.message, at: Date.now() };
   const [m] = await db.select().from(schema.members).where(eq(schema.members.id, me.id)).limit(1);
-  if (!m || !(await verifyPassword(p.data.current, m.passwordHash))) return { error: "Your current password doesn’t match.", at: Date.now() };
+  if (!m || !m.passwordHash || !(await verifyPassword(p.data.current, m.passwordHash))) return { error: m && !m.passwordHash ? "This account signs in with Google." : "Your current password doesn’t match.", at: Date.now() };
   await db.update(schema.members).set({ passwordHash: await hashPassword(p.data.next) }).where(eq(schema.members.id, me.id));
   // Sign out every other session; keep this one.
   const token = (await cookies()).get(SESSION_COOKIE)?.value;

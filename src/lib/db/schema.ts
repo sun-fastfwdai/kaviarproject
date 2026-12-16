@@ -31,7 +31,8 @@ export const members = pgTable("members", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   role: text("role").notNull().default("operator"), // owner | operator | brand (sees only its own brands)
-  passwordHash: text("password_hash").notNull(),
+  passwordHash: text("password_hash"), // empty when the account only signs in with Google
+  googleSub: text("google_sub").unique(),
   createdAt: tz("created_at").notNull().defaultNow(),
 });
 

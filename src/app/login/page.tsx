@@ -12,12 +12,12 @@ import "./auth.css";
 
 export const metadata = { title: "Sign in" };
 
-async function Form() {
+async function Form({ googleError }: { googleError?: string }) {
   await connection(); // first-run check must happen per request, never at build time
   const me = await getMember();
   if (me) redirect(me.brands ? "/portal" : "/brands");
   const [{ n }] = await db.select({ n: count() }).from(schema.members);
-  return <LoginForm firstRun={n === 0} />;
+  return <LoginForm firstRun={n === 0} googleError={googleError} />;
 }
 
 function FormSkeleton() {
@@ -29,7 +29,9 @@ function FormSkeleton() {
   );
 }
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const error = (await searchParams).oauth_error;
+  const googleError = typeof error === "string" ? error : undefined;
   return (
     <div className="auth">
       <div className="auth-left">
@@ -39,7 +41,7 @@ export default function LoginPage() {
         </div>
         <div className="auth-form">
           <Suspense fallback={<FormSkeleton />}>
-            <Form />
+            <Form googleError={googleError} />
           </Suspense>
           <p className="xs i3">Kaviar team only. Brand? <Link className="lnk i1 w5" href="/portal/login">Brand sign-in →</Link></p>
         </div>

@@ -13,14 +13,16 @@ function strength(pw: string): number {
   return pw ? Math.max(1, s) : 0;
 }
 
-export function SignupForm({ code, invite }: { code: string; invite: { role: string; by: string | null } | null }) {
+export function SignupForm({ code, invite, googleError }: { code: string; invite: { role: string; by: string | null } | null; googleError?: string }) {
   const [state, action, pending] = useActionState<SignupState, FormData>(signup, undefined);
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
+  const [inviteCode, setInviteCode] = useState(code);
   useEffect(() => { if (state?.error) emit("error"); }, [state]);
   useEffect(() => { if (pending) emit("sending"); }, [pending]);
   const level = strength(pw);
   const meter = ["", "#B7791F", "#B7791F", "#1F8A5B"][level];
+  const googleCode = (invite ? code : inviteCode).trim();
 
   return (
     <form action={action} className="col g16" onSubmit={() => setPw("")}>
@@ -37,7 +39,7 @@ export function SignupForm({ code, invite }: { code: string; invite: { role: str
       ) : (
         <label className="field auth-in" style={{ ["--i" as string]: 1 }}>
           <span className="label">Invite code</span>
-          <div className="input"><input name="code" defaultValue={code} autoComplete="off" required /></div>
+          <div className="input"><input name="code" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} autoComplete="off" required /></div>
         </label>
       )}
       <label className="field auth-in" style={{ ["--i" as string]: 2 }}>
@@ -60,8 +62,9 @@ export function SignupForm({ code, invite }: { code: string; invite: { role: str
           <span className="xs i3">{level === 0 ? "At least 10 characters." : level === 1 ? "Long enough — mix in numbers and capitals." : level === 2 ? "Good. A symbol or a few more characters makes it strong." : "Strong password."}</span>
         </div>
       </label>
-      {state?.error && <div key={state.at} className="notice red auth-shake" role="alert">{state.error}</div>}
-      <button className="btn dark lg auth-in" style={{ ["--i" as string]: 5 }} disabled={pending}>
+      {(googleError || state?.error) && <div key={state?.at ?? "google"} className="notice red auth-shake" role="alert">{googleError || state?.error}</div>}
+      <a className="btn lg auth-in" style={{ ["--i" as string]: 5 }} href={`/api/auth/oauth/google?from=signup${googleCode ? `&code=${encodeURIComponent(googleCode)}` : ""}`}>Continue with Google</a>
+      <button className="btn dark lg auth-in" style={{ ["--i" as string]: 6 }} disabled={pending}>
         {pending ? <><span className="auth-spin" />Creating your account…</> : <>Create account<span className="arr">→</span></>}
       </button>
       <p className="sm i3">Already have an account? <Link className="lnk w5 i1" href="/login">Sign in</Link></p>

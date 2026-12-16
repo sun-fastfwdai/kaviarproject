@@ -260,6 +260,13 @@
       "when": 1797324000000,
       "tag": "0033_gateway",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797325000000,
+      "tag": "0034_google_login",
+      "breakpoints": true
     }
   ]
 }
