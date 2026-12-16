@@ -24,6 +24,7 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
       <nav className="nav">
         <NavLink href={base} exact icon={<Icon name="lightning" />} label="Today" />
         <NavLink href={`${base}/creators`} icon={<Icon name="video" />} label="Creators" />
+        <NavLink href={`${base}/online-retail`} icon={<Icon name="store" />} label="Online Retail" />
         <NavLink href={`${base}/assets`} icon={<Icon name="swatches" />} label="Brand assets" />
         <NavLink href={`${base}/account`} icon={<Icon name="user" />} label="Account" />
       </nav>

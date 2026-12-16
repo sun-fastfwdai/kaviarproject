@@ -3,6 +3,16 @@ import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { slugify } from "../format";
 import type { Item } from "./linesheet";
+import type { ProductSheet } from "../db/schema";
+
+function sheetOf(i: SaveItem): ProductSheet | null {
+  const s: ProductSheet = {};
+  const put = (k: keyof ProductSheet, v?: string | null) => { if (v?.trim()) s[k] = v.trim(); };
+  put("brand", i.brandName); put("department", i.department); put("subcategory", i.subcategory); put("size", i.size); put("scent", i.scent);
+  put("keyIngredients", i.keyIngredients); put("ingredients", i.ingredients); put("howTo", i.howTo); put("origin", i.origin);
+  put("dimensions", i.dimensions); put("shipSpeed", i.shipSpeed); put("images", i.images);
+  return Object.keys(s).length ? s : null;
+}
 
 const BP = schema.brandProducts;
 export type SaveItem = Item & { variantId?: number | null };
@@ -24,14 +34,20 @@ export async function saveItems(brandId: string, memberId: string, list: SaveIte
   const old = await db.select({ key: BP.key, cost: BP.cost }).from(BP).where(and(eq(BP.brandId, brandId), inArray(BP.key, keys)));
   const rows = [...byKey].map(([key, i]) => ({
     brandId, key, sku: i.sku?.trim() || null, name: i.name.trim(), variant: i.variant, barcode: i.barcode, image: i.image ?? null, cost: i.cost, wholesale: i.wholesale,
-    retail: i.retail, stock: i.stock, variantId: i.variantId ?? null, source, file, updatedBy: memberId, updatedAt: new Date(),
+    retail: i.retail, stock: i.stock, description: i.description ?? null, category: i.category ?? null, casePack: i.casePack ?? null, moq: i.moq ?? null,
+    leadTimeDays: i.leadTime ?? null, shipFrom: i.shipFrom ?? null, weightG: i.weight ?? null,
+    sheet: sheetOf(i),
+    variantId: i.variantId ?? null, source, file, updatedBy: memberId, updatedAt: new Date(),
   }));
   const keep = (c: string) => sql.raw(`coalesce(excluded."${c}", "brand_products"."${c}")`);
   for (let n = 0; n < rows.length; n += 200) {
     await db.insert(BP).values(rows.slice(n, n + 200)).onConflictDoUpdate({
       target: [BP.brandId, BP.key],
       set: { sku: keep("sku"), name: sql.raw(`excluded."name"`), variant: keep("variant"), barcode: keep("barcode"), image: keep("image"), cost: keep("cost"), wholesale: keep("wholesale"),
-        retail: keep("retail"), stock: keep("stock"), variantId: keep("variant_id"), source: sql.raw(`excluded."source"`), file: keep("file"),
+        retail: keep("retail"), stock: keep("stock"), description: keep("description"), category: keep("category"), casePack: keep("case_pack"), moq: keep("moq"),
+        leadTimeDays: keep("lead_time_days"), shipFrom: keep("ship_from"), weightG: keep("weight_g"),
+        sheet: sql`coalesce("brand_products"."sheet", '{}'::jsonb) || coalesce(excluded."sheet", '{}'::jsonb)`,
+        variantId: keep("variant_id"), source: sql.raw(`excluded."source"`), file: keep("file"),
         updatedBy: sql.raw(`excluded."updated_by"`), updatedAt: sql`now()` },
     });
   }

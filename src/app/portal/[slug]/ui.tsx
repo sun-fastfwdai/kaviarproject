@@ -331,10 +331,10 @@ function ShopifyConnect({ slug, shopify, onBack, onClose }: Ctx & { onBack?: () 
 
 // ---------------------------------------------------------------- Line sheet: any file → columns mapped by Kaviar AI → the brand checks → saved
 
-const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("SKU,Product,Variant,Barcode,Cost,Wholesale,Retail price,Stock\n")}`;
+const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("SKU,Product,Variant,Barcode,Image,Cost,Wholesale,Retail price,Stock,Description,Category,Case pack,MOQ,Lead time (days),Ship-from country,Weight (g)\n")}`;
 const FIELD_ITEMS = [{ value: "skip", label: "Not used" }, ...FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f] }))];
 
-export function LineSheet({ slug, currency, initial, onBack, onClose }: Ctx & { initial?: File | null; onBack?: () => void; onClose: () => void }) {
+export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: string; currency: string; initial?: File | null; onBack?: () => void; onClose: () => void }) {
   const [busy, start] = useTransition();
   const [file, setFile] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
