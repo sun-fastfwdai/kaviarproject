@@ -301,5 +301,5 @@ body:has(.v2[data-theme="light"]) { background: #F7F6F2; }
 }
 @media (scripting: none) { .v2-open { display: none; } .v2[data-live] [data-rv] { clip-path: none; } .v2-type span { width: auto; } .v2-log li, .v2-facts div { opacity: 1; } .v2-a { grid-template-rows: 1fr; } }
 @media (prefers-reduced-motion: reduce) {
-  html:has(.v2) { scroll-behavior: auto; } .v2 *, .v2 *::before, .v2 *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } .v2-type span { width: auto; } .v2-log li, .v2-facts div { opacity: 1; } .v2 .v2-cta-phones > div { transform: none; } .v2 .v2-how, .v2 .v2-spread, .v2 .v2-flow { height: auto; }
+  html:has(.v2) { scroll-behavior: auto; }
 }

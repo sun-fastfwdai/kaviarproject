@@ -72,7 +72,7 @@ export function HeroLine() {
     const root = bar.current?.closest(".v2"); if (!root) return; let raf = 0, start = 0;
     const draw = (k: number) => { if (num.current) num.current.textContent = `${String(Math.round(k * 100)).padStart(3, "0")}%`; bar.current?.style.setProperty("--k", String(k)); };
     const tick = (now: number) => { start ||= now; const k = clamp((now - start - 700) / 1900); draw(k); if (k < 1) raf = requestAnimationFrame(tick); };
-    const begin = () => { if (!root.hasAttribute("data-live")) return false; if (reduced()) draw(1); else raf = requestAnimationFrame(tick); return true; };
+    const begin = () => { if (!root.hasAttribute("data-live")) return false; raf = requestAnimationFrame(tick); return true; };
     if (begin()) return () => cancelAnimationFrame(raf);
     const mo = new MutationObserver(() => { if (begin()) mo.disconnect(); }); mo.observe(root, { attributes: true, attributeFilter: ["data-live"] });
     return () => { mo.disconnect(); cancelAnimationFrame(raf); };
@@ -89,7 +89,7 @@ const WORKS: { name: string; logo: React.ReactNode }[] = [
 
 function WorksWith({ label }: { label: string }) {
   const [n, setN] = useState(0), [still, setStill] = useState(false), L = WORKS.length;
-  useEffect(() => { if (still || reduced()) return; const id = setInterval(() => setN((v) => v + 1), 3200); return () => clearInterval(id); }, [still]);
+  useEffect(() => { if (still) return; const id = setInterval(() => setN((v) => v + 1), 3200); return () => clearInterval(id); }, [still]);
   const move = (d: number) => { setStill(true); setN((v) => (v + d + L * 100) % (L * 100)); };
   return (
     <div className="v2-works">
@@ -132,9 +132,12 @@ export function Statement({ lang }: { lang: Lang }) {
 function Count({ to, pre = "" }: { to: number; pre?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const el = ref.current; if (!el || reduced()) return; let raf = 0;
-    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); const s = performance.now(); const tick = (now: number) => { const k = ease((now - s) / 1300); el.textContent = pre + Math.round(to * k).toLocaleString("en-US"); if (k < 1) raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); }, { threshold: 0.6 });
-    io.observe(el); return () => { io.disconnect(); cancelAnimationFrame(raf); };
+    const el = ref.current; if (!el) return; let raf = 0, started = false;
+    const run = () => { if (started) return; started = true; io.disconnect(); const s = performance.now(); el.textContent = pre + "0"; const tick = (now: number) => { const k = ease((now - s) / 1300); el.textContent = pre + Math.round(to * k).toLocaleString("en-US"); if (k < 1) raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); };
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) run(); }, { threshold: 0.4 });
+    io.observe(el);
+    const b = el.getBoundingClientRect(); if (b.width > 1 && b.bottom > 0 && b.top < window.innerHeight) run();
+    return () => { io.disconnect(); cancelAnimationFrame(raf); };
   }, [to, pre]);
   return <span ref={ref}>{pre + to.toLocaleString("en-US")}</span>;
 }
@@ -235,7 +238,7 @@ export function LastCall({ text, who, children }: { text: string[]; who?: Who; c
 
 export function Joined({ lang }: { lang: Lang }) {
   const ref = useRef<HTMLElement>(null);
-  useScroll(ref, useCallback((r, vh) => { const k = ease(clamp((vh - r.top) / (vh * 0.85))); ref.current?.style.setProperty("--k", String(reduced() ? 1 : k)); }, []));
+  useScroll(ref, useCallback((r, vh) => { const k = ease(clamp((vh - r.top) / (vh * 0.85))); ref.current?.style.setProperty("--k", String(k)); }, []));
   return (
     <section ref={ref} className="v2-join">
       <Net />
@@ -252,7 +255,7 @@ function Spend({ t, name }: { t: Copy["ways"]["brands"]; name: React.ReactNode }
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     // The number has changed: blow the squares in from around it.
-    const el = num.current, c = cv.current; if (!el || !c || reduced()) return;
+    const el = num.current, c = cv.current; if (!el || !c) return;
     const o = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), pts = textPoints([el], o, 3), x = c.getContext("2d")!, r = rng(5), rnd = pts.map(() => [r(), r()] as const), start = performance.now(), cs = ["#E0492A", "#F5C518", "#3B5BD9", "#B5D400"];
     c.width = o.width * dpr; c.height = o.height * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0); el.style.opacity = "0"; cancelAnimationFrame(raf.current);
     const tick = (now: number) => {
@@ -294,7 +297,7 @@ export const Phones = () => <div className="v2-phones">{[2, 1, 0].map((n) => <di
 /** Four videos in a row. Each phone rises into its frame in turn as the row scrolls in. */
 export function Film({ names }: { names: string[] }) {
   const ref = useRef<HTMLDivElement>(null);
-  useScroll(ref, useCallback((_r, vh) => { for (const f of (ref.current?.children ?? []) as Iterable<HTMLElement>) f.style.setProperty("--in", String(reduced() ? 1 : ease(clamp((vh * 1.02 - f.getBoundingClientRect().top) / (vh * 0.62) - Number(f.dataset.i) * (vh * 0.00016))))); }, []));
+  useScroll(ref, useCallback((_r, vh) => { for (const f of (ref.current?.children ?? []) as Iterable<HTMLElement>) f.style.setProperty("--in", String(ease(clamp((vh * 1.02 - f.getBoundingClientRect().top) / (vh * 0.62) - Number(f.dataset.i) * (vh * 0.00016))))); }, []));
   return <div ref={ref} className="v2-film">{names.map((n, i) => <figure key={n} data-i={i}><div className="v2-film-pic"><div><Stage make={BARE[i]} /></div></div><figcaption><Sq c={(["pink", "blue", "yellow", "red"] as const)[i]} />{n}</figcaption></figure>)}</div>;
 }
 
@@ -334,7 +337,7 @@ const MANY = 12_000;
 /** The number beside the picture counts up as the shops open. */
 export function Shops({ title, count }: { title: string[]; count: string }) {
   const ref = useRef<HTMLElement>(null), num = useRef<HTMLElement>(null);
-  useSpread(ref, "shops", useCallback((p: number) => { if (num.current) num.current.textContent = Math.round((reduced() ? 1 : clamp(p * 1.25)) * MANY).toLocaleString("en-US"); }, []));
+  useSpread(ref, "shops", useCallback((p: number) => { if (num.current) num.current.textContent = Math.round(clamp(p * 1.25) * MANY).toLocaleString("en-US"); }, []));
   return <section ref={ref} className="v2-spread"><div className="v2-spread-pin"><Paper /><div className="v2-spread-h"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2><p className="v2-many"><b ref={num}>{MANY.toLocaleString("en-US")}</b><span className="v2-label">{count}</span></p></div><div className="v2-spread-pic"><Stage make={manyShops} /></div></div></section>;
 }
 /** Online retail on the home page: what it is in three lines, with the shops opening above them. */
