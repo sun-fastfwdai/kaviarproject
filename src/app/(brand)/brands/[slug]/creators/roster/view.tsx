@@ -168,7 +168,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
                 </div>
               </div>
             )}
-            <CampaignAssign slug={slug} poolId={opened.id} />
+            <CampaignAssign key={opened.id} slug={slug} poolId={opened.id} />
           </div>
         </Drawer>
       )}
@@ -205,9 +205,8 @@ function CampaignAssign({ slug, poolId }: { slug: string; poolId: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
   useEffect(() => {
+    // A new creator mounts afresh (keyed by pool id), so there is nothing to reset here.
     let live = true;
-    setRows(null);
-    setErr(null);
     void creatorCampaignsAction(slug, poolId).then((r) => { if (!live) return; if ("error" in r) setErr(r.error); else setRows(r.campaigns); });
     return () => { live = false; };
   }, [slug, poolId]);

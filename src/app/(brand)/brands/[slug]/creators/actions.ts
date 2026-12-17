@@ -28,7 +28,7 @@ const Ad = z.object({
 
 const MoreIn = z.object({
   f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable() }),
-  more: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400) }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]),
+  more: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400), q: z.string().max(40).optional() }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]),
 });
 /** Discover › Show more: the next ads for the same search or the same competitors. */
 export async function moreAdsAction(slug: string, f: { q: string; format: string; platform: string; days: string }, more: NonNullable<More>): Promise<{ ads: RefAd[]; more: More; credits: number | null } | { error: string }> {
