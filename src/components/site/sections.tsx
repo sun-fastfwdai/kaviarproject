@@ -14,7 +14,7 @@ import { finale, podium } from "./stand";
 import { manyShops, oneToTen, spread } from "./spread";
 import { MOMENTS, momentAt, storyPhone } from "./flow";
 import { COPY, CREATORS, DOORS, HUE, RIVALS, TOPIC, UGC, WHO, topicHref, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
-import { Bits, CallButton, DOWN, Pix, RIGHT, pageOf } from "./chrome";
+import { Bits, CallButton, DOWN, Pix, PixelMark, RIGHT, pageOf } from "./chrome";
 
 /** Runs `fn` with how far the element has scrolled past: its box, and the height of the window. */
 function useScroll(ref: React.RefObject<HTMLElement | null>, fn: (r: DOMRect, vh: number) => void) {
@@ -348,24 +348,19 @@ export function Online({ lang }: { lang: Lang }) {
     </section>
   );
 }
-/** Our price beside four others', as bars, with what each lists for posting and extra versions. */
-export function Compare({ t, ours }: { t: typeof UGC.en.compare; ours: number }) {
-  const most = Math.max(ours, ...RIVALS.map((x) => x.price)), usd = (n: number) => `$${n.toLocaleString("en-US")}`;
-  const rows = [
-    { name: "Kaviar", price: ours, sub: "", post: t.ours[0], cuts: t.ours[1], us: true },
-    ...RIVALS.map((x) => ({ name: x.name, price: x.price, sub: x.plan ? t.plan : "", post: x.post === "ask" ? t.ask : t.none, cuts: x.cuts ? t[x.cuts[1]].replace("#", usd(x.cuts[0])) : t.none, us: false })),
-  ];
+/** Our price beside four others': a column each, ours standing out of the table. On a phone every column becomes a card. */
+export function Compare({ t, ours }: { t: typeof UGC.en.compare; ours: string }) {
+  const cols = [{ id: "kaviar", name: "Kaviar", price: ours, cells: t.ours }, ...RIVALS.map((r) => ({ ...r, cells: t.cells[r.id] }))];
   return (
     <section id="compare" className="v2-vs">
       <div className="v2-head"><h2 className="v2-title" data-rv>{t.title}</h2></div>
-      <div role="table" aria-label={t.title}>
-        <div role="row" className="v2-vs-row head"><span role="columnheader" aria-label={t.title} />{t.cols.map((c) => <span key={c} role="columnheader" className="v2-label">{c}</span>)}</div>
-        {rows.map((x) => (
-          <div key={x.name} role="row" className="v2-vs-row" data-us={x.us ? "1" : undefined}>
-            <span role="rowheader" className="v2-vs-n">{x.name}</span>
-            <span role="cell" className="v2-vs-p"><i aria-hidden data-rv style={{ "--w": x.price / most } as React.CSSProperties} /><b>{usd(x.price)}</b>{x.sub && <small>{x.sub}</small>}</span>
-            {[x.post, x.cuts].map((v, k) => <span key={k} role="cell" className="v2-vs-c" data-none={v === t.none ? "1" : undefined}><em>{t.cols[k + 1]}</em>{v}</span>)}
-          </div>))}
+      <div className="v2-vs-t">
+        <div className="v2-vs-l" aria-hidden><span />{t.rows.map((r) => <span key={r}>{r}</span>)}</div>
+        {cols.map((c, i) => (
+          <dl key={c.id} className="v2-vs-c" data-us={i === 0 ? "1" : undefined} aria-label={c.name}>
+            <div className="v2-vs-n">{i === 0 && <PixelMark />}<b>{c.name}</b></div>
+            {t.rows.map((r, k) => <div key={r}><dt>{r}</dt><dd>{k === 0 ? <><b>{c.price}</b><small>{c.cells[0]}</small></> : c.cells[k]}</dd></div>)}
+          </dl>))}
       </div>
       <p className="v2-vs-note">{t.note}</p>
     </section>

@@ -112,7 +112,7 @@ export function UgcPage({ lang }: { lang: Lang }) {
       <Cuts title={u.cuts} note={u.cutsNote} />
       <section id="parts"><Cases title={u.parts} items={u.cases} /></section>
       <Price {...u.price}><CallButton>{t.nav.call}</CallButton></Price>
-      <Compare t={u.compare} ours={Number(u.price.num.slice(1))} />
+      <Compare t={u.compare} ours={u.price.num} />
       <LastCall text={u.cta} who="creators"><CallButton>{t.nav.call}</CallButton></LastCall>
       <Foot lang={lang} />
     </Shell>

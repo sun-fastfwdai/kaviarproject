@@ -225,17 +225,15 @@ const creatorsKo: typeof creatorsEn = {
 export const CREATORS: Record<Lang, typeof creatorsEn> = { en: creatorsEn, ko: creatorsKo };
 
 /**
- * What other platforms charge, read on each one's own pricing page on 18 December 2026, per video when ten are ordered: insense.pro/pricing
- * (from $100, on top of a plan from $500 a month), useclip.com/pricing ($124 for 15 to 20 seconds; variations $60 each),
- * usetwirl.com/pricing in dollars ($440 at ten; posting on request; variations $80 each), billo.app/pricing ($1,000 covers up to ten;
- * variations in CreativeOps, from $149 a month). Check them again before changing a number. A platform that sets no price per video
- * (SideShift: a subscription, and brands name the pay) has no place in this table.
+ * What other platforms charge: the layout and companies are Sun's table, each cell read on the company's own pricing page on 18 December
+ * 2026. sideshift.app/plans/brands: a plan, $210 a month billed yearly, brands set creators' pay, AI tools included. insense.pro/pricing:
+ * from $100 a video, with a plan from $500 a month. useclip.com/pricing: from $124, variations $60 each. usetwirl.com/pricing in dollars:
+ * from $325 (at 60 videos; $440 at ten), posting on request, variations $80 each. Read them again before changing a cell, and never
+ * write that a company has no service it sells.
  */
-export const RIVALS: { name: string; price: number; plan: boolean; post: "no" | "ask"; cuts: [number, "each" | "month"] | null }[] = [
-  { name: "Insense", price: 100, plan: true, post: "no", cuts: null },
-  { name: "Billo", price: 100, plan: false, post: "no", cuts: [149, "month"] },
-  { name: "Clip", price: 124, plan: false, post: "no", cuts: [60, "each"] },
-  { name: "Twirl", price: 440, plan: false, post: "ask", cuts: [80, "each"] },
+export type RivalId = "sideshift" | "insense" | "clip" | "twirl";
+export const RIVALS: { id: RivalId; name: string; price: string }[] = [
+  { id: "sideshift", name: "SideShift", price: "$210" }, { id: "insense", name: "Insense", price: "$100+" }, { id: "clip", name: "Clip", price: "$124+" }, { id: "twirl", name: "Twirl", price: "$325+" },
 ];
 /** How seeding, creator videos and ad variations work. The price and the number of variations are from Sun's own page. */
 const ugcEn = {
@@ -262,8 +260,12 @@ const ugcEn = {
   cuts: ["One video in.", "Ten ads out."], cutsNote: "Made with AI · Example",
   price: { label: "What it costs", num: "$60", per: "a video", list: ["A creator matched to your brand", "Signed usage rights", "Posted on the creator’s own social media", "10+ AI ad variations"] },
   compare: {
-    title: "How we compare", cols: ["One video, when you order ten", "Posted by the creator", "Extra ad versions"], ours: ["Included", "10+ included"], none: "Not listed", ask: "On request", plan: "+ a plan from $500 a month", each: "# each", month: "From # a month",
-    note: "Price of one video when you order ten, from each company’s own pricing page, 18 December 2026. Prices change, and what is included differs.",
+    title: "How we compare", rows: ["Creator UGC", "Creator social posting", "AI ad creation and variations"], ours: ["a video", "Free", "Included"],
+    cells: {
+      sideshift: ["a month, billed yearly, plus creator pay", "You set the pay", "AI tools in the plan"], insense: ["a video, plus a plan from $500 a month", "Not listed", "Not listed"],
+      clip: ["a video", "Not listed", "Variations, $60 each"], twirl: ["a video", "On request", "Variations, $80 each"],
+    },
+    note: "Starting prices from each company’s own pricing page, 18 December 2026. Prices change, and what is included differs.",
   },
   cta: ["Send us", "your product."],
 };
@@ -291,8 +293,12 @@ const ugcKo: typeof ugcEn = {
   cuts: ["영상 하나로", "광고 열 편."], cutsNote: "AI 제작 · 예시",
   price: { label: "비용", num: "$60", per: "영상 하나", list: ["브랜드에 맞는 크리에이터", "서명된 사용권", "크리에이터 본인의 소셜 계정에 업로드", "AI 광고 변형 10편 이상"] },
   compare: {
-    title: "가격 비교", cols: ["영상 하나 (10편 주문 시)", "크리에이터 업로드", "추가 광고 버전"], ours: ["포함", "10편 이상 포함"], none: "표시 없음", ask: "요청 시", plan: "+ 월 $500부터 시작하는 요금제", each: "개당 #", month: "월 #부터",
-    note: "10편을 주문할 때 영상 하나의 가격입니다. 2026년 12월 18일, 각 회사의 요금 페이지 기준입니다. 가격은 바뀔 수 있고 포함 항목은 서로 다릅니다.",
+    title: "가격 비교", rows: ["크리에이터 UGC", "크리에이터 소셜 업로드", "AI 광고 제작과 변형"], ours: ["영상 하나", "무료", "포함"],
+    cells: {
+      sideshift: ["월 요금(연간 결제), 크리에이터 보수 별도", "보수는 직접 결정", "요금제에 AI 도구 포함"], insense: ["영상 하나, 월 $500부터 요금제 별도", "표시 없음", "표시 없음"],
+      clip: ["영상 하나", "표시 없음", "변형 개당 $60"], twirl: ["영상 하나", "요청 시", "변형 개당 $80"],
+    },
+    note: "2026년 12월 18일, 각 회사의 요금 페이지에 표시된 시작 가격입니다. 가격은 바뀔 수 있고 포함 항목은 서로 다릅니다.",
   },
   cta: ["제품을", "보내 주세요."],
 };
