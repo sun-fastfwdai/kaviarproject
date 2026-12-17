@@ -27,8 +27,8 @@ export const fontsOf = (el: Element) => {
   return { pixel: cs.getPropertyValue("--v2-pixel").trim() || "monospace", mono: cs.getPropertyValue("--v2-mono").trim() || "monospace" };
 };
 
-/** A canvas that fills its parent, runs only while on screen, and redraws on resize and theme change. `make` builds one scene with its own state. `play` keeps it moving when the phone asks for less motion, for a picture that has to follow the scroll. */
-export function Stage({ make, className, play }: { make: () => Scene; className?: string; play?: boolean }) {
+/** A canvas that fills its parent, runs only while on screen, and redraws on resize and theme change. `make` builds one scene with its own state. These pictures keep moving when a phone asks for less motion; pass `play={false}` for one still frame. */
+export function Stage({ make, className, play = true }: { make: () => Scene; className?: string; play?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = ref.current, host = cv?.parentElement;
@@ -54,6 +54,9 @@ export function Stage({ make, className, play }: { make: () => Scene; className?
       if (seen && !still) { last = performance.now(); raf = requestAnimationFrame(loop); }
     }, { rootMargin: "80px" });
     io.observe(host);
+    // Mobile Chrome often skips the first intersection event, which left the picture on its opening frame.
+    const box = host.getBoundingClientRect();
+    if (!still && !seen && box.width > 1 && box.height > 1 && box.bottom > -80 && box.top < window.innerHeight + 80) { seen = true; last = performance.now(); raf = requestAnimationFrame(loop); }
     const move = (e: PointerEvent) => { const r = host.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const leave = () => { mouse = null; };
     host.addEventListener("pointermove", move); host.addEventListener("pointerleave", leave);
