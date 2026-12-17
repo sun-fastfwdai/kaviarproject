@@ -102,7 +102,7 @@ export function Ride({ lang }: { lang: Lang }) {
   return (
     <section ref={ref} className="v2-ride" aria-label={r.start}>
       <div className="v2-ride-pin">
-        <div className="v2-ride-view" onPointerDown={() => { ride.hop = performance.now(); }}><Stage make={rideScene} /></div>
+        <div className="v2-ride-view" onPointerDown={() => { ride.hop = performance.now(); }}><Stage make={rideScene} play /></div>
         <div className="v2-ride-card">
           <ol>{cards.map((c, i) => <li key={c.title} data-on={i === at ? "1" : undefined}>{c.label && <span className="v2-label">{i > 1 && <Sq c={(["blue", "yellow", "pink", "red"] as const)[i - 2]} />}{c.label}{i === 0 && <i aria-hidden className="v2-ride-down" />}</span>}<h2>{c.title}</h2>{i === 6 && <CallButton>{t.nav.call}</CallButton>}</li>)}</ol>
           <div className="v2-ride-stops">{STOPS.map((id, i) => <button key={id} type="button" aria-label={cards[i + 1].label} aria-current={at === i + 1 ? "step" : undefined} data-past={at > i ? "1" : undefined} onClick={() => go(i + 1)} />)}</div>

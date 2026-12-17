@@ -84,7 +84,7 @@ export function rideScene(): Scene {
     if (lo[0].width !== gw || lo[0].height !== gh) { lo.forEach((c) => { c.width = gw; c.height = gh; }); skyKey = ""; }
     const back = lo[0], bg = back.getContext("2d")!, L = lo[1], g = L.getContext("2d")!;
     // The camera eases between stops and lingers at each.
-    const q = still ? 2 : stopAt(ride.p), seg = Math.min(5, Math.floor(q)), mid = small ? 0.5 : 0.6, stops = [AT[0] - gw * mid - (small ? 70 : 130), ...AT.map((x) => x - gw * mid), AT[4] + (small ? 170 : 190) - gw * 0.5], f = q - seg, goal = Math.max(-40, mix(stops[seg], stops[seg + 1], mix(f, inOut(f), 0.7)));
+    const q = stopAt(ride.p), seg = Math.min(5, Math.floor(q)), mid = small ? 0.5 : 0.6, stops = [AT[0] - gw * mid - (small ? 70 : 130), ...AT.map((x) => x - gw * mid), AT[4] + (small ? 170 : 190) - gw * 0.5], f = q - seg, goal = Math.max(-40, mix(stops[seg], stops[seg + 1], mix(f, inOut(f), 0.7)));
     cam = Number.isNaN(cam) || still ? goal : cam + (goal - cam) * (1 - Math.exp(-dt * 7)); if (dt > 0) speed = mix(speed, (cam - was) / dt, 0.2); roll += cam - was || 0; was = cam;
     const d = clamp(q / 6), night = ramp(d, 0.64, 0.86), k = AT.map((_, i) => (still ? 1 : ramp(q, i + 0.5, i + 0.95))), look = mouse ? (mouse.x / w - 0.5) * 6 : 0;
     const key = `${gw}x${gh}:${Math.round(d * 160)}`; if (key !== skyKey) { skyKey = key; sky(bg, gw, ground + 1, d); }
