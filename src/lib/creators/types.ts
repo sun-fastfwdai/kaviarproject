@@ -12,6 +12,8 @@ export type RefAd = {
   hook: string | null; // the first thing it says or shows
   source: "live" | "library" | "sample" | "tiktok";
   stats?: { views: number | null; likes: number | null } | null; // a TikTok video's own counts
+  lang?: string | null; // a TikTok video's spoken language, "en" for English
+  script?: boolean; // TikTok has a caption script for this video
   tone?: string; // a sample ad has no picture: its tile is drawn in this colour
   read?: AdRead | null; // how the ad library reads the ad
 };

@@ -15,12 +15,14 @@ export default async function StudioPage({ params, searchParams }: PageProps<"/b
   await requireTeam();
   const brand = await getBrand(slug);
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const f = { q: one(sp.q).slice(0, 80), format: (["video", "image", "carousel"].includes(one(sp.format)) ? one(sp.format) : null) as "video" | "image" | "carousel" | null, platform: one(sp.platform) || null, minDays: Number(one(sp.days)) || null, source: (["library", "tt"].includes(one(sp.source)) ? one(sp.source) : "") as Source };
+  const source = (["library", "tt"].includes(one(sp.source)) ? one(sp.source) : "") as Source;
+  const langRaw = one(sp.lang);
+  const f = { q: one(sp.q).slice(0, 80), format: (["video", "image", "carousel"].includes(one(sp.format)) ? one(sp.format) : null) as "video" | "image" | "carousel" | null, platform: one(sp.platform) || null, minDays: Number(one(sp.days)) || null, source, lang: (langRaw === "en" || (source === "tt" && langRaw !== "any") ? "en" : null) as "en" | null, script: (one(sp.script) === "yes" || one(sp.script) === "no" ? one(sp.script) : null) as "yes" | "no" | null };
   const [found, saved] = await Promise.all([discover(brand, f), savedIds(brand.id)]);
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators" }, { label: "Creative Studio" }]} />
-      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}|${f.source}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} topic={found.topic} tiktok={found.tiktok} about={found.about} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "", source: f.source }} />
+      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}|${f.source}|${f.lang ?? ""}|${f.script ?? ""}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} topic={found.topic} tiktok={found.tiktok} about={found.about} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "", source: f.source, lang: f.lang ?? "", script: f.script ?? "" }} />
     </>
   );
 }

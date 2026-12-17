@@ -54,13 +54,13 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
         {(pic || frame) && <Seen ad={ad} />}
         {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
       </button>
-      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || ad.hook || ad.headline || "Ad"}</span>{!(pic || frame) && ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}<Platforms list={ad.platforms} size={14} /></span>
+      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || ad.hook || ad.headline || "Ad"}</span>{ad.source === "tiktok" && <span className="xs" style={{ flexShrink: 0, color: ad.script ? "var(--green)" : "var(--ink-3)" }}>{ad.script ? "Script" : "No script"}</span>}{!(pic || frame) && ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}<Platforms list={ad.platforms} size={14} /></span>
     </div>);
 }
 
 const STEP = 60; // ads put on the wall at a time
 let refocus = false; // the search box was emptied: the list reloads, and the box keeps the cursor
-type Filters = { q: string; format: string; platform: string; days: string; source: string };
+type Filters = { q: string; format: string; platform: string; days: string; source: string; lang: string; script: string };
 export function DiscoverView({ slug, ads: first, more: firstMore, source, topic, tiktok, about, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; connected: boolean; topic: string | null; tiktok: boolean; about: string[]; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
@@ -130,7 +130,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
           </div>
         </div>
 
-        {about.length > 0 && !topic && filters.source === "tt" && <span className="xs i3">TikTok videos about {about.map((a, i) => <span key={a}>{i ? (i === about.length - 1 ? " and " : ", ") : ""}<b className="w5 i2">{a}</b></span>)}</span>}
+        {filters.source === "tt" && <span className="xs i3">TikTok videos, most views first{about.length > 0 && !topic && <>{" "}about {about.map((a, i) => <span key={a}>{i ? (i === about.length - 1 ? " and " : ", ") : ""}<b className="w5 i2">{a}</b></span>)}</>}{filters.lang === "en" && " · English only"}</span>}
         {topic && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">No competitors yet. Top ads in <b className="w6">{topic}</b>.</span><Link className="btn sm" href={`/brands/${slug}/competitors`}><Icon name="plus" size={13} />Add competitors</Link></div>}
         {source === "library" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">From this brand’s market research: words only. Pictures and videos come with the ad library.</span><span className="pill" style={{ height: 22 }}>Words only</span></div>}
 
@@ -138,13 +138,17 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
           <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
             <label className="input sm" style={{ width: 260 }}><Icon name="search" size={13} color="#8B8883" /><input ref={box} value={q} onChange={(e) => typed(e.target.value)} placeholder="Search: serum, before and after…" aria-label="Search ads and videos" /></label>
           </form>
-          <Select size="sm" variant="chip" label="Source" prefix="Source" value={filters.source} onChange={(v) => go(v === "tt" ? { source: v, format: "", platform: "", days: "" } : { source: v })} items={[{ value: "", label: "All" }, { value: "library", label: "Ads" }, { value: "tt", label: "TikTok videos" }]} />
+          <Select size="sm" variant="chip" label="Source" prefix="Source" value={filters.source} onChange={(v) => go(v === "tt" ? { source: v, format: "", platform: "", days: "", lang: "en", script: "" } : { source: v, lang: "", script: "" })} items={[{ value: "", label: "All" }, { value: "library", label: "Ads" }, { value: "tt", label: "TikTok videos" }]} />
+          {filters.source === "tt" && <>
+            <Select size="sm" variant="chip" label="Language" prefix="Language" value={filters.lang || "any"} onChange={(v) => go({ lang: v === "en" ? "en" : "any" })} items={[{ value: "en", label: "English" }, { value: "any", label: "Any language" }]} />
+            <Select size="sm" variant="chip" label="Script" prefix="Script" value={filters.script} onChange={(v) => go({ script: v })} items={[{ value: "", label: "Any" }, { value: "yes", label: "Has script" }, { value: "no", label: "No script" }]} />
+          </>}
           {filters.source !== "tt" && <>
             <Select size="sm" variant="chip" label="Format" prefix="Format" value={filters.format} onChange={(v) => go({ format: v })} items={[{ value: "", label: "Any" }, { value: "video", label: "Video" }, { value: "image", label: "Image" }, { value: "carousel", label: "Carousel" }]} />
             <Select size="sm" variant="chip" label="Platform" prefix="Platform" value={filters.platform} onChange={(v) => go({ platform: v })} items={[{ value: "", label: "Any" }, { value: "instagram", label: "Instagram" }, { value: "tiktok", label: "TikTok" }, { value: "facebook", label: "Facebook" }]} />
             <Select size="sm" variant="chip" label="Running" prefix="Running" value={filters.days} onChange={(v) => go({ days: v })} items={[{ value: "", label: "Any time" }, { value: "30", label: "30 days+" }, { value: "90", label: "3 months+" }, { value: "180", label: "6 months+" }]} />
           </>}
-          {(filters.q || filters.format || filters.platform || filters.days || filters.source) && <button type="button" className="btn quiet sm" onClick={() => { setQ(""); router.push(base); }}>Clear</button>}
+          {(filters.q || filters.format || filters.platform || filters.days || filters.source || filters.script || (filters.lang && filters.lang !== "en")) && <button type="button" className="btn quiet sm" onClick={() => { setQ(""); router.push(base); }}>Clear</button>}
         </div>
 
         {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>{filters.q || filters.format || filters.platform || filters.days || filters.source ? <><span className="sm i2">{filters.source === "tt" ? "No videos found" : "No ads match"}</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></> : <><span className="sm i2">No ads yet</span><span className="xs i3">Add this brand’s competitors, or search.</span><Link className="btn sm" href={`/brands/${slug}/competitors`} style={{ marginTop: 6 }}><Icon name="plus" size={13} />Add competitors</Link></>}</div> : (
@@ -159,7 +163,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
       </div>
 
       {open && (
-        <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null, open.stats?.views != null ? `${count(open.stats.views)} views` : null, open.stats?.likes != null ? `${count(open.stats.likes)} likes` : null].filter(Boolean).join(" · ") || undefined} onClose={() => { setWriting(false); setOpen(null); }} width={760}
+        <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null, open.stats?.views != null ? `${count(open.stats.views)} views` : null, open.stats?.likes != null ? `${count(open.stats.likes)} likes` : null, open.source === "tiktok" ? (open.script ? "Script" : "No script") : null, open.lang === "en" ? "English" : null].filter(Boolean).join(" · ") || undefined} onClose={() => { setWriting(false); setOpen(null); }} width={760}
           footer={writing ? <span className="row g8 sm i2"><Icon name="spinner" size={14} className="spin" />Remy is writing the brief…</span> : <>
             {isSaved(open) ? <Link className="btn" href={`${base}/boards`}><Icon name="check" size={13} color="var(--green)" />Saved{kept[open.id] ? ` · ${kept[open.id]}` : ""}</Link> : <button type="button" className="btn" disabled={busy} onClick={() => save(open)}><Icon name="plus" size={13} />Save to board</button>}
             <span className="fill" />

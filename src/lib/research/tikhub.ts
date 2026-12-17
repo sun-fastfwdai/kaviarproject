@@ -13,6 +13,8 @@ export const thReady = () => Boolean(key());
 export type ThPost = {
   id: string; author: string; text: string; cover: string | null; video: string | null; link: string;
   views: number | null; likes: number | null; days: number | null; seconds: number | null; paid: boolean;
+  lang: string | null; // spoken language, "en" when TikTok says English
+  script: boolean; // TikTok has a caption track: the video was scripted enough to subtitle
   said?: string | null; // the words spoken, "3.2s: line" one a line, from TikTok's own captions
 };
 export type ThPage = { at: string; posts: ThPost[]; next: number | null };
@@ -51,16 +53,26 @@ async function kept(brandId: string, k: string, fetchIt: () => Promise<ThPage | 
 }
 const slot = (s: string) => s.trim().toLowerCase().slice(0, 60);
 
-type Aweme = { aweme_id?: string; desc?: string; create_time?: number; is_ads?: boolean; author?: { unique_id?: string; nickname?: string }; statistics?: Record<string, unknown>; video?: { cover?: unknown; origin_cover?: unknown; dynamic_cover?: unknown; animated_cover?: unknown; play_addr?: unknown; duration?: number; cla_info?: { caption_infos?: { url?: string; is_original_caption?: boolean | string }[] } }; commerce_info?: { branded_content_type?: number; bc_label_test_text?: string | null } };
+type Cap = { url?: string; is_original_caption?: boolean | string; language_code?: string; lang?: string };
+type Aweme = { aweme_id?: string; desc?: string; desc_language?: string; create_time?: number; is_ads?: boolean; author?: { unique_id?: string; nickname?: string }; statistics?: Record<string, unknown>; video?: { cover?: unknown; origin_cover?: unknown; dynamic_cover?: unknown; animated_cover?: unknown; play_addr?: unknown; duration?: number; cla_info?: { caption_infos?: Cap[]; original_language_info?: { language_code?: string; lang?: string } } }; commerce_info?: { branded_content_type?: number; bc_label_test_text?: string | null } };
+/** TikTok's language codes ("en", "eng-US") down to the short form the filter uses. */
+const langOf = (a: Aweme) => {
+  const raw = (a.video?.cla_info?.original_language_info?.language_code || a.video?.cla_info?.caption_infos?.find((c) => String(c.is_original_caption).toLowerCase() === "true")?.language_code || a.desc_language || "").toLowerCase();
+  if (raw.startsWith("en") || raw.startsWith("eng")) return "en";
+  if (raw.startsWith("ko") || raw.startsWith("kor")) return "ko";
+  if (raw.startsWith("es") || raw.startsWith("spa")) return "es";
+  return raw ? raw.slice(0, 8) : null;
+};
 const fromAweme = (a: Aweme): ThPost | null => {
   const id = str(a.aweme_id), author = str(a.author?.unique_id);
   if (!/^\d{5,30}$/.test(id) || !author) return null;
-  const s = a.statistics ?? {}, at = num(a.create_time);
+  const s = a.statistics ?? {}, at = num(a.create_time), caps = a.video?.cla_info?.caption_infos ?? [];
   return {
     id, author, text: str(a.desc).slice(0, 1200), cover: first(a.video?.cover) ?? first(a.video?.origin_cover) ?? first(a.video?.dynamic_cover) ?? first(a.video?.animated_cover), video: first(a.video?.play_addr),
     link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(s.play_count), likes: num(s.digg_count),
     days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, seconds: a.video?.duration ? Math.round(a.video.duration / 1000) : null,
     paid: Boolean(a.is_ads || a.commerce_info?.branded_content_type || a.commerce_info?.bc_label_test_text),
+    lang: langOf(a), script: caps.some((c) => c.url) || Boolean(a.video?.cla_info?.original_language_info?.language_code),
   };
 };
 
@@ -87,12 +99,12 @@ async function saidIn(a: Aweme): Promise<string | null> {
 /** TikTok videos for a search, from the last three months, most watched first. `offset` is where the page starts. */
 export async function thVideos(brandId: string, q: string, offset = 0): Promise<ThPage | null> {
   if (!thReady() || !q.trim() || offset < 0 || offset > 200) return null;
-  return kept(brandId, `tikhub:v:${slot(q)}:${offset}`, async () => {
+  return kept(brandId, `tikhub:v2:${slot(q)}:${offset}`, async () => {
     const d = (await call("/api/v1/tiktok/app/v3/fetch_video_search_result", { keyword: q.trim().slice(0, 80), offset, count: PAGE, sort_type: 0, publish_time: 90, region: "US" })) as { search_item_list?: { aweme_info?: Aweme }[]; has_more?: number | boolean; cursor?: number } | null;
     if (!d) return null;
     const posts = (d.search_item_list ?? []).map((i) => (i.aweme_info ? fromAweme(i.aweme_info) : null)).filter((p): p is ThPost => Boolean(p && (p.cover || p.video) && (p.views ?? 0) >= 2_000)).sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
     const raw = new Map((d.search_item_list ?? []).flatMap((i) => (i.aweme_info?.aweme_id ? [[i.aweme_info.aweme_id, i.aweme_info] as const] : [])));
-    await Promise.all(posts.map(async (p) => { const a = raw.get(p.id); p.said = a ? await saidIn(a).catch(() => null) : null; }));
+    await Promise.all(posts.map(async (p) => { const a = raw.get(p.id); const said = a ? await saidIn(a).catch(() => null) : null; if (said) { p.said = said; p.script = true; } }));
     return { at: new Date().toISOString(), posts, next: d.has_more ? num(d.cursor) ?? offset + PAGE : null };
   });
 }
@@ -107,13 +119,27 @@ export async function thTop(brandId: string): Promise<ThPage | null> {
     const posts = (d.entityInfos ?? []).flatMap((e): ThPost[] => {
       const i = e.itemInfo, id = str(i?.itemID), author = str(e.itemAuthorInfo?.handlerName), at = num(i?.createTime);
       if (!/^\d{5,30}$/.test(id) || !author || !i?.coverURL) return [];
-      return [{ id, author, text: str(i.title).slice(0, 1200), cover: https(i.coverURL), video: https(i.videoURL), link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(e.itemMetrics?.videoViewsLifeTime ?? e.itemMetrics?.videoViews), likes: null, days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, seconds: null, paid: false }];
+      return [{ id, author, text: str(i.title).slice(0, 1200), cover: https(i.coverURL), video: https(i.videoURL), link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(e.itemMetrics?.videoViewsLifeTime ?? e.itemMetrics?.videoViews), likes: null, days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, seconds: null, paid: false, lang: null, script: false }];
     });
     return { at: new Date().toISOString(), posts, next: null };
   });
 }
 
 const HANDLE = /^[A-Za-z0-9._]{1,32}$/;
+const byViews = (a: ThPost, b: ThPost) => (b.views ?? 0) - (a.views ?? 0);
+/** A creator's videos in TikTok's popular order, then by view count. Searching a name like Dr Melanin uses this. */
+export async function thHot(brandId: string, handle: string): Promise<ThPage | null> {
+  const id = handle.replace(/^@/, "");
+  if (!thReady() || !HANDLE.test(id)) return null;
+  return kept(brandId, `tikhub:hot:${id.toLowerCase()}`, async () => {
+    const d = (await call("/api/v1/tiktok/app/v3/fetch_user_post_videos", { unique_id: id, count: 20, sort_type: 1, max_cursor: 0 })) as { aweme_list?: Aweme[]; has_more?: number | boolean; max_cursor?: number } | null;
+    if (!d) return null;
+    const raw = new Map((d.aweme_list ?? []).flatMap((a) => (a.aweme_id ? [[a.aweme_id, a] as const] : [])));
+    const posts = (d.aweme_list ?? []).map(fromAweme).filter((p): p is ThPost => Boolean(p && (p.cover || p.video))).sort(byViews);
+    await Promise.all(posts.map(async (p) => { const a = raw.get(p.id); const said = a ? await saidIn(a).catch(() => null) : null; if (said) { p.said = said; p.script = true; } }));
+    return { at: new Date().toISOString(), posts, next: d.has_more ? num(d.max_cursor) : null };
+  });
+}
 /** A creator's newest videos, as on their own page. */
 export async function thLatest(brandId: string, handle: string): Promise<ThPost[] | null> {
   if (!thReady() || !HANDLE.test(handle)) return null;

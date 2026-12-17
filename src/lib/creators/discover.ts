@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { fpCompetitorAds, fpCredits, fpUsage, fpDiscover, fpReady, type FpAd } from "../research/foreplay";
-import { thReady, thTop, thVideos, type ThPost } from "../research/tikhub";
+import { thHot, thReady, thTop, thVideos, type ThPost } from "../research/tikhub";
 import { getCompete } from "../seo/bench";
 import type { LibAd, RivalAds } from "../research/types";
 import type { BrandPortal } from "../db/schema";
@@ -15,7 +15,7 @@ import { uniqueAds, type RefAd } from "./types";
  */
 /** "" both; or only ads, or only TikTok videos. */
 export type Source = "" | "library" | "tt";
-export type Filters = { q?: string; format?: "video" | "image" | "carousel" | null; platform?: string | null; minDays?: number | null; source?: Source };
+export type Filters = { q?: string; format?: "video" | "image" | "carousel" | null; platform?: string | null; minDays?: number | null; source?: Source; lang?: "en" | null; script?: "yes" | "no" | null };
 type LibMore = { kind: "search"; cursor: string; q?: string } | { kind: "rivals"; page: number };
 /** Where the next ads come from, for each place that has more. Null when none has. */
 export type More = { lib?: LibMore; ttv?: { offset: number; q: string }[] } | null;
@@ -57,8 +57,12 @@ const match = (a: RefAd, f: Filters) =>
 
 const fromTh = (p: ThPost): RefAd => ({
   id: `tt-${p.id}`, brand: `@${p.author}`, text: p.text, headline: null, cta: null, format: "video", image: p.cover, video: p.video, transcript: p.said ?? null,
-  days: null, live: true, platforms: ["tiktok"], link: p.link, kinds: p.paid ? ["TikTok", "Paid partnership"] : ["TikTok"], hook: firstLine(p.said?.split("\n").slice(0, 2).map((l) => l.replace(/^[\d.]+s:\s*/, "")).join(" ")) ?? firstLine(p.text), source: "tiktok", stats: { views: p.views, likes: p.likes },
+  days: null, live: true, platforms: ["tiktok"], link: p.link, kinds: p.paid ? ["TikTok", "Paid partnership"] : ["TikTok"], hook: firstLine(p.said?.split("\n").slice(0, 2).map((l) => l.replace(/^[\d.]+s:\s*/, "")).join(" ")) ?? firstLine(p.text), source: "tiktok", stats: { views: p.views, likes: p.likes }, lang: p.lang, script: p.script,
 });
+/** English only, and whether TikTok has a script, apply to videos. A video with no language is left out of English. */
+const keepTh = (p: ThPost, f: Filters) => (f.lang !== "en" || p.lang === "en") && (f.script !== "yes" || p.script) && (f.script !== "no" || !p.script);
+const byViews = (a: RefAd, b: RefAd) => (b.stats?.views ?? 0) - (a.stats?.views ?? 0);
+const HANDLE_Q = /^@?[A-Za-z0-9._]{2,32}$/;
 /** One from each list in turn, so the wall is mixed. */
 const deal = (lists: RefAd[][]) => { const out: RefAd[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]); return out; };
 /** TikTok has videos only, with no running time and no other platform. */
@@ -107,9 +111,11 @@ async function aboutOf(brand: Brand): Promise<string[]> {
 
 export async function discover(brand: Brand, f: Filters): Promise<Found> {
   const src = f.source ?? "", q = f.q?.trim() ?? "", tt = src !== "library" && thReady() && tiktokFits(f);
-  const about = tt ? (q ? [q] : await aboutOf(brand)) : [];
-  const [lib, ...sets] = await Promise.all([src === "tt" ? null : library(brand, f), ...about.map((a) => thVideos(brand.id, a).catch(() => null))]);
-  let vids = deal(sets.map((s) => (s?.posts ?? []).map(fromTh)));
+  const handle = HANDLE_Q.test(q) ? q.replace(/^@/, "") : "";
+  const hot = tt && handle ? await thHot(brand.id, handle).catch(() => null) : null;
+  const about = tt ? (hot?.posts.length ? [q] : q ? [q] : await aboutOf(brand)) : [];
+  const [lib, ...sets] = await Promise.all([src === "tt" ? null : library(brand, f), ...(hot?.posts.length ? [] : about.map((a) => thVideos(brand.id, a).catch(() => null)))]);
+  let vids = (hot?.posts.length ? hot.posts : sets.flatMap((s) => s?.posts ?? [])).filter((p) => keepTh(p, f)).map(fromTh).sort(byViews);
   if (tt && !q && !vids.length) vids = ((await thTop(brand.id).catch(() => null))?.posts ?? []).map(fromTh); // nothing known, or nothing found: what TikTok is watching
   const ttv = sets.flatMap((s, i) => (s?.next != null ? [{ offset: s.next, q: about[i] }] : []));
   const more: NonNullable<More> = { ...(lib?.more ? { lib: lib.more } : {}), ...(ttv.length ? { ttv } : {}) };
@@ -126,7 +132,8 @@ export async function discoverMore(brand: Brand, f: Filters, more: NonNullable<M
   if (!lib && !sets.some(Boolean)) return null;
   const ttv = sets.flatMap((s, i) => (s?.next != null ? [{ offset: s.next, q: asked[i].q }] : []));
   const next: NonNullable<More> = { ...(lib?.more ? { lib: lib.more } : {}), ...(ttv.length ? { ttv } : {}) };
-  return { ads: uniqueAds(deal([lib?.ads ?? [], deal(sets.map((s) => (s?.posts ?? []).map(fromTh)))])), more: Object.keys(next).length ? next : null, credits: lib?.credits ?? null };
+  const vids = sets.flatMap((s) => s?.posts ?? []).filter((p) => keepTh(p, f)).map(fromTh).sort(byViews);
+  return { ads: uniqueAds(deal([lib?.ads ?? [], vids])), more: Object.keys(next).length ? next : null, credits: lib?.credits ?? null };
 }
 
 async function libraryMore(brand: Brand, f: Filters, more: LibMore): Promise<{ ads: RefAd[]; more: LibMore | null; credits: number | null } | null> {

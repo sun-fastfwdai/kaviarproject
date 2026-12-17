@@ -28,16 +28,16 @@ const Ad = z.object({
 });
 
 const MoreIn = z.object({
-  f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable(), source: z.enum(["", "library", "tt"]) }),
+  f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable(), source: z.enum(["", "library", "tt"]), lang: z.enum(["en"]).nullable(), script: z.enum(["yes", "no"]).nullable() }),
   more: z.object({
     lib: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400), q: z.string().max(40).optional() }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]).optional(),
     ttv: z.array(z.object({ offset: z.number().int().min(0).max(200), q: z.string().min(1).max(80) })).max(3).optional(),
   }),
 });
 /** Discover › Show more: the next ads for the same search or the same competitors. */
-export async function moreAdsAction(slug: string, f: { q: string; format: string; platform: string; days: string; source: string }, more: NonNullable<More>): Promise<{ ads: RefAd[]; more: More; credits: number | null } | { error: string }> {
+export async function moreAdsAction(slug: string, f: { q: string; format: string; platform: string; days: string; source: string; lang?: string; script?: string }, more: NonNullable<More>): Promise<{ ads: RefAd[]; more: More; credits: number | null } | { error: string }> {
   const { brand } = await ctx(slug);
-  const p = MoreIn.safeParse({ f: { q: f.q.trim(), format: f.format || null, platform: f.platform || null, minDays: Number(f.days) || null, source: f.source ?? "" }, more });
+  const p = MoreIn.safeParse({ f: { q: f.q.trim(), format: f.format || null, platform: f.platform || null, minDays: Number(f.days) || null, source: f.source ?? "", lang: f.lang === "en" ? "en" : null, script: f.script === "yes" || f.script === "no" ? f.script : null }, more });
   if (!p.success) return { error: "Couldn’t load more ads." };
   const r = await discoverMore(brand, p.data.f, p.data.more).catch(() => null);
   return r ?? { error: "Couldn’t load more ads. Try again." };
