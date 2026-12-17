@@ -14,6 +14,7 @@ import { resetLogin } from "@/lib/creators/roster";
 import { browsePool, creatorDetail, enlist, poolChoices } from "@/lib/creators/pool";
 import { CARRIERS, type RefAd } from "@/lib/creators/types";
 import { discoverMore, type More } from "@/lib/creators/discover";
+import { thLatest } from "@/lib/research/tikhub";
 
 const fresh = (slug: string) => revalidatePath(`/brands/${slug}/creators`, "layout");
 async function ctx(slug: string) { const me = await requireTeam(); return { me, brand: await getBrand(slug) }; }
@@ -30,7 +31,7 @@ const MoreIn = z.object({
   f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable(), source: z.enum(["", "library", "tt"]) }),
   more: z.object({
     lib: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400), q: z.string().max(40).optional() }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]).optional(),
-    ttv: z.object({ offset: z.number().int().min(0).max(200), q: z.string().min(1).max(80) }).optional(),
+    ttv: z.array(z.object({ offset: z.number().int().min(0).max(200), q: z.string().min(1).max(80) })).max(3).optional(),
   }),
 });
 /** Discover › Show more: the next ads for the same search or the same competitors. */
@@ -203,6 +204,11 @@ export async function poolDetailAction(id: string) {
   await requireTeam();
   const row = await creatorDetail(id);
   return row ?? { error: "That creator isn’t in this list." };
+}
+/** The creator's newest TikTok videos, for their profile. */
+export async function poolVideosAction(slug: string, handle: string): Promise<{ id: string; cover: string; link: string; views: number | null; likes: number | null }[]> {
+  const { brand } = await ctx(slug);
+  return ((await thLatest(brand.id, handle).catch(() => null)) ?? []).map((p) => ({ id: p.id, cover: p.cover!, link: p.link, views: p.views, likes: p.likes }));
 }
 
 export async function sendAction(slug: string, id: string, creatorIds: string[]): Promise<{ sent: Sent[] } | { error: string }> {

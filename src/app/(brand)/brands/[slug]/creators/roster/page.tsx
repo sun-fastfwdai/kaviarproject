@@ -21,14 +21,15 @@ export default async function RosterPage({ params, searchParams }: PageProps<"/b
   const tag = typeof sp.tag === "string" ? sp.tag : "";
   const country = typeof sp.country === "string" ? sp.country : "";
   const category = typeof sp.category === "string" ? sp.category : "";
+  const size = typeof sp.size === "string" ? sp.size : "";
   const email = sp.email === "1";
   const page = Math.max(1, Number(sp.page) || 1);
   const brand = await getBrand(slug);
-  const pool = await browsePool({ source, q, tag, email, country, category, page });
+  const pool = await browsePool({ source, q, tag, email, country, category, size, page });
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Creator Pool" }]} />
-      <RosterView slug={slug} pool={pool} source={source} sources={choices} q={q} tag={tag} email={email} country={country} category={category} />
+      <RosterView slug={slug} pool={pool} source={source} sources={choices} q={q} tag={tag} email={email} country={country} category={category} size={size} />
     </>
   );
 }

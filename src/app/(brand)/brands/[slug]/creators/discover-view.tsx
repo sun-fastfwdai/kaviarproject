@@ -61,7 +61,7 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
 const STEP = 60; // ads put on the wall at a time
 let refocus = false; // the search box was emptied: the list reloads, and the box keeps the cursor
 type Filters = { q: string; format: string; platform: string; days: string; source: string };
-export function DiscoverView({ slug, ads: first, more: firstMore, source, topic, tiktok, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; connected: boolean; topic: string | null; tiktok: boolean; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
+export function DiscoverView({ slug, ads: first, more: firstMore, source, topic, tiktok, about, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; connected: boolean; topic: string | null; tiktok: boolean; about: string[]; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
   const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
@@ -130,12 +130,13 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
           </div>
         </div>
 
+        {about.length > 0 && !topic && filters.source === "tt" && <span className="xs i3">TikTok videos about {about.map((a, i) => <span key={a}>{i ? (i === about.length - 1 ? " and " : ", ") : ""}<b className="w5 i2">{a}</b></span>)}</span>}
         {topic && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">No competitors yet. Top ads in <b className="w6">{topic}</b>.</span><Link className="btn sm" href={`/brands/${slug}/competitors`}><Icon name="plus" size={13} />Add competitors</Link></div>}
         {source === "library" && <div className="notice" style={{ alignItems: "center" }}><Icon name="info" size={15} color="#8B8883" /><span className="fill">From this brand’s market research: words only. Pictures and videos come with the ad library.</span><span className="pill" style={{ height: 22 }}>Words only</span></div>}
 
         <div className="row g8" style={{ flexWrap: "wrap" }}>
           <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
-            <label className="input sm" style={{ width: 260 }}><Icon name="search" size={13} color="#8B8883" /><input ref={box} value={q} onChange={(e) => typed(e.target.value)} placeholder="Search ads: serum, before and after…" aria-label="Search ads" /></label>
+            <label className="input sm" style={{ width: 260 }}><Icon name="search" size={13} color="#8B8883" /><input ref={box} value={q} onChange={(e) => typed(e.target.value)} placeholder="Search: serum, before and after…" aria-label="Search ads and videos" /></label>
           </form>
           <Select size="sm" variant="chip" label="Source" prefix="Source" value={filters.source} onChange={(v) => go(v === "tt" ? { source: v, format: "", platform: "", days: "" } : { source: v })} items={[{ value: "", label: "All" }, { value: "library", label: "Ads" }, { value: "tt", label: "TikTok videos" }]} />
           {filters.source !== "tt" && <>
@@ -146,7 +147,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
           {(filters.q || filters.format || filters.platform || filters.days || filters.source) && <button type="button" className="btn quiet sm" onClick={() => { setQ(""); router.push(base); }}>Clear</button>}
         </div>
 
-        {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>{filters.q || filters.format || filters.platform || filters.days || filters.source ? <><span className="sm i2">No ads match</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></> : <><span className="sm i2">No ads yet</span><span className="xs i3">Add this brand’s competitors, or search.</span><Link className="btn sm" href={`/brands/${slug}/competitors`} style={{ marginTop: 6 }}><Icon name="plus" size={13} />Add competitors</Link></>}</div> : (
+        {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>{filters.q || filters.format || filters.platform || filters.days || filters.source ? <><span className="sm i2">{filters.source === "tt" ? "No videos found" : "No ads match"}</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></> : <><span className="sm i2">No ads yet</span><span className="xs i3">Add this brand’s competitors, or search.</span><Link className="btn sm" href={`/brands/${slug}/competitors`} style={{ marginTop: 6 }}><Icon name="plus" size={13} />Add competitors</Link></>}</div> : (
           <>
             <Masonry items={ads.slice(0, shown)} id={(a) => a.id} tall={tallOf} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
             {(shown < ads.length || more) && (

@@ -17,11 +17,11 @@ export type ThPost = {
 };
 export type ThPage = { at: string; posts: ThPost[]; next: number | null };
 
-async function call(path: string, query: Record<string, string | number>): Promise<unknown> {
+async function call(path: string, query: Record<string, string | number>, body?: Record<string, unknown>): Promise<unknown> {
   const k = key();
   if (!k) return null;
   const q = new URLSearchParams(Object.entries(query).map(([a, b]) => [a, String(b)]));
-  const r = await fetch(`${API}${path}?${q}`, { headers: { Authorization: `Bearer ${k}`, accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  const r = await fetch(`${API}${path}${q.size ? `?${q}` : ""}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { Authorization: `Bearer ${k}`, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) }, cache: "no-store", signal: AbortSignal.timeout(30_000) }).catch(() => null);
   if (!r?.ok) { if (r) console.error("tikhub", path, r.status); return null; }
   const j = (await r.json().catch(() => null)) as { code?: number; data?: unknown } | null;
   return j?.code === 200 ? j.data ?? null : null;
@@ -29,7 +29,11 @@ async function call(path: string, query: Record<string, string | number>): Promi
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const https = (u: unknown) => { const s = str(u); return s.startsWith("https://") && s.length <= 2000 ? s : null; };
-const first = (o: unknown) => https((o as { url_list?: unknown[] } | null)?.url_list?.[0]);
+/** The address in a TikTok list that every browser can show: TikTok often puts an Apple-only HEIC picture first, with the JPEG after it. */
+export function first(o: unknown): string | null {
+  const list = ((o as { url_list?: unknown[] } | null)?.url_list ?? []).map(https).filter((u): u is string => Boolean(u)), kind = (u: string) => u.split("?")[0].toLowerCase();
+  return list.find((u) => /\.jpe?g$/.test(kind(u))) ?? list.find((u) => !/\.(heic|heif)$/.test(kind(u))) ?? null;
+}
 
 /** A brand's own copy of one answer, fetched again after a day. */
 async function kept(brandId: string, k: string, fetchIt: () => Promise<ThPage | null>): Promise<ThPage | null> {
@@ -63,11 +67,13 @@ export function vttLines(vtt: string): string | null {
   }
   return out.length ? out.join("\n").slice(0, 3200) : null;
 }
+/** One of TikTok's own file servers. */
+const onTikTok = (u: URL) => u.protocol === "https:" && /(^|\.)tiktokcdn(-[a-z]+)?\.com$/.test(u.hostname);
 /** The words of a TikTok video, from its original-language captions. Only TikTok's own caption files are read. */
 async function saidIn(a: Aweme): Promise<string | null> {
   const caps = a.video?.cla_info?.caption_infos ?? [], c = caps.find((x) => String(x.is_original_caption).toLowerCase() === "true") ?? caps[0];
   let u: URL; try { u = new URL(c?.url ?? ""); } catch { return null; }
-  if (u.protocol !== "https:" || !/(^|\.)tiktokcdn(-[a-z]+)?\.com$/.test(u.hostname)) return null;
+  if (!onTikTok(u)) return null;
   const r = await fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6_000) }).catch(() => null);
   return r?.ok ? vttLines((await r.text().catch(() => "")).slice(0, 60_000)) : null;
 }
@@ -83,4 +89,46 @@ export async function thVideos(brandId: string, q: string, offset = 0): Promise<
     await Promise.all(posts.map(async (p) => { const a = raw.get(p.id); p.said = a ? await saidIn(a).catch(() => null) : null; }));
     return { at: new Date().toISOString(), posts, next: d.has_more ? num(d.cursor) ?? offset + PAGE : null };
   });
+}
+
+type TopItem = { itemInfo?: { itemID?: string; title?: string; coverURL?: string; videoURL?: string; createTime?: string }; itemAuthorInfo?: { handlerName?: string }; itemMetrics?: { videoViewsLifeTime?: string; videoViews?: string } };
+/** TikTok's most watched videos of one day in the US, for a brand we know nothing about yet. The chart of two days ago is the newest complete one. */
+export async function thTop(brandId: string): Promise<ThPage | null> {
+  if (!thReady()) return null;
+  return kept(brandId, "tikhub:top", async () => {
+    const d = (await call("/api/v1/tiktok/ads/get_top_contents_list", {}, { period_end_timestamp: Math.floor(Date.now() / 1000) - 2 * 86_400, period_dimension: 3, country_code: "US", content_label_ids: "", order_by_metric: 1, organic_only: false, page: 1, limit: 40 })) as { entityInfos?: TopItem[] } | null;
+    if (!d) return null;
+    const posts = (d.entityInfos ?? []).flatMap((e): ThPost[] => {
+      const i = e.itemInfo, id = str(i?.itemID), author = str(e.itemAuthorInfo?.handlerName), at = num(i?.createTime);
+      if (!/^\d{5,30}$/.test(id) || !author || !i?.coverURL) return [];
+      return [{ id, author, text: str(i.title).slice(0, 1200), cover: https(i.coverURL), video: https(i.videoURL), link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(e.itemMetrics?.videoViewsLifeTime ?? e.itemMetrics?.videoViews), likes: null, days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, seconds: null, paid: false }];
+    });
+    return { at: new Date().toISOString(), posts, next: null };
+  });
+}
+
+const HANDLE = /^[A-Za-z0-9._]{1,32}$/;
+/** A creator's newest videos, as on their own page. */
+export async function thLatest(brandId: string, handle: string): Promise<ThPost[] | null> {
+  if (!thReady() || !HANDLE.test(handle)) return null;
+  const r = await kept(brandId, `tikhub:u:${handle.toLowerCase()}`, async () => {
+    const d = (await call("/api/v1/tiktok/app/v3/fetch_user_post_videos", { unique_id: handle, count: 9, sort_type: 0 })) as { aweme_list?: Aweme[] } | null;
+    return d ? { at: new Date().toISOString(), posts: (d.aweme_list ?? []).map(fromAweme).filter((p): p is ThPost => Boolean(p?.cover)).slice(0, 9), next: null } : null;
+  });
+  return r?.posts ?? null;
+}
+/** A creator's picture: the address we already have while it still works, else a fresh one from their profile. */
+export async function thPhoto(handle: string, known: string | null): Promise<{ type: string; bytes: ArrayBuffer } | null> {
+  const get = async (address: string | null) => {
+    let u: URL; try { u = new URL(address ?? ""); } catch { return null; }
+    if (!onTikTok(u)) return null;
+    const r = await fetch(u, { cache: "no-store", signal: AbortSignal.timeout(8_000) }).catch(() => null), type = r?.headers.get("content-type") ?? "";
+    if (!r?.ok || !/^image\/(jpeg|png|webp|avif)/.test(type)) return null;
+    const bytes = await r.arrayBuffer();
+    return bytes.byteLength > 0 && bytes.byteLength < 2_000_000 ? { type, bytes } : null;
+  };
+  const had = await get(known);
+  if (had || !HANDLE.test(handle)) return had;
+  const d = (await call("/api/v1/tiktok/app/v3/handler_user_profile", { unique_id: handle })) as { user?: { avatar_medium?: unknown; avatar_larger?: unknown } } | null;
+  return get(first(d?.user?.avatar_medium) ?? first(d?.user?.avatar_larger));
 }

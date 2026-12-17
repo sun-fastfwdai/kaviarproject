@@ -20,7 +20,7 @@ export default async function StudioPage({ params, searchParams }: PageProps<"/b
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators" }, { label: "Creative Studio" }]} />
-      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}|${f.source}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} topic={found.topic} tiktok={found.tiktok} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "", source: f.source }} />
+      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}|${f.source}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} topic={found.topic} tiktok={found.tiktok} about={found.about} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "", source: f.source }} />
     </>
   );
 }
