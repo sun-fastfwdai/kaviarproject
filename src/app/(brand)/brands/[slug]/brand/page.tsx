@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { Bar } from "@/components/shell/parts";
 import { BrandView } from "./view";
 
-export const metadata = { title: "Brand" };
+export const metadata = { title: "Shopify Brand" };
 export const maxDuration = 120; // Iris reads the store, the website and Instagram while the brand waits
 
 /** Brand: who the brand is (strategy) and how it looks (kit) — read from what it is connected to, edited here, used by every ad. */
@@ -18,7 +18,7 @@ export default async function BrandPage({ params, searchParams }: PageProps<"/br
   ]);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Brand" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Shopify Brand" }]} />
       <BrandView slug={slug} name={brand.name} initial={identity} hero={hero} tab={(["company", "voice", "category", "audiences", "kit"] as const).find((t) => t === sp.tab) ?? "company"} />
     </>
   );

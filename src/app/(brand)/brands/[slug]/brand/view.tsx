@@ -56,7 +56,7 @@ export function BrandView({ slug, name, initial, hero, tab: first }: Props) {
       <div style={{ padding: "28px 32px 120px" }}>
         <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
           <div className="col g4">
-            <h1 style={{ fontSize: 26, lineHeight: "32px", fontWeight: 600, letterSpacing: "-0.015em" }}>Brand</h1>
+            <h1 style={{ fontSize: 26, lineHeight: "32px", fontWeight: 600, letterSpacing: "-0.015em" }}>Shopify Brand</h1>
             <span className="sm i3">{v ? <>Read from {v.sources.join(", ") || "your store"} · {ago(v.at, now)}{v.edited ? " · edited by you" : ""}</> : "Read from your store, website, Instagram and research"}</span>
           </div>
           <button type="button" className="btn" disabled={busy} onClick={() => (saved?.edited ? setAsk(true) : read())}>{busy ? <Icon name="spinner" size={13} className="spin" /> : <AgentFace kind="analyst" size={16} />}Read again</button>

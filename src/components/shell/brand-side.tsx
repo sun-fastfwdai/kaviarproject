@@ -28,7 +28,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const ADS = ["campaigns", "creative", "opportunities", "signals", "plan", "audience", "run", "performance", "optimize", "meta"].map((p) => `${base}/${p}`);
   const CREATORS = [`${base}/creators`];
   const STORE = ["seo", "inventory", "shopify"].map((p) => `${base}/${p}`);
-  const BRAND = ["brand", "assets"].map((p) => `${base}/${p}`);
+  const retailOn = brand.portal?.dropship?.status === "approved" && brand.portal.dropship.stage === "live";
+  const BRAND = ["brand", "assets", ...(retailOn ? ["retail/linesheet"] : [])].map((p) => `${base}/${p}`);
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
@@ -55,7 +56,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
     <aside className="side">
       <Wordmark />
       <BrandSwitcher current={{ slug: brand.slug, name: brand.name, category: brand.category ?? (brand.isSample ? "Sample data" : null), thumb }} brands={all} />
-      <SearchBox items={searchItems(all, { slug: brand.slug, name: brand.name, storeBuilder: builder })} />
+      <SearchBox items={searchItems(all, { slug: brand.slug, name: brand.name, storeBuilder: builder, onlineRetail: retailOn })} />
       <nav className="nav">
         {all.length > 1 && <NavLink href="/brands" exact muted icon={<Icon name="chev-l" />} label="All brands" />}
         <div className="nav-h ell">{brand.name}</div>
@@ -65,8 +66,9 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         <NavLink href={base} exact icon={<Icon name="home" />} label="Overview" />
         {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. */}
         <NavGroup href={`${base}/brand`} match={BRAND} icon={<Icon name="swatches" />} label="Brand">
-          <NavLink href={`${base}/brand`} label="Brand kit" />
-          <NavLink href={`${base}/assets`} label="Brand assets" />
+          <NavLink href={`${base}/brand`} label="Shopify Brand" />
+          <NavLink href={`${base}/assets`} label="Shopify Assets" />
+          {retailOn && <NavLink href={`${base}/retail/linesheet`} label="Line sheet" />}
         </NavGroup>
         <NavLink href={`${base}/today`} icon={<Icon name="lightning" />} label="Today" />
         {/* A number always means "this many things are waiting for you" — never a step number. */}
