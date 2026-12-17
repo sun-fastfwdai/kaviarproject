@@ -45,13 +45,13 @@ async function kept(brandId: string, k: string, fetchIt: () => Promise<ThPage | 
 }
 const slot = (s: string) => s.trim().toLowerCase().slice(0, 60);
 
-type Aweme = { aweme_id?: string; desc?: string; create_time?: number; is_ads?: boolean; author?: { unique_id?: string; nickname?: string }; statistics?: Record<string, unknown>; video?: { cover?: unknown; origin_cover?: unknown; play_addr?: unknown; duration?: number; cla_info?: { caption_infos?: { url?: string; is_original_caption?: boolean | string }[] } }; commerce_info?: { branded_content_type?: number; bc_label_test_text?: string | null } };
+type Aweme = { aweme_id?: string; desc?: string; create_time?: number; is_ads?: boolean; author?: { unique_id?: string; nickname?: string }; statistics?: Record<string, unknown>; video?: { cover?: unknown; origin_cover?: unknown; dynamic_cover?: unknown; animated_cover?: unknown; play_addr?: unknown; duration?: number; cla_info?: { caption_infos?: { url?: string; is_original_caption?: boolean | string }[] } }; commerce_info?: { branded_content_type?: number; bc_label_test_text?: string | null } };
 const fromAweme = (a: Aweme): ThPost | null => {
   const id = str(a.aweme_id), author = str(a.author?.unique_id);
   if (!/^\d{5,30}$/.test(id) || !author) return null;
   const s = a.statistics ?? {}, at = num(a.create_time);
   return {
-    id, author, text: str(a.desc).slice(0, 1200), cover: first(a.video?.cover) ?? first(a.video?.origin_cover), video: first(a.video?.play_addr),
+    id, author, text: str(a.desc).slice(0, 1200), cover: first(a.video?.cover) ?? first(a.video?.origin_cover) ?? first(a.video?.dynamic_cover) ?? first(a.video?.animated_cover), video: first(a.video?.play_addr),
     link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(s.play_count), likes: num(s.digg_count),
     days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, seconds: a.video?.duration ? Math.round(a.video.duration / 1000) : null,
     paid: Boolean(a.is_ads || a.commerce_info?.branded_content_type || a.commerce_info?.bc_label_test_text),
