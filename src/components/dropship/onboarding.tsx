@@ -155,10 +155,10 @@ function ProductEditor({ slug, product, missing, onSaved }: { slug: string; prod
   });
   if (!missing.length) return <div style={{ padding: "0 16px 12px" }}><span className="xs i3">Nothing missing on this product.</span></div>;
   return (
-    <div className="col g10" style={{ padding: "4px 16px 14px 60px" }}>
-      <div className="row g10" style={{ flexWrap: "wrap" }}>
+    <div className="col g10" style={{ padding: "12px 16px 16px", width: "100%" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, width: "100%" }}>
         {missing.map((f) => (
-          <label key={f.key} className="col g4" style={{ width: 200, flexGrow: 1 }}>
+          <label key={f.key} className="col g4" style={{ gridColumn: ["description", "ingredients", "howTo", "keyIngredients", "images"].includes(f.key) ? "1 / -1" : undefined, minWidth: 0 }}>
             <span className="label">{f.label}</span>
             <input className="input" value={values[f.key] ?? ""} placeholder="Add" onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
           </label>
@@ -223,7 +223,7 @@ export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, p
   const go = (i: number) => { if (!locked) setStep(i === 0 ? 0 : i === 1 ? (products.length ? 2 : 1) : 3); };
   return (
     <div className="scroll">
-      <div className="col g20" style={{ padding: "32px 32px 48px", maxWidth: 1080 }}>
+      <div className="col g20" style={{ padding: "32px 32px 48px" }}>
         <div className="row between">
           <div className="row g10"><h1 className="h1">Online Retail</h1><span className="pill">{locked ? "In review by Kaviar team" : `Step ${phase + 1} of ${PHASES.length}`}</span></div>
         </div>
