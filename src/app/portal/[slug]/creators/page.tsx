@@ -29,7 +29,7 @@ async function Campaigns({ params }: { params: Promise<{ slug: string }> }) {
         {!list.length ? (
           <div className="card col g4" style={{ padding: "56px 16px", alignItems: "center" }}>
             <span className="w5 i1">No creator campaigns yet</span>
-            <span className="sm i3">They show here once creators are invited.</span>
+            <span className="sm i3">Campaigns from the admin show here, including before anyone is invited.</span>
           </div>
         ) : (
           <div className="card" style={{ overflow: "hidden" }}>

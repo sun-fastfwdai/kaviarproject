@@ -48,6 +48,7 @@ export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCam
                 <div style={{ display: "grid", gridTemplateColumns: cols, gap: 12, padding: "0 16px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
                   {["Creator", "Agreement", ...(c.ships ? ["Product"] : []), "Status"].map((h) => <span key={h} className="xs i3">{h}</span>)}
                 </div>
+                {!c.creators.length && <div className="sm i3" style={{ padding: 16 }}>No creators on this campaign yet.</div>}
                 {c.creators.map((p) => { const [label, tone] = WHERE[p.status]; return (
                   <div key={p.id} style={{ display: "grid", gridTemplateColumns: cols, gap: 12, padding: "10px 16px", minHeight: 60, alignItems: "center", borderBottom: "1px solid var(--line)" }}>
                     <span className="row g10" style={{ minWidth: 0 }}>

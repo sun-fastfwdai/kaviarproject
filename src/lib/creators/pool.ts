@@ -86,18 +86,43 @@ const CRAWL_COUNTRIES: PoolOption[] = [
 ];
 const CRAWL_CATEGORIES = ["mom", "lifestyle", "fashion", "collab", "tiktok_shop", "wellness", "food", "travel", "fitness", "tech", "home", "pets", "amazon", "agency", "wedding"].map((value) => ({ value, label: value.replace(/_/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase()) }));
 
-/** One page of a pool. Crawl is every collected account, not only the UGC flag. */
+const matchesQuery = (c: PoolRow, q: string) => `${c.name} ${c.email} ${c.handles.map((h) => h.handle).join(" ")}`.toLowerCase().includes(q);
+
+/** People who signed up or were added in Kaviar. A crawl tag or country does not apply to them. */
+async function portalMatches(q: string): Promise<PoolRow[]> {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return [];
+  return (await listCreators()).filter((c) => !c.sample).map((c): PoolRow => ({ ...c, from: "portal" })).filter((c) => matchesQuery(c, needle));
+}
+
+/** Page 1 keeps account matches in front of the collected list, once each. */
+function withAccounts(found: PoolBrowse, extra: PoolRow[], page: number): PoolBrowse {
+  if (page !== 1 || !extra.length) return found;
+  const seen = new Set(found.rows.map((r) => mail(r.email)).filter(Boolean));
+  const add = extra.filter((p) => !mail(p.email) || !seen.has(mail(p.email)));
+  if (!add.length) return found;
+  return {
+    ...found,
+    rows: [...add, ...found.rows].slice(0, POOL_PAGE),
+    total: found.total + add.length,
+    withEmail: found.withEmail + add.filter((p) => p.email).length,
+    signedIn: found.signedIn + add.filter((p) => p.invited).length,
+  };
+}
+
+/** One page of a pool. Crawl is every collected account, not only the UGC flag. A name search also finds people who signed up. */
 export async function browsePool(o: { source: PoolSource; q?: string; tag?: string; email?: boolean; country?: string; category?: string; page?: number }): Promise<PoolBrowse> {
   const page = Math.max(1, o.page ?? 1);
+  const q = (o.q ?? "").trim().toLowerCase();
+  const accounts = await portalMatches(q);
   if (o.source === "crawl" || o.source === "affiliate") {
     const found = await browseExternal(o.source, { q: o.q ?? "", tag: o.tag ?? "", email: Boolean(o.email), country: o.country ?? "", category: o.category ?? "", page });
-    if (found) return found;
+    if (found) return withAccounts(found, o.email ? accounts.filter((c) => c.email) : accounts, page);
   }
   const all = await listRoster({ emailOnly: Boolean(o.email) });
-  const q = (o.q ?? "").trim().toLowerCase();
   const tags = [...new Set(all.map((c) => c.niche).filter((n): n is string => Boolean(n)))].sort();
-  const filtered = all.filter((c) => (!o.tag || c.niche === o.tag) && (!q || `${c.name} ${c.email} ${c.handles.map((h) => h.handle).join(" ")}`.toLowerCase().includes(q)));
-  return { ...pageOf(filtered, page), tags, countries: [], categories: [] };
+  const filtered = all.filter((c) => (!o.tag || c.niche === o.tag) && (!q || matchesQuery(c, q)));
+  return withAccounts({ ...pageOf(filtered, page), tags, countries: [], categories: [] }, accounts, page);
 }
 
 async function browseExternal(source: "crawl" | "affiliate", o: { q: string; tag: string; email: boolean; country: string; category: string; page: number }): Promise<PoolBrowse | null> {

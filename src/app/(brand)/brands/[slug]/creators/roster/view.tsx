@@ -10,7 +10,8 @@ import { SocialMark } from "@/app/portal/[slug]/social-mark";
 import type { Platform } from "@/lib/portal/socials";
 import type { CreatorDetail, PoolBrowse, PoolRow as CreatorRow, PoolSource } from "@/lib/creators/pool";
 import { followersShort } from "@/lib/creators/types";
-import { addCreatorAction, poolDetailAction, resetLoginAction } from "../actions";
+import { addCreatorAction, assignPoolCampaignAction, creatorCampaignsAction, poolDetailAction, resetLoginAction } from "../actions";
+import type { AssignableCampaign } from "@/lib/creators/kay";
 
 const COLS = "minmax(220px, 1.8fr) 110px 70px minmax(180px, 1.4fr) 70px 70px 80px 90px 112px";
 const RICH = "minmax(240px, 2fr) 130px minmax(120px, 1fr) minmax(120px, 1fr) 90px 80px 90px";
@@ -156,16 +157,19 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
 
       {opened && (
         <Drawer title={opened.name} sub={opened.handles[0] ? `@${opened.handles[0].handle}` : opened.email || undefined} onClose={() => { setOpened(null); setDetail(null); }} footer={<DrawerFoot row={opened} onClose={() => { setOpened(null); setDetail(null); }} />}>
-          {detail === "loading" ? <span className="sm i3">Loading…</span> : detail ? <Detail d={detail} /> : (
-            <div className="col g10">
-              <span className="sm i2">{opened.email || "No email"}</span>
-              <div className="row g16" style={{ flexWrap: "wrap" }}>
-                {[["Niche", opened.niche ?? "—"], ["Country", opened.country ?? "—"], ["Rate", opened.rate != null ? `$${opened.rate}` : "—"], ["On briefs", String(opened.active || "—")], ["Approved", String(opened.approved || "—")]].map(([k, val]) => (
-                  <span key={k} className="col g2" style={{ minWidth: 88 }}><span className="xs i3">{k}</span><span className="sm w5">{val}</span></span>
-                ))}
+          <div className="col g16">
+            {detail === "loading" ? <span className="sm i3">Loading…</span> : detail ? <Detail d={detail} /> : (
+              <div className="col g10">
+                <span className="sm i2">{opened.email || "No email"}</span>
+                <div className="row g16" style={{ flexWrap: "wrap" }}>
+                  {[["Niche", opened.niche ?? "—"], ["Country", opened.country ?? "—"], ["Rate", opened.rate != null ? `$${opened.rate}` : "—"], ["On briefs", String(opened.active || "—")], ["Approved", String(opened.approved || "—")]].map(([k, val]) => (
+                    <span key={k} className="col g2" style={{ minWidth: 88 }}><span className="xs i3">{k}</span><span className="sm w5">{val}</span></span>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+            <CampaignAssign slug={slug} poolId={opened.id} />
+          </div>
         </Drawer>
       )}
 
@@ -191,6 +195,44 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
             {err && <div className="notice red" role="alert">{err}</div>}
           </div>
         </Modal>)}
+    </div>
+  );
+}
+
+function CampaignAssign({ slug, poolId }: { slug: string; poolId: string }) {
+  const router = useRouter();
+  const [rows, setRows] = useState<AssignableCampaign[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  useEffect(() => {
+    let live = true;
+    setRows(null);
+    setErr(null);
+    void creatorCampaignsAction(slug, poolId).then((r) => { if (!live) return; if ("error" in r) setErr(r.error); else setRows(r.campaigns); });
+    return () => { live = false; };
+  }, [slug, poolId]);
+  const assign = (id: string) => start(async () => {
+    setErr(null);
+    const r = await assignPoolCampaignAction(slug, poolId, id);
+    if (r.error) { setErr(r.error); return; }
+    setRows((list) => list?.map((c) => c.id === id ? { ...c, on: true } : c) ?? list);
+    router.refresh();
+  });
+  return (
+    <div className="col g8">
+      <span className="xs i3">Creator campaigns</span>
+      {rows === null && <span className="sm i3">Loading campaigns…</span>}
+      {rows?.length === 0 && <span className="sm i2">No creator campaigns yet.</span>}
+      {rows?.map((c) => (
+        <div key={c.id} className="row between g10" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", alignItems: "center" }}>
+          <span className="col" style={{ minWidth: 0 }}>
+            <Link className="sm w5 ell" href={`/brands/${slug}/creators/campaigns/${c.id}`}>{c.title}</Link>
+            <span className="xs i3 ell">{c.product ?? "No product"}{c.briefId ? " · " : ""}{c.briefId ? <Link href={`/brands/${slug}/creators/briefs/${c.briefId}`}>{c.briefTitle ?? "Brief"}</Link> : " · No brief yet"}</span>
+          </span>
+          {c.on ? <span className="pill green" style={{ height: 22 }}>Assigned</span> : <button type="button" className="btn sm" disabled={busy} onClick={() => assign(c.id)}>Assign</button>}
+        </div>
+      ))}
+      {err && <div className="notice red" role="alert">{err}</div>}
     </div>
   );
 }

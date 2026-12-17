@@ -5,13 +5,13 @@ import { requireTeam } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, setShipping, updateBrief, type Sent } from "@/lib/creators/data";
 import { copyAsAd, publishUgcAd, removeUgcAd } from "@/lib/creators/ugc";
-import { addInfluencer, assignBrief, createKayCampaign } from "@/lib/creators/kay";
+import { addInfluencer, assignableCampaigns, assignBrief, createKayCampaign, creatorIdsOnCampaign, deleteKayCampaign, launchKayCampaign, placeOnCampaign, saveKaySetup, startKayCampaign, type AssignableCampaign } from "@/lib/creators/kay";
 import { queueCampaignReply } from "@/lib/mail/campaign";
 import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from "@/lib/creators/workflow";
 import { confirmCampaignBrief, listCampaign, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
-import { creatorDetail, enlist } from "@/lib/creators/pool";
+import { browsePool, creatorDetail, enlist, poolChoices } from "@/lib/creators/pool";
 import { CARRIERS, type RefAd } from "@/lib/creators/types";
 import { discoverMore, type More } from "@/lib/creators/discover";
 
@@ -39,6 +39,41 @@ export async function moreAdsAction(slug: string, f: { q: string; format: string
   return r ?? { error: "Couldn’t load more ads. Try again." };
 }
 
+/** Opens an empty creator campaign under the name given here. Details and launch happen on the campaign itself. */
+export async function startCampaignAction(slug: string, name: string): Promise<{ id: string } | { error: string }> {
+  const { me, brand } = await ctx(slug);
+  const title = name.trim().slice(0, 80);
+  if (!title) return { error: "Name the campaign." };
+  const id = await startKayCampaign(brand.id, me.id, title);
+  fresh(slug);
+  return { id };
+}
+
+export async function deleteCampaignAction(slug: string, campaignId: string): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  if (!z.string().uuid().safeParse(campaignId).success || !(await deleteKayCampaign(brand.id, campaignId))) return { error: "That campaign isn’t on this brand." };
+  fresh(slug);
+  return {};
+}
+
+export async function saveCampaignSetupAction(slug: string, campaignId: string, v: { name: string; product: string; goal: string; budget: number | null; weeks: number; offer: "gifted" | "paid" | "paid_affiliate" | ""; fee: number | null }): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  if (!z.string().uuid().safeParse(campaignId).success) return { error: "That campaign isn’t here." };
+  if (!v.name.trim()) return { error: "Name the campaign." };
+  if (!(await saveKaySetup(brand.id, campaignId, v))) return { error: "That campaign isn’t on this brand." };
+  fresh(slug);
+  return {};
+}
+
+export async function launchCampaignAction(slug: string, campaignId: string): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  if (!z.string().uuid().safeParse(campaignId).success) return { error: "That campaign isn’t here." };
+  const r = await launchKayCampaign(brand.id, campaignId);
+  if ("error" in r) return r;
+  fresh(slug);
+  return {};
+}
+
 /** A Kay campaign: one campaigns row and its brief. Not a Creative Studio brief. */
 export async function createCampaignAction(slug: string, v: { name: string; product: string; goal: string; budget: number; weeks: number; offer: "gifted" | "paid" | "paid_affiliate"; fee: number | null }): Promise<{ id: string } | { error: string }> {
   const { me, brand } = await ctx(slug);
@@ -56,8 +91,29 @@ export async function assignBriefAction(slug: string, campaignId: string, briefI
   const { brand } = await ctx(slug);
   const ok = z.string().uuid().safeParse(campaignId).success && (briefId === null || z.string().uuid().safeParse(briefId).success);
   if (!ok || !(await assignBrief(brand.id, campaignId, briefId))) return { error: "That brief couldn’t be assigned." };
+  if (briefId) {
+    const ids = await creatorIdsOnCampaign(campaignId);
+    if (ids.length) await sendBrief(brand, briefId, ids);
+  }
   fresh(slug);
   return {};
+}
+
+/** A short list from the creator pool, for assigning someone onto this campaign. */
+export async function searchPoolAction(slug: string, q: string): Promise<{ rows: { id: string; name: string; email: string; handle: string }[] } | { error: string }> {
+  await ctx(slug);
+  const query = q.trim();
+  if (query.length < 2) return { rows: [] };
+  const lists = await Promise.all(poolChoices().map((source) => browsePool({ source, q: query, page: 1 })));
+  const seen = new Set<string>();
+  const rows: { id: string; name: string; email: string; handle: string }[] = [];
+  for (const list of lists) for (const r of list.rows) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    rows.push({ id: r.id, name: r.name, email: r.email, handle: r.handles[0]?.handle ?? "" });
+    if (rows.length >= 8) return { rows };
+  }
+  return { rows };
 }
 
 export async function saveAdAction(slug: string, ad: RefAd): Promise<{ board: string } | { error: string }> {
@@ -117,6 +173,27 @@ export async function rewriteBrief(slug: string, id: string): Promise<{ title: s
 }
 
 export async function deleteBriefAction(slug: string, id: string) { const { brand } = await ctx(slug); await deleteBrief(brand.id, id); fresh(slug); }
+
+/** Campaigns this brand can put a pool creator on, and the brief already on each one. */
+export async function creatorCampaignsAction(slug: string, poolId: string): Promise<{ campaigns: AssignableCampaign[] } | { error: string }> {
+  const { brand } = await ctx(slug);
+  const ids = await enlist([poolId]);
+  return { campaigns: await assignableCampaigns(brand.id, ids[0] ?? null) };
+}
+
+/** Assign a pool creator to a creator campaign. If that campaign has a brief, it is sent to them. */
+export async function assignPoolCampaignAction(slug: string, poolId: string, campaignId: string): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  if (!z.string().uuid().safeParse(campaignId).success) return { error: "Pick a campaign." };
+  const ids = await enlist([poolId]);
+  const creatorId = ids[0];
+  if (!creatorId) return { error: "This creator has no email, so they can’t be assigned." };
+  const placed = await placeOnCampaign(brand.id, campaignId, creatorId);
+  if ("error" in placed) return placed;
+  if (placed.briefId) await sendBrief(brand, placed.briefId, [creatorId]);
+  fresh(slug);
+  return {};
+}
 
 /** The collected or affiliate record behind one pool row. */
 export async function poolDetailAction(id: string) {

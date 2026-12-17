@@ -44,6 +44,67 @@ export async function linkedStudioBriefs(brandId: string): Promise<Set<string>> 
   return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
 }
 
+/** A blank campaign. The name is set now; the product, budget and offer are filled in on the campaign, then it is launched. */
+export async function startKayCampaign(brandId: string, memberId: string, name: string): Promise<string> {
+  const id = randomUUID();
+  await db.insert(C).values({ id, brandId, createdBy: memberId, name: name.trim().slice(0, 80), stage: "draft", playbook: "product_seeding" });
+  await db.insert(B).values({
+    campaignId: id, objective: "videos", budget: null, productInfo: { name: "" }, timeline: { weeks: 4 }, compensation: {}, intake: {}, ready: false,
+  });
+  return id;
+}
+
+/** Removes the campaign and the rows that belong to it. */
+export async function deleteKayCampaign(brandId: string, campaignId: string): Promise<boolean> {
+  const [c] = await db.select({ id: C.id }).from(C).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  if (!c) return false;
+  await db.delete(C).where(eq(C.id, campaignId));
+  return true;
+}
+
+export async function saveKaySetup(brandId: string, campaignId: string, v: { name: string; product: string; goal: string; budget: number | null; weeks: number; offer: OfferKind | ""; fee: number | null }): Promise<boolean> {
+  const [c] = await db.select({ id: C.id }).from(C).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  if (!c || !v.name.trim()) return false;
+  const due = new Date();
+  due.setUTCDate(due.getUTCDate() + v.weeks * 7);
+  const offer = v.offer || null;
+  await db.update(C).set({ name: v.name.trim().slice(0, 80), ...(offer ? { playbook: playbookFor(offer) } : {}), updatedAt: new Date() }).where(eq(C.id, campaignId));
+  await db.update(B).set({
+    objective: v.goal,
+    budget: v.budget,
+    productInfo: { name: v.product.trim().slice(0, 120) },
+    timeline: { due: due.toISOString().slice(0, 10), weeks: v.weeks },
+    compensation: offer ? { fee: offer === "gifted" ? null : v.fee, offer } : {},
+    intake: { product: v.product, objective: v.goal, budget: v.budget, weeks: v.weeks, offer, fee: v.fee },
+    updatedAt: new Date(),
+  }).where(eq(B.campaignId, campaignId));
+  return true;
+}
+
+/** Portal creators already placed on this campaign, so a brief assigned later still reaches them. */
+export async function creatorIdsOnCampaign(campaignId: string): Promise<string[]> {
+  const CR = schema.creators;
+  const rows = await db.select({ email: I.email }).from(P).innerJoin(I, eq(I.id, P.influencerId)).where(and(eq(P.campaignId, campaignId), sql`${P.approvalStatus} <> 'dropped'`));
+  const emails = [...new Set(rows.map((r) => (r.email ?? "").trim().toLowerCase()).filter(Boolean))];
+  if (!emails.length) return [];
+  const people = await db.select({ id: CR.id, email: CR.email }).from(CR).where(inArray(sql`lower(${CR.email})`, emails));
+  return people.map((p) => p.id);
+}
+
+/** Live only after the form, the creator brief, and at least one creator are in place. */
+export async function launchKayCampaign(brandId: string, campaignId: string): Promise<{ ok: true } | { error: string }> {
+  const [row] = await db.select({ id: C.id, ready: B.ready, briefId: B.studioBriefId, productInfo: B.productInfo, budget: B.budget, compensation: B.compensation }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  if (!row) return { error: "That campaign isn’t on this brand." };
+  const product = (row.productInfo as { name?: string } | null)?.name?.trim() ?? "";
+  const offer = (row.compensation as { offer?: string } | null)?.offer ?? "";
+  if (!product || !(Number(row.budget) > 0) || !offer || !row.ready) return { error: "Save the campaign brief and confirm it to open the form." };
+  if (!row.briefId) return { error: "Assign a creator brief, or make one." };
+  const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(P).where(and(eq(P.campaignId, campaignId), sql`${P.approvalStatus} <> 'dropped'`));
+  if (!n?.n) return { error: "Find at least one creator and assign them." };
+  await db.update(C).set({ stage: "live", updatedAt: new Date() }).where(eq(C.id, campaignId));
+  return { ok: true };
+}
+
 export async function createKayCampaign(brandId: string, memberId: string, v: { name: string; product: string; goal: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<string> {
   const id = randomUUID();
   const due = new Date();
@@ -188,6 +249,56 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
     }),
     uploads: ups.map((u) => ({ id: u.id, creator: sends.find((s) => s.id === u.sendId)?.name ?? "", name: u.name, status: u.status === "review" ? "To review" : u.status === "changes" ? "Changes asked" : "Approved" })),
   };
+}
+
+export type AssignableCampaign = { id: string; title: string; product: string | null; briefId: string | null; briefTitle: string | null; on: boolean };
+
+/** This brand's creator campaigns, and whether this person is already on each one. */
+export async function assignableCampaigns(brandId: string, creatorId: string | null): Promise<AssignableCampaign[]> {
+  const BR = schema.creatorBriefs, SD = schema.creatorSends, CR = schema.creators;
+  const rows = await db.select({ id: C.id, title: C.name, productInfo: B.productInfo, briefId: B.studioBriefId, briefTitle: BR.title })
+    .from(C).leftJoin(B, eq(B.campaignId, C.id)).leftJoin(BR, eq(BR.id, B.studioBriefId)).where(eq(C.brandId, brandId)).orderBy(desc(C.updatedAt));
+  const onCampaign = new Set<string>(), onBrief = new Set<string>();
+  if (creatorId) {
+    const [person] = await db.select({ email: CR.email }).from(CR).where(eq(CR.id, creatorId)).limit(1);
+    if (person) {
+      const memberships = await db.select({ id: P.campaignId }).from(P).innerJoin(I, eq(I.id, P.influencerId))
+        .where(and(sql`lower(${I.email}) = ${person.email.trim().toLowerCase()}`, sql`${P.approvalStatus} <> 'dropped'`, sql`${P.contactStatus} <> 'declined'`));
+      for (const m of memberships) onCampaign.add(m.id);
+    }
+    const sends = await db.select({ briefId: SD.briefId }).from(SD).where(eq(SD.creatorId, creatorId));
+    for (const s of sends) onBrief.add(s.briefId);
+  }
+  return rows.map((r) => ({
+    id: r.id, title: r.title, product: (r.productInfo as { name?: string } | null)?.name ?? null, briefId: r.briefId, briefTitle: r.briefTitle,
+    on: onCampaign.has(r.id) || Boolean(r.briefId && onBrief.has(r.briefId)),
+  }));
+}
+
+/**
+ * Put a portal creator on a campaign. Returns the campaign's brief when one is assigned, so the caller can send it.
+ * The creator then sees that campaign, and the brief inside it.
+ */
+export async function placeOnCampaign(brandId: string, campaignId: string, creatorId: string): Promise<{ briefId: string | null } | { error: string }> {
+  const [camp] = await db.select({ id: C.id, briefId: B.studioBriefId }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  if (!camp) return { error: "That campaign isn’t on this brand." };
+  const CR = schema.creators;
+  const [person] = await db.select({ id: CR.id, name: CR.name, email: CR.email, handles: CR.handles }).from(CR).where(eq(CR.id, creatorId)).limit(1);
+  if (!person) return { error: "That creator isn’t on the list." };
+  const handle = (person.handles as Handle[]).find((h) => h.handle.trim());
+  if (!handle) return { error: "This creator has no handle to assign." };
+  const platform = handle.platform || "instagram";
+  const name = handle.handle.replace(/^@/, "");
+  const [have] = await db.select({ id: I.id }).from(I).where(and(eq(I.platform, platform), eq(I.handle, name))).limit(1);
+  let influencerId = have?.id;
+  if (!influencerId) {
+    const [made] = await db.insert(I).values({ handle: name, platform, name: person.name, email: person.email, followers: handle.followers ?? 0 }).onConflictDoNothing({ target: [I.platform, I.handle] }).returning({ id: I.id });
+    influencerId = made?.id ?? (await db.select({ id: I.id }).from(I).where(and(eq(I.platform, platform), eq(I.handle, name))).limit(1))[0]?.id;
+  }
+  if (!influencerId) return { error: "That creator couldn’t be assigned." };
+  await db.insert(P).values({ campaignId, influencerId, approvalStatus: "approved" }).onConflictDoNothing({ target: [P.campaignId, P.influencerId] });
+  await db.update(P).set({ approvalStatus: "approved", updatedAt: new Date() }).where(and(eq(P.campaignId, campaignId), eq(P.influencerId, influencerId)));
+  return { briefId: camp.briefId };
 }
 
 /** Give a campaign its brief, or take it off (null). Both must belong to the brand. */

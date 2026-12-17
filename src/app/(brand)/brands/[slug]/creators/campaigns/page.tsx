@@ -5,6 +5,7 @@ import { Bar } from "@/components/shell/parts";
 import { Icon } from "@/components/icon";
 import { linkedStudioBriefs, listKayCampaigns } from "@/lib/creators/kay";
 import { brandCampaigns } from "@/lib/creators/brand-view";
+import { NewCampaignButton } from "./new-button";
 
 export const metadata = { title: "Creator Campaigns" };
 export const instant = false;
@@ -30,12 +31,12 @@ export default async function CampaignsPage({ params }: PageProps<"/brands/[slug
               <h1 className="h2" style={{ fontWeight: 600 }}>Creator campaigns</h1>
               <span className="sm i3">{total ? `${total} campaign${total === 1 ? "" : "s"}` : "No campaigns yet"}</span>
             </div>
-            <Link className="btn dark" href={`${base}/campaigns/new`}>New campaign<Icon name="arrow-r" size={12} color="#fff" /></Link>
+            <NewCampaignButton slug={slug} label="New campaign" />
           </div>
           {!total ? (
             <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>
               <span className="sm i2">Nothing here yet</span>
-              <Link className="btn sm" href={`${base}/campaigns/new`}>Create the first one</Link>
+              <NewCampaignButton slug={slug} label="Create the first one" small />
             </div>
           ) : (
             <div className="card" style={{ overflow: "hidden" }}>

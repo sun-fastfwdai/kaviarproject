@@ -18,7 +18,7 @@ const leftLabel = (n: number) => (n < 0 ? `${-n} day${n === -1 ? "" : "s"} late`
 const MAX = 500 * 1024 * 1024;
 const PILL: Record<Send["status"], [string, string]> = { sent: ["New", "blue"], opened: ["New", "blue"], accepted: ["To film", "blue"], changes: ["Changes asked", "amber"], submitted: ["In review", "amber"], approved: ["Approved", "green"], declined: ["Declined", ""] };
 
-export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number | null }) {
+export function BriefScreen({ send, daysLeft, back = { href: "/creator", label: "Campaigns" } }: { send: Send; daysLeft: number | null; back?: { href: string; label: string } | null }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
@@ -74,7 +74,7 @@ export function BriefScreen({ send, daysLeft }: { send: Send; daysLeft: number |
 
   return (
     <>
-      <Link href="/creator" className="cr-back"><Icon name="chev-l" size={12} />Briefs</Link>
+      {back && <Link href={back.href} className="cr-back"><Icon name="chev-l" size={12} />{back.label}</Link>}
       <div className="row between g12" style={{ flexWrap: "wrap" }}>
         <div className="row g12" style={{ minWidth: 0 }}>
           <span className="cr-mark" style={send.ref?.tone ? { background: send.ref.tone } : undefined}>{send.brand.slice(0, 1).toUpperCase()}</span>

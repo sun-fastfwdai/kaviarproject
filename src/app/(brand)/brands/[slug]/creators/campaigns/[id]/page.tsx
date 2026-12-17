@@ -3,7 +3,7 @@ import { getBrand } from "@/lib/queries/brands";
 import { requireTeam } from "@/lib/auth";
 import { Bar } from "@/components/shell/parts";
 import { getKayBoard, listKayCampaigns } from "@/lib/creators/kay";
-import { listBriefs } from "@/lib/creators/data";
+import { campaignProducts, listBriefs } from "@/lib/creators/data";
 import { getCampaignBrief } from "@/lib/creators/form";
 import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
@@ -25,16 +25,17 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   await requireTeam();
   const brand = await getBrand(slug);
   const reply = typeof sp.reply === "string" && UUID.test(sp.reply) ? sp.reply : null;
-  const [board, all, replies, open, form, briefs] = await Promise.all([
+  const [board, all, replies, open, form, briefs, products] = await Promise.all([
     getKayBoard(brand.id, id),
     listKayCampaigns(brand.id),
     campaignWaiting(brand.id, id),
     reply ? campaignThread(brand.id, id, reply) : Promise.resolve(null),
     getCampaignBrief(brand.id, id),
     listBriefs(brand.id),
+    campaignProducts(brand.id),
   ]);
   if (!board) notFound();
-  const tab = (["brief", "people", "ops", "content", "performance"].includes(String(sp.tab)) ? sp.tab : "ops") as CampaignTab;
+  const tab = (["brief", "people", "ops", "content", "performance"].includes(String(sp.tab)) ? sp.tab : board.stage === "live" ? "ops" : "brief") as CampaignTab;
   const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : "sent";
   const waiting = new Set(replies.map((r) => r.id));
   const roster: PersonCard[] = board.people.map((person) => ({
@@ -60,7 +61,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         tab={tab}
         title={board.title}
         status={board.stage}
-        statusTone={board.stage === "complete" ? "green" : board.stage === "review" || board.stage === "content" ? "amber" : ""}
+        statusTone={board.stage === "live" || board.stage === "complete" ? "green" : board.stage === "review" || board.stage === "content" ? "amber" : ""}
         product={board.product}
         goal={board.goal}
         angle={board.offer}
@@ -68,7 +69,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         linked={board.brief ? { id: board.brief.id, title: board.brief.title } : null}
         briefs={briefs.map((b) => ({ id: b.id, title: b.title, product: b.product }))}
         due={board.due}
-        fee={usd(board.fee)}
+        feeLabel={board.fee == null ? "—" : `${usd(board.fee)} / video`}
         budget={usd(board.budget)}
         ships={board.ships}
         usage={board.brief?.usage ?? "ads"}
@@ -85,6 +86,10 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         stage={stage}
         roster={roster}
         form={form}
+        products={products}
+        weeks={form?.weeks ?? 4}
+        offer={board.budget == null && !board.product ? "" : form?.offer ?? ""}
+        fee={form?.fee ?? null}
       />
     </>
   );

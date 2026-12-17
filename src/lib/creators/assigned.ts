@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import type { SendStatus, ShipStatus, Shipping } from "./types";
+import type { BriefBody, SendStatus, ShipStatus, Shipping } from "./types";
 
 const BR = schema.creatorBriefs, S = schema.creatorSends, C = schema.creators;
 const shipOf = (ships: boolean, status: SendStatus, shipping: Shipping | null): ShipStatus | null => (!ships || status === "sent" || status === "opened" || status === "declined" ? null : shipping?.status ?? "preparing");
@@ -13,7 +13,29 @@ export type AssignedBrief = {
 /** A campaign the admin assigned this creator to, and the brief once one is assigned to that campaign. */
 export type MyCampaign = { id: string; title: string; brand: string; product: string | null; brief: AssignedBrief | null };
 
+export type MyCampaignDetail = {
+  id: string; title: string; brand: string; product: string | null;
+  goal: string; guidelines: string; offer: string; fee: number | null; currency: string; due: string | null; weeks: number | null;
+  brief: null | {
+    sendId: string | null; title: string; status: SendStatus | null;
+    goal: string; angle: string; hooks: string[]; dos: string[]; donts: string[]; caption: string;
+    shots: { see: string; say: string }[];
+    deliverables: { label: string; seconds: number; ratio: string }[];
+  };
+};
+
 type CampHit = { id: string; title: string; brand: string; product: string | null; briefId: string | null; at: Date };
+
+/** The campaign that owns this send, when the creator is on it. */
+export async function campaignOfSend(creatorId: string, sendId: string): Promise<string | null> {
+  const Camp = schema.kayCampaigns, KB = schema.kayCampaignBriefs;
+  const [row] = await db.select({ id: Camp.id }).from(S)
+    .innerJoin(KB, eq(KB.studioBriefId, S.briefId))
+    .innerJoin(Camp, eq(Camp.id, KB.campaignId))
+    .where(and(eq(S.id, sendId), eq(S.creatorId, creatorId), eq(Camp.status, "active")))
+    .limit(1);
+  return row?.id ?? null;
+}
 
 /** True when this send belongs to a brief an admin assigned to a live creator campaign. */
 export async function onAssignedCampaign(creatorId: string, sendId: string): Promise<boolean> {
@@ -76,4 +98,31 @@ export async function myCampaigns(creatorId: string): Promise<MyCampaign[]> {
       },
     };
   });
+}
+
+/** One assigned campaign, with the campaign brief and the creator brief when one is attached. */
+export async function myCampaign(creatorId: string, campaignId: string): Promise<MyCampaignDetail | null> {
+  const mine = await myCampaigns(creatorId);
+  const hit = mine.find((c) => c.id === campaignId);
+  if (!hit) return null;
+  const KB = schema.kayCampaignBriefs;
+  const [row] = await db.select({
+    objective: KB.objective, guidelines: KB.contentGuidelines, productInfo: KB.productInfo, timeline: KB.timeline, compensation: KB.compensation,
+    title: BR.title, body: BR.body,
+  }).from(KB).leftJoin(BR, eq(BR.id, KB.studioBriefId)).where(eq(KB.campaignId, campaignId)).limit(1);
+  const pay = row?.compensation as { fee?: number | null; offer?: string } | null;
+  const time = row?.timeline as { due?: string; weeks?: number } | null;
+  const body = row?.body as BriefBody | null;
+  const offer = pay?.offer === "paid" ? "Paid" : pay?.offer === "paid_affiliate" ? "Paid + affiliate" : pay?.offer === "gifted" ? "Gifted" : "";
+  return {
+    id: hit.id, title: hit.title, brand: hit.brand, product: hit.product || (row?.productInfo as { name?: string } | null)?.name || null,
+    goal: (row?.objective ?? "").trim(), guidelines: (row?.guidelines ?? "").trim(), offer, fee: hit.brief?.fee ?? pay?.fee ?? null, currency: hit.brief?.currency ?? "USD",
+    due: hit.brief?.due ?? time?.due ?? null, weeks: time?.weeks ?? null,
+    brief: body && row?.title ? {
+      sendId: hit.brief?.sendId ?? null, title: row.title, status: hit.brief?.status ?? null,
+      goal: body.goal, angle: body.angle, hooks: body.hooks.filter((h) => h.trim()), dos: body.dos.filter((d) => d.trim()), donts: body.donts.filter((d) => d.trim()), caption: body.caption,
+      shots: body.shots.filter((s) => s.see.trim() || s.say.trim()).map((s) => ({ see: s.see, say: s.say })),
+      deliverables: body.deliverables.map((d) => ({ label: d.label, seconds: d.seconds, ratio: d.ratio })),
+    } : null,
+  };
 }
