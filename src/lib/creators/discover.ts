@@ -2,21 +2,26 @@ import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { fpCompetitorAds, fpCredits, fpUsage, fpDiscover, fpReady, type FpAd } from "../research/foreplay";
+import { thAds, thReady, thVideos, type ThPage, type ThPost } from "../research/tikhub";
 import { getCompete } from "../seo/bench";
 import type { LibAd, RivalAds } from "../research/types";
 import type { BrandPortal } from "../db/schema";
 import { uniqueAds, type RefAd } from "./types";
 
 /**
- * Discover: competitor ads worth copying the idea of. Two places they come from, best first — the ad library Kaviar rents (every
- * advertiser, with the video), then the Meta Ad Library read Iris already made for this brand (words only). A new brand with neither
- * sees the longest-running ads in its own category. Nothing invented fills the gap.
+ * Discover: ads and videos worth copying the idea of, mixed on one wall. From the ad library Kaviar rents: the brand's competitors' ads
+ * (or, with none yet, the longest-running ads in its category), else the Meta Ad Library read Iris already made (words only). From
+ * TikTok: TikTok's own top ads, and the videos people are watching, for the same search. Nothing invented fills the gap.
  */
-export type Filters = { q?: string; format?: "video" | "image" | "carousel" | null; platform?: string | null; minDays?: number | null };
-/** Where the next ads come from: the next page of a search, or the next page of each competitor's ads. Null when there are no more. */
-export type More = { kind: "search"; cursor: string; q?: string } | { kind: "rivals"; page: number } | null;
-/** `topic`: no competitors yet, so these are the top ads for what the brand sells. */
-export type Found = { ads: RefAd[]; source: RefAd["source"]; credits: number | null; searched: boolean; more: More; connected: boolean; topic: string | null };
+/** "" everything; or only the ad library, TikTok's top ads, or TikTok videos. */
+export type Source = "" | "library" | "ttads" | "tt";
+export type Filters = { q?: string; format?: "video" | "image" | "carousel" | null; platform?: string | null; minDays?: number | null; source?: Source };
+type LibMore = { kind: "search"; cursor: string; q?: string } | { kind: "rivals"; page: number };
+/** Where the next ads come from, for each place that has more. Null when none has. */
+export type More = { lib?: LibMore; tta?: { page: number; q: string }; ttv?: { offset: number; q: string } } | null;
+type LibFound = { ads: RefAd[]; source: RefAd["source"]; credits: number | null; searched: boolean; more: LibMore | null; connected: boolean; topic: string | null };
+/** `topic`: no competitors yet, so these are the top ads for what the brand sells. `tiktok`: TikTok was asked too. */
+export type Found = Omit<LibFound, "more"> & { more: More; tiktok: boolean };
 type Brand = { id: string; name: string; category?: string | null; portal?: BrandPortal | null };
 
 const NOISE = /(^|\s)(retail|retailer|store|shop|multi-brand|brand|brands|b2b|distribution|wholesale|online|e-?commerce|dermatologist-led|&|and)(?=\s|$)/gi;
@@ -50,6 +55,16 @@ const match = (a: RefAd, f: Filters) =>
   (!f.format || a.format === f.format) && (!f.platform || !a.platforms.length || a.platforms.some((p) => p.toLowerCase().includes(f.platform!))) && (!f.minDays || (a.days ?? 0) >= f.minDays)
   && (!f.q || `${a.brand} ${a.text} ${a.headline ?? ""} ${a.transcript ?? ""} ${a.kinds.join(" ")}`.toLowerCase().includes(f.q.toLowerCase()));
 
+const fromTh = (p: ThPost): RefAd => ({
+  id: `tt-${p.id}`, brand: p.brand ?? (p.author ? `@${p.author}` : "TikTok ad"), text: p.text, headline: null, cta: null, format: "video", image: p.cover, video: p.video, transcript: null,
+  days: null, live: true, platforms: ["tiktok"], link: p.link, kinds: [p.ad ? "TikTok ad" : "TikTok"], hook: firstLine(p.text), source: "tiktok", stats: p.ad ? null : { views: p.views, likes: p.likes },
+});
+/** One from each list in turn, so the wall is mixed. */
+const deal = (lists: RefAd[][]) => { const out: RefAd[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]); return out; };
+/** TikTok has videos only, with no running time and no other platform. */
+const tiktokFits = (f: Filters) => (!f.format || f.format === "video") && (!f.platform || f.platform === "tiktok") && !f.minDays;
+const pageOf = (r: ThPage | null) => (r?.posts ?? []).map(fromTh);
+
 const left = async (fresh = false) => (await fpUsage(fresh).catch(() => null))?.left ?? fpCredits();
 const RIVALS = 5;
 /** One page of the competitors' ads: page 0 is each one's 30 longest-running, page 1 the 30 after those, and so on. */
@@ -60,7 +75,7 @@ async function rivalAds(brand: Brand, f: Filters, page: number): Promise<{ ads: 
   return { ads, more: page < 8 && sets.some((s) => s && s.next !== null) };
 }
 
-export async function discover(brand: Brand, f: Filters): Promise<Found> {
+async function library(brand: Brand, f: Filters): Promise<LibFound> {
   const q = f.q?.trim() ?? "";
   if (fpReady()) {
     if (q) {
@@ -85,13 +100,34 @@ export async function discover(brand: Brand, f: Filters): Promise<Found> {
   return { ads: [], source: "live", credits: null, searched: Boolean(q), more: null, connected: fpReady(), topic: null };
 }
 
-/** The ads after the ones already shown. Each new ad costs a credit; a page already read is kept and costs nothing. */
+export async function discover(brand: Brand, f: Filters): Promise<Found> {
+  const src = f.source ?? "", q = f.q?.trim() ?? "", tq = q || topicsOf(brand)[0] || "", tt = thReady() && tiktokFits(f) && Boolean(tq);
+  const [lib, ads, vids] = await Promise.all([
+    src === "" || src === "library" ? library(brand, f) : null,
+    tt && (src === "" || src === "ttads") ? thAds(brand.id, tq).catch(() => null) : null,
+    tt && (src === "" || src === "tt") ? thVideos(brand.id, tq).catch(() => null) : null,
+  ]);
+  const more: NonNullable<More> = { ...(lib?.more ? { lib: lib.more } : {}), ...(ads?.next ? { tta: { page: ads.next, q: tq } } : {}), ...(vids?.next != null ? { ttv: { offset: vids.next, q: tq } } : {}) };
+  return {
+    ads: uniqueAds(deal([lib?.ads ?? [], pageOf(ads), pageOf(vids)])), source: lib?.source ?? "tiktok", credits: lib?.credits ?? null, searched: Boolean(q),
+    more: Object.keys(more).length ? more : null, connected: Boolean(lib?.connected) || thReady(), topic: lib?.topic ?? null, tiktok: Boolean(ads || vids),
+  };
+}
+
+/** The ads after the ones already shown, from every place that has more. Ad library credits: each new ad costs one; a page already read is kept. */
 export async function discoverMore(brand: Brand, f: Filters, more: NonNullable<More>): Promise<{ ads: RefAd[]; more: More; credits: number | null } | null> {
+  const [lib, ads, vids] = await Promise.all([more.lib ? libraryMore(brand, f, more.lib) : null, more.tta ? thAds(brand.id, more.tta.q, more.tta.page).catch(() => null) : null, more.ttv ? thVideos(brand.id, more.ttv.q, more.ttv.offset).catch(() => null) : null]);
+  if (!lib && !ads && !vids) return null;
+  const next: NonNullable<More> = { ...(lib?.more ? { lib: lib.more } : {}), ...(ads?.next && more.tta ? { tta: { page: ads.next, q: more.tta.q } } : {}), ...(vids?.next != null && more.ttv ? { ttv: { offset: vids.next, q: more.ttv.q } } : {}) };
+  return { ads: uniqueAds(deal([lib?.ads ?? [], pageOf(ads), pageOf(vids)])), more: Object.keys(next).length ? next : null, credits: lib?.credits ?? null };
+}
+
+async function libraryMore(brand: Brand, f: Filters, more: LibMore): Promise<{ ads: RefAd[]; more: LibMore | null; credits: number | null } | null> {
   if (!fpReady()) return null;
   if (more.kind === "search") {
     const q = more.q ?? f.q?.trim() ?? "";
     const r = q ? await fpDiscover(brand.id, { q, format: f.format, platform: f.platform, minDays: f.minDays }, more.cursor) : null;
-    return r ? { ads: uniqueAds(r.ads.map(fromFp)), more: r.next ? { kind: "search", cursor: r.next } : null, credits: await left(true) } : null;
+    return r ? { ads: uniqueAds(r.ads.map(fromFp)), more: r.next ? { kind: "search", cursor: r.next, ...(more.q ? { q: more.q } : {}) } : null, credits: await left(true) } : null;
   }
   const r = await rivalAds(brand, f, more.page);
   return { ads: r.ads, more: r.more ? { kind: "rivals", page: more.page + 1 } : null, credits: await left(true) };

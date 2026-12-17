@@ -22,18 +22,22 @@ const url = z.string().url().startsWith("https://").max(2000).nullable();
 const Ad = z.object({
   id: z.string().min(1).max(120), fid: z.string().max(120).nullish(), brand: z.string().max(120), text: z.string().max(1200), headline: z.string().max(300).nullable(), cta: z.string().max(60).nullable(),
   format: z.enum(["image", "video", "carousel", "other"]), image: url, video: url, transcript: z.string().max(3200).nullable(), days: z.number().nullable(), live: z.boolean(),
-  platforms: z.array(z.string().max(30)).max(8), link: url, kinds: z.array(z.string().max(40)).max(6), hook: z.string().max(200).nullable(), source: z.enum(["live", "library", "sample"]), tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  platforms: z.array(z.string().max(30)).max(8), link: url, kinds: z.array(z.string().max(40)).max(6), hook: z.string().max(200).nullable(), source: z.enum(["live", "library", "sample", "tiktok"]), stats: z.object({ views: z.number().nonnegative().nullable(), likes: z.number().nonnegative().nullable() }).nullish(), tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   read: z.object({ emotions: z.array(z.string().max(30)).max(5), persona: z.string().max(60).nullable(), targeting: z.string().max(240).nullable(), category: z.string().max(80).nullable(), niches: z.array(z.string().max(40)).max(5), productAt: z.number().min(0).max(3600).nullable(), seconds: z.number().min(0).max(3600).nullable() }).nullish(),
 });
 
 const MoreIn = z.object({
-  f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable() }),
-  more: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400), q: z.string().max(40).optional() }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]),
+  f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable(), source: z.enum(["", "library", "ttads", "tt"]) }),
+  more: z.object({
+    lib: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400), q: z.string().max(40).optional() }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]).optional(),
+    tta: z.object({ page: z.number().int().min(1).max(10), q: z.string().min(1).max(80) }).optional(),
+    ttv: z.object({ offset: z.number().int().min(0).max(200), q: z.string().min(1).max(80) }).optional(),
+  }),
 });
 /** Discover › Show more: the next ads for the same search or the same competitors. */
-export async function moreAdsAction(slug: string, f: { q: string; format: string; platform: string; days: string }, more: NonNullable<More>): Promise<{ ads: RefAd[]; more: More; credits: number | null } | { error: string }> {
+export async function moreAdsAction(slug: string, f: { q: string; format: string; platform: string; days: string; source: string }, more: NonNullable<More>): Promise<{ ads: RefAd[]; more: More; credits: number | null } | { error: string }> {
   const { brand } = await ctx(slug);
-  const p = MoreIn.safeParse({ f: { q: f.q.trim(), format: f.format || null, platform: f.platform || null, minDays: Number(f.days) || null }, more });
+  const p = MoreIn.safeParse({ f: { q: f.q.trim(), format: f.format || null, platform: f.platform || null, minDays: Number(f.days) || null, source: f.source ?? "" }, more });
   if (!p.success) return { error: "Couldn’t load more ads." };
   const r = await discoverMore(brand, p.data.f, p.data.more).catch(() => null);
   return r ?? { error: "Couldn’t load more ads. Try again." };
