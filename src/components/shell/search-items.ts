@@ -1,6 +1,6 @@
 import type { SearchItem } from "./search";
 
-const PAGES: [string, string][] = [["Overview", ""], ["Brand · Shopify Brand", "/brand"], ["Brand · Shopify Assets", "/assets"], ["Today", "/today"], ["Campaigns", "/campaigns"], ["Campaigns · New campaign", "/campaigns/new"],
+const PAGES: [string, string][] = [["Overview", ""], ["Shopify · Shopify Brand", "/brand"], ["Shopify · Shopify Assets", "/assets"], ["TikTok Shop", "/tiktok"], ["Today", "/today"], ["Campaigns", "/campaigns"], ["Campaigns · New campaign", "/campaigns/new"],
   ["Campaigns · Running ads", "/performance"], ["Campaigns · Meta Ads data", "/meta"], ["Campaigns · Audience test", "/audience"], ["Campaigns · Run ads", "/run"],
   ["Creators · Creative Studio", "/creators"], ["Creators · Discover", "/creators"], ["Creators · Boards", "/creators/boards"], ["Creators · Briefs", "/creators/briefs"], ["Creators · Creator Campaigns", "/creators/campaigns"], ["Creators · Creator Pool", "/creators/roster"], ["Creators · Content Library", "/creators/content"],
   ["Store · Health: SEO, AI search, speed", "/seo"], ["Store · Inventory", "/inventory"], ["Store · Orders & products", "/shopify"],
@@ -9,7 +9,7 @@ const PAGES: [string, string][] = [["Overview", ""], ["Brand · Shopify Brand", 
 
 export function searchItems(brands: { slug: string; name: string; category: string | null }[], current?: { slug: string; name: string; storeBuilder?: boolean; onlineRetail?: boolean }, team = false): SearchItem[] {
   const out: SearchItem[] = [];
-  const extra: [string, string][] = [...(current?.storeBuilder ? [["Store builder", "/store"] as [string, string]] : []), ...(current?.onlineRetail ? [["Brand · Line sheet", "/retail/linesheet"] as [string, string]] : [])];
+  const extra: [string, string][] = [...(current?.storeBuilder ? [["Store builder", "/store"] as [string, string]] : []), ...(current?.onlineRetail ? [["Shopify · Line sheet", "/retail/linesheet"] as [string, string]] : [])];
   if (current) for (const [label, path] of [...PAGES, ...extra]) out.push({ group: current.name, label, href: `/brands/${current.slug}${path}` });
   for (const b of brands) out.push({ group: "Brands", label: b.name, sub: b.category ?? undefined, href: `/brands/${b.slug}` });
   // Every brand's pages too, so “running” finds “Jmella · Campaigns · Running ads” from anywhere.
