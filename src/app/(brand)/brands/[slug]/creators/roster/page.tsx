@@ -22,6 +22,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<"/b
   const country = typeof sp.country === "string" ? sp.country : "";
   const category = typeof sp.category === "string" ? sp.category : "";
   const size = typeof sp.size === "string" ? sp.size : "";
+  const list = sp.view === "list";
   const email = sp.email === "1";
   const page = Math.max(1, Number(sp.page) || 1);
   const brand = await getBrand(slug);
@@ -29,7 +30,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<"/b
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Creator Pool" }]} />
-      <RosterView slug={slug} pool={pool} source={source} sources={choices} q={q} tag={tag} email={email} country={country} category={category} size={size} />
+      <RosterView slug={slug} pool={pool} source={source} sources={choices} q={q} tag={tag} email={email} country={country} category={category} size={size} list={list} />
     </>
   );
 }

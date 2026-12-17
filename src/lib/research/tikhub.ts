@@ -21,7 +21,13 @@ async function call(path: string, query: Record<string, string | number>, body?:
   const k = key();
   if (!k) return null;
   const q = new URLSearchParams(Object.entries(query).map(([a, b]) => [a, String(b)]));
-  const r = await fetch(`${API}${path}${q.size ? `?${q}` : ""}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { Authorization: `Bearer ${k}`, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) }, cache: "no-store", signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  let r: Response | null = null;
+  // TikHub refuses a burst of calls (a page of creators' pictures is one): wait a little and ask again.
+  for (let n = 0; n < 4; n++) {
+    if (n) await new Promise((ok) => setTimeout(ok, 500 * 2 ** n + Math.random() * 700));
+    r = await fetch(`${API}${path}${q.size ? `?${q}` : ""}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { Authorization: `Bearer ${k}`, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) }, cache: "no-store", signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    if (r && r.status !== 429 && r.status < 500) break;
+  }
   if (!r?.ok) { if (r) console.error("tikhub", path, r.status); return null; }
   const j = (await r.json().catch(() => null)) as { code?: number; data?: unknown } | null;
   return j?.code === 200 ? j.data ?? null : null;
@@ -113,11 +119,11 @@ export async function thLatest(brandId: string, handle: string): Promise<ThPost[
   if (!thReady() || !HANDLE.test(handle)) return null;
   const r = await kept(brandId, `tikhub:u:${handle.toLowerCase()}`, async () => {
     const d = (await call("/api/v1/tiktok/app/v3/fetch_user_post_videos", { unique_id: handle, count: 9, sort_type: 0 })) as { aweme_list?: Aweme[] } | null;
-    return d ? { at: new Date().toISOString(), posts: (d.aweme_list ?? []).map(fromAweme).filter((p): p is ThPost => Boolean(p?.cover)).slice(0, 9), next: null } : null;
+    return d ? { at: new Date().toISOString(), posts: (d.aweme_list ?? []).map(fromAweme).filter((p): p is ThPost => Boolean(p && (p.cover || p.video))).slice(0, 9), next: null } : null;
   });
   return r?.posts ?? null;
 }
-/** A creator's picture: the address we already have while it still works, else a fresh one from their profile. */
+/** A creator's picture: the address we already have while it still works, else a fresh one from their profile. Throws when TikHub could not be reached. */
 export async function thPhoto(handle: string, known: string | null): Promise<{ type: string; bytes: ArrayBuffer } | null> {
   const get = async (address: string | null) => {
     let u: URL; try { u = new URL(address ?? ""); } catch { return null; }
@@ -130,5 +136,6 @@ export async function thPhoto(handle: string, known: string | null): Promise<{ t
   const had = await get(known);
   if (had || !HANDLE.test(handle)) return had;
   const d = (await call("/api/v1/tiktok/app/v3/handler_user_profile", { unique_id: handle })) as { user?: { avatar_medium?: unknown; avatar_larger?: unknown } } | null;
+  if (!d) throw new Error("TikHub did not answer"); // not the same as having no picture
   return get(first(d?.user?.avatar_medium) ?? first(d?.user?.avatar_larger));
 }

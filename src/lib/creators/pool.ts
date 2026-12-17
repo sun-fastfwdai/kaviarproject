@@ -188,7 +188,7 @@ async function browseExternal(source: "crawl" | "affiliate", o: { q: string; tag
   const listed = await pool.query<OwnAccount & AffAccount & { following: number | null; videos: number | null; engagement_rate: number | null; city: string | null; metro: string | null; revenue: string | null; bio: string | null; hearts: number | null; verified: boolean | null; views: number | null }>(
     source === "crawl"
       ? `SELECT username, name, email, followers, following, videos, engagement_rate, city, metro, region, is_ugc, is_beauty, bio, hearts::float8 AS hearts, verified FROM tiktok_accounts ${clause} ORDER BY (is_ugc OR is_beauty) DESC, (email IS NOT NULL AND btrim(email) <> '') DESC, followers DESC LIMIT ${POOL_PAGE} OFFSET ${offset}`
-      : `SELECT creator_id, username, nickname, email, followers, region, level, revenue::text AS revenue, content_views::float8 AS views FROM tiktok_kalodata_creators ${clause} ORDER BY revenue DESC NULLS LAST, followers DESC NULLS LAST LIMIT ${POOL_PAGE} OFFSET ${offset}`,
+      : `SELECT creator_id, username, nickname, email, followers, region, level, revenue::text AS revenue, content_views::float8 AS views FROM tiktok_kalodata_creators ${clause} ORDER BY tiktok_kalodata_creators.revenue DESC NULLS LAST, followers DESC NULLS LAST LIMIT ${POOL_PAGE} OFFSET ${offset}`,
     params,
   );
   const place = (r: { city?: string | null; metro?: string | null; region?: string | null }) => [r.city, r.metro, r.region].map((s) => s?.trim()).filter(Boolean).join(", ") || null;

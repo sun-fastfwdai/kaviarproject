@@ -22,7 +22,7 @@ const SOURCE_LABEL: Record<PoolSource, string> = { crawl: "Own", affiliate: "Aff
 const CRAWL_TAGS = [{ value: "", label: "Any" }, { value: "ugc", label: "UGC" }, { value: "beauty", label: "Beauty" }, { value: "other", label: "Other" }];
 const LEVELS = [{ value: "", label: "Any" }, ...Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: `L${n}` }))];
 
-export function RosterView({ slug, pool, source, sources, q, tag, email, country, category, size }: { slug: string; pool: PoolBrowse; source: PoolSource; sources: PoolSource[]; q: string; tag: string; email: boolean; country: string; category: string; size: string }) {
+export function RosterView({ slug, pool, source, sources, q, tag, email, country, category, size, list }: { slug: string; pool: PoolBrowse; source: PoolSource; sources: PoolSource[]; q: string; tag: string; email: boolean; country: string; category: string; size: string; list: boolean }) {
   const router = useRouter();
   const creators = pool.rows;
   const [draft, setDraft] = useState(q);
@@ -39,6 +39,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
     if (country) p.set("country", country);
     if (category) p.set("category", category);
     if (size) p.set("size", size);
+    if (list) p.set("view", "list");
     if (email) p.set("email", "1");
     if (page > 1) p.set("page", String(page));
     return `/brands/${slug}/creators/roster?${p}`;
@@ -58,7 +59,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
   const [reset, setReset] = useState<{ c: CreatorRow; made?: { email: string; password: string } } | null>(null);
   const makeLogin = () => start(async () => { if (!reset) return; setErr(null); const r = await resetLoginAction(slug, reset.c.id); if ("error" in r) setErr(r.error); else setReset({ c: reset.c, made: r }); });
   const [v, setV] = useState({ name: "", email: "", niche: "", country: "", instagram: "", tiktok: "" });
-  const go = (next: { source?: PoolSource; q?: string; tag?: string; email?: boolean; country?: string; category?: string; size?: string; page?: number }) => {
+  const go = (next: { source?: PoolSource; q?: string; tag?: string; email?: boolean; country?: string; category?: string; size?: string; list?: boolean; page?: number }) => {
     const p = new URLSearchParams();
     p.set("source", next.source ?? source);
     const query = (next.q !== undefined ? next.q : q).trim();
@@ -72,6 +73,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
     if (where) p.set("country", where);
     if (kind) p.set("category", kind);
     if (next.size ?? size) p.set("size", next.size ?? size);
+    if (next.list ?? list) p.set("view", "list");
     if (hasEmail) p.set("email", "1");
     if (page > 1) p.set("page", String(page));
     router.push(`/brands/${slug}/creators/roster?${p}`);
@@ -96,7 +98,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
             {sources.length > 1 && (
               <span className="seg" role="tablist" aria-label="Creator database">
                 {sources.map((s) => (
-                  <Link key={s} href={`/brands/${slug}/creators/roster?source=${s}`} role="tab" aria-selected={source === s} className={`o${source === s ? " on" : ""}`}>{SOURCE_LABEL[s]}</Link>
+                  <Link key={s} href={`/brands/${slug}/creators/roster?source=${s}${list ? "&view=list" : ""}`} role="tab" aria-selected={source === s} className={`o${source === s ? " on" : ""}`}>{SOURCE_LABEL[s]}</Link>
                 ))}
               </span>
             )}
@@ -112,8 +114,12 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
             {source !== "roster" && <Select size="sm" variant="chip" label="Followers" prefix="Followers" value={size} onChange={(v) => go({ size: v })} items={[{ value: "", label: "Any" }, { value: "nano", label: "1K to 10K" }, { value: "micro", label: "10K to 100K" }, { value: "mid", label: "100K to 1M" }, { value: "big", label: "1M+" }]} />}
             <Select size="sm" variant="chip" label="Email" prefix="Email" value={email ? "1" : ""} onChange={(v) => go({ email: v === "1" })} items={[{ value: "", label: "Any" }, { value: "1", label: "Has email" }]} />
             <button type="submit" className="btn sm">Search</button>
+            {source !== "roster" && (
+              <span className="seg" role="group" aria-label="View" style={{ marginLeft: "auto" }}>
+                {([[false, "squares", "Cards"], [true, "rows", "List"]] as const).map(([on, icon, label]) => <button key={label} type="button" className={`o${list === on ? " on" : ""}`} aria-pressed={list === on} aria-label={label} title={label} onClick={() => { if (list !== on) go({ list: on, page: pool.page }); }}><Icon name={icon} size={14} /></button>)}
+              </span>)}
           </form>
-          {source !== "roster" ? (
+          {source !== "roster" && list ? <PeopleList rows={creators} aff={source === "affiliate"} onOpen={open} /> : source !== "roster" ? (
             <div style={{ padding: 14, background: "var(--tray)" }}>
               {!creators.length && <div className="sm i2" style={{ padding: "36px 16px", textAlign: "center" }}>No creators match</div>}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 12 }}>{creators.map((c, i) => <ProfileCard key={c.id} c={c} hue={HUES[i % HUES.length]} onOpen={() => open(c)} />)}</div>
@@ -271,13 +277,36 @@ function Drawer({ photo, title, sub, onClose, children, footer }: { photo: React
 const rate = (n: number | null | undefined) => (n != null && n >= 0 ? `${n.toFixed(n >= 10 ? 0 : 1)}%` : null); // the crawl has a few impossible negative rates
 const usd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n)}`);
 
-/** A creator's TikTok picture, over their initials: the initials show until it loads, or when there is none. */
+/** A creator's TikTok picture, over their initials: the initials show until it loads, or when there is none. A busy TikTok is asked twice more. */
 function Photo({ handle, name, size, hue = HUES[0] }: { handle?: string; name: string; size: number; hue?: string }) {
+  const [tries, setTries] = useState(0);
   return (
     <span style={{ position: "relative", width: size, height: size, borderRadius: 99, background: hue, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", fontSize: size * 0.34, fontWeight: 600 }}>
       {initials(name)}
-      {handle && <img src={`/api/pool-photo/${encodeURIComponent(handle)}`} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
+      {handle && tries < 3 && <img key={tries} src={`/api/pool-photo/${encodeURIComponent(handle)}?v=${2 + tries}`} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; setTimeout(() => setTries((n) => n + 1), 2500 * (tries + 1)); }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
     </span>);
+}
+const PEOPLE = "minmax(230px, 2fr) 120px minmax(110px, 1fr) 90px 100px 100px 80px minmax(170px, 1.4fr)";
+/** The same people as rows, to compare them quickly. */
+function PeopleList({ rows, aff, onOpen }: { rows: CreatorRow[]; aff: boolean; onOpen: (c: CreatorRow) => void }) {
+  const heads = aff ? ["Creator", "Level", "Country", "Followers", "30-day sales", "Views", "", "Email"] : ["Creator", "Niche", "Location", "Followers", "Likes", "Engagement", "Videos", "Email"];
+  const num = (v: string | null | undefined) => <span className="sm tnum i1" style={{ textAlign: "right" }}>{v ?? "—"}</span>;
+  return (
+    <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1040 }}>
+      <div style={{ display: "grid", gridTemplateColumns: PEOPLE, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>{heads.map((h, i) => <span key={i} className="xs i3" style={{ textAlign: i >= 3 && i < 7 ? "right" : "left", paddingLeft: i === 7 ? 14 : 0 }}>{h}</span>)}</div>
+      {!rows.length && <div className="sm i2" style={{ padding: "36px 16px", textAlign: "center" }}>No creators match</div>}
+      {rows.map((c, i) => { const h = c.handles[0]; return (
+        <div key={c.id} className="hv" role="button" tabIndex={0} onClick={() => onOpen(c)} onKeyDown={(e) => { if (e.key === "Enter") onOpen(c); }} style={{ display: "grid", gridTemplateColumns: PEOPLE, gap: 10, padding: "0 12px", minHeight: 56, alignItems: "center", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
+          <span className="row g10" style={{ minWidth: 0 }}><Photo handle={h?.handle} name={c.name} size={36} hue={HUES[i % HUES.length]} /><span className="col" style={{ minWidth: 0 }}><span className="row g4" style={{ minWidth: 0 }}><span className="sm w5 i1 ell">{c.name}</span>{c.verified && <Icon name="seal-check" size={13} color="#3B7DD8" weight="fill" />}</span><span className="xs i3 ell">{h ? `@${h.handle}` : ""}</span></span></span>
+          <span className="sm i2 ell">{c.niche ?? "—"}</span>
+          <span className="sm i2 ell">{c.place || c.country || "—"}</span>
+          {num(h ? followersShort(h.followers) : null)}
+          {num(aff ? (c.rate != null ? usd(c.rate) : null) : c.hearts != null ? followersShort(c.hearts) : null)}
+          {num(aff ? (c.views != null ? followersShort(c.views) : null) : rate(c.engagement))}
+          {aff ? <span /> : num(c.videos != null ? c.videos.toLocaleString("en-US") : null)}
+          <span className="sm i2 ell" style={{ paddingLeft: 14 }}>{c.email || "—"}</span>
+        </div>); })}
+    </div></div>);
 }
 function Facts({ list }: { list: [string, string | null][] }) {
   const has = list.filter((f): f is [string, string] => Boolean(f[1]));
@@ -302,7 +331,7 @@ function ProfileCard({ c, hue, onOpen }: { c: CreatorRow; hue: string; onOpen: (
     </button>);
 }
 
-type Clip = { id: string; cover: string; link: string; views: number | null; likes: number | null };
+type Clip = { id: string; cover: string | null; video: string | null; link: string; views: number | null; likes: number | null };
 /** Their newest videos, each with its views. */
 function Latest({ slug, handle }: { slug: string; handle: string }) {
   const [clips, setClips] = useState<Clip[] | null>(null);
@@ -314,7 +343,7 @@ function Latest({ slug, handle }: { slug: string; handle: string }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
         {clips ? clips.map((v) => (
           <a key={v.id} className="as-card" href={v.link} target="_blank" rel="noreferrer" aria-label="Open on TikTok" style={{ aspectRatio: "3 / 4", borderRadius: 10 }}>
-            <img src={v.cover} alt="" loading="lazy" />
+            {v.cover ? <img src={v.cover} alt="" loading="lazy" /> : <video src={`${v.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
             {v.views != null && <span className="as-seen" style={{ padding: "28px 8px 7px", fontSize: 11.5 }}><span><Icon name="play" size={10} color="#fff" weight="fill" />{followersShort(v.views)}</span></span>}
           </a>)) : Array.from({ length: 6 }, (_, i) => <span key={i} style={{ aspectRatio: "3 / 4", borderRadius: 10, background: "var(--tray-2)" }} />)}
       </div>

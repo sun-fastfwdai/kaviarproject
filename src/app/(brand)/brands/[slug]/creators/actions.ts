@@ -206,9 +206,9 @@ export async function poolDetailAction(id: string) {
   return row ?? { error: "That creator isn’t in this list." };
 }
 /** The creator's newest TikTok videos, for their profile. */
-export async function poolVideosAction(slug: string, handle: string): Promise<{ id: string; cover: string; link: string; views: number | null; likes: number | null }[]> {
+export async function poolVideosAction(slug: string, handle: string): Promise<{ id: string; cover: string | null; video: string | null; link: string; views: number | null; likes: number | null }[]> {
   const { brand } = await ctx(slug);
-  return ((await thLatest(brand.id, handle).catch(() => null)) ?? []).map((p) => ({ id: p.id, cover: p.cover!, link: p.link, views: p.views, likes: p.likes }));
+  return ((await thLatest(brand.id, handle).catch(() => null)) ?? []).map((p) => ({ id: p.id, cover: p.cover, video: p.video, link: p.link, views: p.views, likes: p.likes }));
 }
 
 export async function sendAction(slug: string, id: string, creatorIds: string[]): Promise<{ sent: Sent[] } | { error: string }> {
