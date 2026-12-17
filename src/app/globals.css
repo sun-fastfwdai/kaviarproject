@@ -264,6 +264,9 @@ a.lnk:hover { color: var(--ink) !important; }
 .as-card:hover img { transform: scale(1.02); }
 .as-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .as-foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 48px 12px 12px; background: linear-gradient(to top, rgba(10,10,10,.55), rgba(10,10,10,0)); opacity: 0; transition: opacity .16s ease; }
+/* What an ad or video has done, over the bottom of its picture. */
+.as-seen { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 44px 12px 11px; background: linear-gradient(to top, rgba(10,10,10,.8), rgba(10,10,10,.35) 45%, rgba(10,10,10,0)); color: #fff; font-size: 12.5px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.as-seen > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .as-go { display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 500; }
 .as-card:hover .as-foot, .as-card:focus-visible .as-foot { opacity: 1; }
 @media (hover: none) { .as-foot { display: none; } }
@@ -323,6 +326,7 @@ details > summary::-webkit-details-marker { display: none; }
 .modal-ic { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .modal-b { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .modal-f { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.scrim.fx .modal-f { position: sticky; bottom: 0; z-index: 2; background: inherit; }
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 190px; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(18,18,18,0.12); display: flex; flex-direction: column; }
 .menu button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: 13px; color: var(--ink-2); text-align: left; }
 .menu button:hover { background: var(--tray); color: var(--ink); }

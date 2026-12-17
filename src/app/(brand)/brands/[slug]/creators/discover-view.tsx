@@ -21,29 +21,42 @@ export function Platforms({ list, size = 16 }: { list: string[]; size?: number }
   return known.length ? <span className="row g4">{known.map((p) => <SocialMark key={p} platform={p} size={size} />)}</span> : null;
 }
 
-/** One ad on the wall: its picture at the shape it was made in, then who ran it and for how long. */
-const SHAPES = ["4 / 5", "3 / 4", "9 / 14", "1 / 1"];
+/** 1,234,567 → 1.2M */
+const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n));
+const seed = (id: string) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
+/** TikTok videos are all one shape, so the wall crops them to a few, the same one for the same video. The video itself plays whole. */
+const CROPS = [[9, 16], [4, 5], [2, 3], [1, 1], [9, 14], [3, 4]], SHAPES = ["4 / 5", "3 / 4", "9 / 14", "1 / 1"];
+const cropOf = (id: string) => CROPS[seed(id) % CROPS.length];
+const tallOf = (ad: RefAd) => (ad.source === "tiktok" ? cropOf(ad.id)[1] / cropOf(ad.id)[0] : ad.format === "video" ? 1.5 : 1.15);
+/** What we know it did: a TikTok video's views and likes; for an ad, how long it has run (the ad library has no view counts). */
+function Seen({ ad }: { ad: RefAd }) {
+  const v = ad.stats?.views, l = ad.stats?.likes, play = ad.format === "video" && <Icon name="play" size={12} color="#fff" weight="fill" />;
+  if (v == null && l == null && ad.days == null && !play) return null;
+  return (
+    <span className="as-seen">
+      {v != null ? <span title="Views">{play}{count(v)}</span> : ad.days != null ? <span title="Running">{play}{daysLabel(ad.days)}</span> : play}
+      {l != null && <span title="Likes"><Icon name="heart" size={12} color="#fff" weight="fill" />{count(l)}</span>}
+    </span>);
+}
+/** One ad or video on the wall: its picture, what it did, and who made it. */
 function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () => void }) {
   const [bad, setBad] = useState(false);
   const [noFrame, setNoFrame] = useState(false);
   const pic = Boolean(ad.image) && !bad, frame = !pic && Boolean(ad.video) && !noFrame, // a video with no thumbnail shows its own first frame
-    media = { width: "100%", height: "auto", minHeight: 140, maxHeight: 460, objectFit: "cover", display: "block" } as const, kind = ad.kinds.length ? ad.kinds.join(" · ") : ad.format === "other" ? "Ad" : ad.format[0].toUpperCase() + ad.format.slice(1);
+    media = ad.source === "tiktok" ? { width: "100%", height: "auto", aspectRatio: cropOf(ad.id).join(" / "), objectFit: "cover", objectPosition: "50% 35%", display: "block" } as const
+      : { width: "100%", height: "auto", minHeight: 140, maxHeight: 460, objectFit: "cover", display: "block" } as const;
   return (
     <div className="col g4">
       <button type="button" className="as-card" onClick={onOpen} aria-label={`Open ${ad.brand || "ad"}`}>
         {pic ? <img src={ad.image!} alt="" loading="lazy" onError={() => setBad(true)} style={media} />
           : frame ? <video src={`${ad.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} onError={() => setNoFrame(true)} style={media} />
-          : <AdFace ad={ad} radius={0} ratio={SHAPES[[...ad.id].reduce((n, c) => n + c.charCodeAt(0), 0) % SHAPES.length]} />}
-        {(pic || frame) && ad.format === "video" && <span style={{ position: "absolute", left: 10, bottom: 10, width: 28, height: 28, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
+          : <AdFace ad={ad} radius={0} ratio={SHAPES[seed(ad.id) % SHAPES.length]} />}
+        {(pic || frame) && <Seen ad={ad} />}
         {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
       </button>
-      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || ad.hook || ad.headline || "Ad"}</span>{ad.stats?.views != null ? <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{count(ad.stats.views)} views</span> : ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}</span>
-      <span className="row g6"><span className="xs i3 ell fill">{kind}</span><Platforms list={ad.platforms} size={14} /></span>
+      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || ad.hook || ad.headline || "Ad"}</span>{!(pic || frame) && ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}<Platforms list={ad.platforms} size={14} /></span>
     </div>);
 }
-
-/** 1,234,567 → 1.2M */
-const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n));
 
 const STEP = 60; // ads put on the wall at a time
 let refocus = false; // the search box was emptied: the list reloads, and the box keeps the cursor
@@ -111,7 +124,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Discover</h1>
             <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
-              {([[String(ads.length), tiktok ? "ads and videos" : "ads"], [String(long), "running 3 months+"], [String(saved.length + Object.keys(kept).filter((k) => !saved.includes(k)).length), "saved"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
+              {([[String(ads.length), filters.source === "tt" ? "videos" : tiktok ? "ads and videos" : "ads"], ...(filters.source === "tt" ? [] : [[String(long), "running 3 months+"]]), [String(saved.length + Object.keys(kept).filter((k) => !saved.includes(k)).length), "saved"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
                 <span key={l} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{v}</span><span className="xs i3">{l}</span></span>))}
             </div>
           </div>
@@ -124,16 +137,18 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
           <form onSubmit={(e) => { e.preventDefault(); go({}); }} className="row g8">
             <label className="input sm" style={{ width: 260 }}><Icon name="search" size={13} color="#8B8883" /><input ref={box} value={q} onChange={(e) => typed(e.target.value)} placeholder="Search ads: serum, before and after…" aria-label="Search ads" /></label>
           </form>
-          <Select size="sm" variant="chip" label="Source" prefix="Source" value={filters.source} onChange={(v) => go({ source: v })} items={[{ value: "", label: "All" }, { value: "library", label: "Ad library" }, { value: "ttads", label: "TikTok ads" }, { value: "tt", label: "TikTok videos" }]} />
-          <Select size="sm" variant="chip" label="Format" prefix="Format" value={filters.format} onChange={(v) => go({ format: v })} items={[{ value: "", label: "Any" }, { value: "video", label: "Video" }, { value: "image", label: "Image" }, { value: "carousel", label: "Carousel" }]} />
-          <Select size="sm" variant="chip" label="Platform" prefix="Platform" value={filters.platform} onChange={(v) => go({ platform: v })} items={[{ value: "", label: "Any" }, { value: "instagram", label: "Instagram" }, { value: "tiktok", label: "TikTok" }, { value: "facebook", label: "Facebook" }]} />
-          <Select size="sm" variant="chip" label="Running" prefix="Running" value={filters.days} onChange={(v) => go({ days: v })} items={[{ value: "", label: "Any time" }, { value: "30", label: "30 days+" }, { value: "90", label: "3 months+" }, { value: "180", label: "6 months+" }]} />
+          <Select size="sm" variant="chip" label="Source" prefix="Source" value={filters.source} onChange={(v) => go(v === "tt" ? { source: v, format: "", platform: "", days: "" } : { source: v })} items={[{ value: "", label: "All" }, { value: "library", label: "Ads" }, { value: "tt", label: "TikTok videos" }]} />
+          {filters.source !== "tt" && <>
+            <Select size="sm" variant="chip" label="Format" prefix="Format" value={filters.format} onChange={(v) => go({ format: v })} items={[{ value: "", label: "Any" }, { value: "video", label: "Video" }, { value: "image", label: "Image" }, { value: "carousel", label: "Carousel" }]} />
+            <Select size="sm" variant="chip" label="Platform" prefix="Platform" value={filters.platform} onChange={(v) => go({ platform: v })} items={[{ value: "", label: "Any" }, { value: "instagram", label: "Instagram" }, { value: "tiktok", label: "TikTok" }, { value: "facebook", label: "Facebook" }]} />
+            <Select size="sm" variant="chip" label="Running" prefix="Running" value={filters.days} onChange={(v) => go({ days: v })} items={[{ value: "", label: "Any time" }, { value: "30", label: "30 days+" }, { value: "90", label: "3 months+" }, { value: "180", label: "6 months+" }]} />
+          </>}
           {(filters.q || filters.format || filters.platform || filters.days || filters.source) && <button type="button" className="btn quiet sm" onClick={() => { setQ(""); router.push(base); }}>Clear</button>}
         </div>
 
         {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>{filters.q || filters.format || filters.platform || filters.days || filters.source ? <><span className="sm i2">No ads match</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></> : <><span className="sm i2">No ads yet</span><span className="xs i3">Add this brand’s competitors, or search.</span><Link className="btn sm" href={`/brands/${slug}/competitors`} style={{ marginTop: 6 }}><Icon name="plus" size={13} />Add competitors</Link></>}</div> : (
           <>
-            <Masonry items={ads.slice(0, shown)} id={(a) => a.id} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
+            <Masonry items={ads.slice(0, shown)} id={(a) => a.id} tall={tallOf} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
             {(shown < ads.length || more) && (
               <div className="col g8" style={{ alignItems: "center", paddingTop: 8 }}>
                 {moreErr && <div className="notice red" role="alert">{moreErr}</div>}
@@ -155,7 +170,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
               {open.hook && <div className="col g4"><span className="xs i3">Opens with</span><span className="i1" style={{ fontSize: 16, lineHeight: "22px", fontWeight: 500 }}>{open.hook}</span></div>}
               <ReadFacts read={open.read} />
               {open.transcript && <div className="col g6"><span className="xs i3">What it says</span><Said transcript={open.transcript} /></div>}
-              {open.text && <div className="col g4"><span className="xs i3">Caption</span><span className="sm i2" style={{ lineHeight: "20px" }}>{open.text}</span></div>}
+              {open.text && <div className="col g4"><span className="xs i3">Caption</span><span className="sm i2" style={{ lineHeight: "20px", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{open.text}</span></div>}
               <div className="row g8" style={{ flexWrap: "wrap" }}><Platforms list={open.platforms} size={20} />{open.cta && <span className="pill" style={{ height: 22 }}>{open.cta}</span>}{open.source === "sample" && <span className="pill" style={{ height: 22 }}>Sample</span>}{open.source === "tiktok" && open.link && <a className="btn sm" href={open.link} target="_blank" rel="noreferrer">Open on TikTok<Icon name="arrow-ur" size={12} /></a>}</div>
               {err && <div className="notice red" role="alert">{err}</div>}
             </div>

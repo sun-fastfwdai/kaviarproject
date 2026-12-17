@@ -15,7 +15,7 @@ export default async function StudioPage({ params, searchParams }: PageProps<"/b
   await requireTeam();
   const brand = await getBrand(slug);
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const f = { q: one(sp.q).slice(0, 80), format: (["video", "image", "carousel"].includes(one(sp.format)) ? one(sp.format) : null) as "video" | "image" | "carousel" | null, platform: one(sp.platform) || null, minDays: Number(one(sp.days)) || null, source: (["library", "ttads", "tt"].includes(one(sp.source)) ? one(sp.source) : "") as Source };
+  const f = { q: one(sp.q).slice(0, 80), format: (["video", "image", "carousel"].includes(one(sp.format)) ? one(sp.format) : null) as "video" | "image" | "carousel" | null, platform: one(sp.platform) || null, minDays: Number(one(sp.days)) || null, source: (["library", "tt"].includes(one(sp.source)) ? one(sp.source) : "") as Source };
   const [found, saved] = await Promise.all([discover(brand, f), savedIds(brand.id)]);
   return (
     <>

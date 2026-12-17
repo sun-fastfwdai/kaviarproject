@@ -27,10 +27,9 @@ const Ad = z.object({
 });
 
 const MoreIn = z.object({
-  f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable(), source: z.enum(["", "library", "ttads", "tt"]) }),
+  f: z.object({ q: z.string().max(80), format: z.enum(["video", "image", "carousel"]).nullable(), platform: z.string().max(30).nullable(), minDays: z.number().int().min(0).max(3650).nullable(), source: z.enum(["", "library", "tt"]) }),
   more: z.object({
     lib: z.union([z.object({ kind: z.literal("search"), cursor: z.string().min(1).max(400), q: z.string().max(40).optional() }), z.object({ kind: z.literal("rivals"), page: z.number().int().min(1).max(8) })]).optional(),
-    tta: z.object({ page: z.number().int().min(1).max(10), q: z.string().min(1).max(80) }).optional(),
     ttv: z.object({ offset: z.number().int().min(0).max(200), q: z.string().min(1).max(80) }).optional(),
   }),
 });
