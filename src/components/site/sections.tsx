@@ -8,6 +8,7 @@ import { filming } from "./film";
 import { coreScene, dotField, mosaic, network, shadeOf, shelf, wordmark } from "./scenes";
 import { ride, rideScene, stopAt } from "./ride";
 import { offerPicture, story } from "./pictures";
+import { pearls } from "./pearls";
 import { room, steps, type RoomSet } from "./rooms";
 import { finale, podium } from "./stand";
 import { manyShops, oneToTen, spread } from "./spread";
@@ -36,6 +37,12 @@ export function HeroType({ text }: { text: string }) {
   return <p className="v2-type" aria-hidden><b>&gt;</b><span style={{ "--n": [...text].reduce((n, c) => n + (c > "\u1100" ? 1.75 : 1), 0) } as React.CSSProperties}>{text}</span><i /></p>;
 }
 export const Shelf = () => <Stage make={shelf} />;
+const poured = new Map<string, ReturnType<typeof pearls>>();
+/** The name, in pearls, over the headline. `start`: 0 the mark, 1 videos, 2 ads, 3 retail. */
+export function Pearls({ lang, start = 0 }: { lang: Lang; start?: number }) {
+  const key = lang + start; if (!poured.has(key)) poured.set(key, pearls(COPY[lang].home.pearls, start));
+  return <div className="v2-pearls" aria-hidden><Stage make={poured.get(key)!} /></div>;
+}
 
 const made = new Map<string, ReturnType<typeof story>>();
 /** The picture beside the headline for brands and agencies: what happens, step by step. It matches the list below it. */

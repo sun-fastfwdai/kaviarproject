@@ -34,6 +34,7 @@ const en = {
   home: {
     title: "Kaviar: creator videos, ads and retail for brands", description: "Creators film your product. AI turns each video into more ads. Online shops and stores sell it. You approve every spend.",
     h1: ["We grow", "brands."], lead: "Creator videos, ads and retail, from one team.", typed: "finding your buyers",
+    pearls: [["Kaviar", "Small pearls, big value."], ["Creator videos", "Filmed by real people."], ["AI ads", "Ten from one video."], ["Online retail", "Sold in many shops."]],
     doors: { brands: "Sell in more places", agencies: "Creator videos for clients", creators: "Get products, make videos" },
     say: { text: "Creators film your product. AI turns each video into more ads. Online shops and stores sell it.", end: "You approve every spend." },
     ride: { hint: "Scroll to drive", start: "Follow one product.", stops: { brand: "We help make it.", test: "Creators film it.", growth: "One video becomes ten ads.", online: "It sells online.", offline: "It lands on shelves." }, end: "One team. Every shelf." },
@@ -87,6 +88,7 @@ const ko: Copy = {
   home: {
     title: "Kaviar: 크리에이터 영상, 광고, 유통을 한 번에", description: "크리에이터가 제품을 촬영하고, AI가 영상 하나를 여러 광고로 만들고, 온라인과 매장에서 판매합니다. 모든 지출은 직접 승인합니다.",
     h1: ["브랜드를", "키웁니다."], lead: "크리에이터 영상, 광고, 유통까지 한 팀이 합니다.", typed: "고객을 찾는 중",
+    pearls: [["Kaviar", "작은 알, 큰 가치."], ["크리에이터 영상", "진짜 사람이 찍습니다."], ["AI 광고", "영상 하나로 열 편."], ["온라인 유통", "수많은 매장에서 판매."]],
     doors: { brands: "더 많은 곳에서 판매", agencies: "고객사를 위한 크리에이터 영상", creators: "제품 받고 영상 만들기" },
     say: { text: "크리에이터가 제품을 촬영합니다. AI가 영상 하나를 여러 광고로 만듭니다. 온라인과 매장에서 판매합니다.", end: "모든 지출은 직접 승인합니다." },
     ride: { hint: "스크롤하면 출발합니다", start: "제품 하나를 따라가 보세요.", stops: { brand: "함께 만들고", test: "크리에이터가 찍고", growth: "영상 하나가 광고 열 편이 되고", online: "온라인에서 팔리고", offline: "매장에 진열됩니다." }, end: "하나의 팀. 모든 매장." },
