@@ -1,11 +1,21 @@
 import "server-only";
 import { z } from "zod";
-import { ask, type Block } from "../ai/client";
+import { ask } from "../ai/client";
 import { readCsv, readXlsx, type Grid, type Tab } from "./sheet";
 import { fetchPublic } from "../ai/site";
 import { FIELDS, IMAGE_CELL, itemsOf, MAX_ROWS, type Field, type Item, type Mapping, type Table } from "./items";
 
 export { FIELDS, MAX_ROWS, itemsOf, num, type Field, type Item, type Mapping, type Table } from "./items";
+
+/** The KAVIAR Standard Linesheet marks these with *. A file without them is not that sheet. */
+export const STANDARD_REQUIRED = ["brandName", "name", "barcode"] as const;
+export const STANDARD_MISS = "This isn’t the KAVIAR Standard Linesheet. Download it, fill Brand, Product Name and Barcode on every row, and upload that file.";
+export function missingStandard(mapping: readonly (Field | null)[]): (typeof STANDARD_REQUIRED)[number][] {
+  return STANDARD_REQUIRED.filter((f) => !mapping.includes(f));
+}
+export function rowsMissingStandard(items: readonly Item[]): number {
+  return items.filter((i) => !i.brandName?.trim() || !i.name.trim() || !i.barcode?.trim()).length;
+}
 export type SheetRead = { table: Table; mapping: Mapping; tab: string | null; tabs: string[]; note?: string; error?: never } | { error: string; table?: never; mapping?: never };
 const MAX_COLS = 48;
 
@@ -247,20 +257,6 @@ function fromJson(text: string): Grid | null {
 
 const IMAGE = /^image\/(png|jpe?g|webp|gif)$/;
 
-/** A PDF or a photo of a line sheet: Kaviar AI copies its table as it is, column names included. */
-async function transcribe(mime: string, buf: Buffer): Promise<Grid | null> {
-  const media: Block = mime === "application/pdf"
-    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") } }
-    : { type: "image", source: { type: "base64", media_type: (mime === "image/jpg" ? "image/jpeg" : mime) as "image/png", data: buf.toString("base64") } };
-  const got = await ask("kaviar", {
-    maxTokens: 32000,
-    system: "You copy the product table from a brand's line sheet exactly as printed: the column names, then every product row with one value per column. Keep values as text, as printed. Leave a cell empty when it is blank. Never add or guess a value.",
-    content: [media, { type: "text", text: "Copy the product table." }],
-    schema: z.object({ columns: z.array(z.string()), rows: z.array(z.array(z.string())) }),
-  });
-  return got?.columns.length ? [got.columns, ...got.rows] : null;
-}
-
 const LIKE_SHEET = /line\s*sheet|linesheet|price|product|sku|catalog|item|inventory|stock|order\s*form/i;
 
 /** A workbook's product table is the tab whose column names match the most fields — Jina's master files keep it on "2.Linesheet". */
@@ -281,8 +277,7 @@ export async function readLineSheet(name: string, mime: string, buf: Buffer, opt
   const ext = name.toLowerCase().split(".").pop() ?? "";
   let grid: Grid | null = null, headerKnown = false, tab: string | null = null, tabs: string[] = [];
   try {
-    if (ext === "pdf" || mime === "application/pdf") { grid = await transcribe("application/pdf", buf); headerKnown = true; }
-    else if (IMAGE.test(mime) || /^(png|jpe?g|webp|gif)$/.test(ext)) { grid = await transcribe(mime || `image/${ext === "jpg" ? "jpeg" : ext}`, buf); headerKnown = true; }
+    if (ext === "pdf" || mime === "application/pdf" || IMAGE.test(mime) || /^(png|jpe?g|webp|gif|json)$/.test(ext)) return { error: STANDARD_MISS };
     else if (ext === "xlsx" || mime.includes("spreadsheetml") || buf.subarray(0, 2).toString() === "PK") {
       const all = readXlsx(buf).filter((t) => t.grid.length);
       const pick = all.find((t) => t.name === opts.tab) ?? bestTab(all);
@@ -316,7 +311,7 @@ export async function readLineSheet(name: string, mime: string, buf: Buffer, opt
     return label || values.length;
   }).slice(0, MAX_COLS);
   const columns = keep.map((i, n) => head[i]?.replace(/[\r\n\t]+/g, " ").replace(/ +/g, " ").trim().slice(0, 60) || `Column ${n + 1}`);
-  const rows = body.map((r) => keep.map((i) => (r[i] ?? "").trim().slice(0, 300)));
+  const rows = body.map((r) => keep.map((i) => (r[i] ?? "").trim().slice(0, 4000)));
   // A column that is mostly picture links (or pictures inside the file) is the image, whatever its name.
   const mapped = keep.map((i) => mapping[i] ?? null);
   if (!mapped.includes("image")) {
@@ -326,6 +321,7 @@ export async function readLineSheet(name: string, mime: string, buf: Buffer, opt
   // A CSV saved from Google Sheets or Excel drops pictures: the Image column arrives empty. Say so, and how to keep them.
   const emptyImages = /\.(csv|tsv)$/i.test(name) && keep.some((i) => /\b(image|photo|picture|img)\b/i.test(head[i] ?? "") && !body.some((r) => r[i]?.trim()));
   const brokenImages = keep.some((i) => mapped[i] === "image" && body.some((r) => /^#(VALUE|REF|N\/A)!?$/i.test(r[i] ?? "")) && !body.some((r) => IMAGE_CELL.test(r[i] ?? "")));
+  if (missingStandard(mapped).length) return { error: STANDARD_MISS };
   const priceTab = tabs.find((t) => t !== tab && /price|srp|wholesale|fob/i.test(t));
   const needsPrice = priceTab && !mapped.includes("retail") && !mapped.includes("wholesale");
   const note = [

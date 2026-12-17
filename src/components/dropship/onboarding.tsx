@@ -72,10 +72,10 @@ function LinesheetUpload({ slug, onImported }: { slug: string; onImported: () =>
         <label className="col" style={{ alignItems: "center", justifyContent: "center", gap: 8, minHeight: 160, borderRadius: 14, border: `1.5px dashed ${over ? "var(--ink-3)" : "var(--line-2)"}`, background: over ? "#F4F2EE" : "var(--tray)", textAlign: "center", cursor: "pointer" }}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) run(f); }}>
-          <input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) run(f); }} />
+          <input type="file" accept=".csv,.tsv,.xlsx" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) run(f); }} />
           <Icon name="upload" size={18} color="var(--ink-3)" />
-          <span className="sm w5">{busy ? `Creating products from ${file}` : "Choose a file or drag and drop it here"}</span>
-          <span className="xs i3">XLSX, XLS, or CSV · up to 4 MB</span>
+          <span className="sm w5">{busy ? `Creating products from ${file}` : "Upload the filled standard linesheet"}</span>
+          <span className="xs i3">KAVIAR Standard Linesheet only · .xlsx or CSV · up to 4 MB</span>
         </label>
         {(busy || live) && (
           <div ref={readBox} className="col" style={{ maxHeight: 160, overflowY: "auto", padding: "4px 2px" }}>

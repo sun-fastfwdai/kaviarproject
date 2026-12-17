@@ -11,7 +11,7 @@ import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { deleteAssets, readAssets, saveAsset } from "@/lib/assets/storage";
 import { imageSize } from "@/lib/assets/image";
-import { fetchGoogleSheet, FIELDS, itemsOf, MAX_ROWS, readCatalog, readLineSheet, type Item, type Mapping, type Table } from "@/lib/portal/linesheet";
+import { fetchGoogleSheet, FIELDS, itemsOf, MAX_ROWS, missingStandard, readCatalog, readLineSheet, rowsMissingStandard, STANDARD_MISS, type Item, type Mapping, type Table } from "@/lib/portal/linesheet";
 import { editProduct, removeProduct, saveCosts, saveItems, saveOnlineRetailLinesheet, setProductImage } from "@/lib/portal/products";
 import { blankDropship, canSubmit, withEvent } from "@/lib/portal/dropship";
 import { dropshipProducts, writeDropship } from "@/lib/portal/dropship-data";
@@ -67,9 +67,9 @@ export async function readSheet(slug: string, form: FormData): Promise<SheetPrev
 const SheetIn = z.object({
   fileId: z.string().uuid().nullable(),
   file: z.string().max(160),
-  columns: z.array(z.string().max(80)).max(40),
-  rows: z.array(z.array(z.string().max(300)).max(40)).max(MAX_ROWS),
-  mapping: z.array(z.enum(FIELDS).nullable()).max(40),
+  columns: z.array(z.string().max(80)).max(60),
+  rows: z.array(z.array(z.string().max(4000)).max(60)).max(MAX_ROWS),
+  mapping: z.array(z.enum(FIELDS).nullable()).max(60),
 });
 
 export async function saveSheet(slug: string, input: z.input<typeof SheetIn>): Promise<{ saved?: number; error?: string }> {
@@ -77,11 +77,13 @@ export async function saveSheet(slug: string, input: z.input<typeof SheetIn>): P
   const p = SheetIn.safeParse(input);
   if (!p.success) return { error: "Something in the sheet couldn’t be read" };
   const { fileId, file, columns, rows, mapping } = p.data;
-  if (!mapping.includes("name") && !mapping.includes("sku")) return { error: "Pick the product or SKU column" };
+  if (missingStandard(mapping).length) return { error: STANDARD_MISS };
   const used = mapping.filter(Boolean);
   if (new Set(used).size !== used.length) return { error: "Each field can be used once" };
   const items = itemsOf({ columns, rows }, mapping);
   if (!items.length) return { error: "No product rows found" };
+  const gaps = rowsMissingStandard(items);
+  if (gaps) return { error: `${gaps} ${gaps === 1 ? "row is" : "rows are"} missing a brand, product name, or barcode. Fill those in the standard linesheet and upload it again.` };
   // Pictures inside the file are saved as the brand's photos, and each product points at its own.
   const inFile = [...new Set(items.map((i) => i.image).filter((v): v is string => Boolean(v?.startsWith("xlsx-image:"))))].slice(0, 300);
   if (inFile.length) {
@@ -140,9 +142,11 @@ export async function saveOnlineRetailSheet(slug: string, input: z.input<typeof 
   const p = SheetIn.safeParse(input);
   if (!p.success) return { error: "Something in the sheet couldn’t be read" };
   const { file, columns, rows, mapping } = p.data;
-  if (!mapping.includes("name") && !mapping.includes("sku")) return { error: "Pick the product or SKU column" };
+  if (missingStandard(mapping).length) return { error: STANDARD_MISS };
   const items = itemsOf({ columns, rows }, mapping);
   if (!items.length) return { error: "No product rows found" };
+  const gaps = rowsMissingStandard(items);
+  if (gaps) return { error: `${gaps} ${gaps === 1 ? "row is" : "rows are"} missing a brand, product name, or barcode. Fill those in the standard linesheet and upload it again.` };
   const saved = await saveOnlineRetailLinesheet(brand.id, me.id, items, file);
   const drop = brand.portal?.dropship;
   if (drop && drop.status !== "approved") await writeDropship(brand.id, withEvent(drop, me.name, "linesheet"));

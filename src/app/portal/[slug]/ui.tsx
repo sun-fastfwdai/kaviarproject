@@ -388,7 +388,9 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
   if (read) {
     const sample = (i: number) => { const v = read.table.rows.map((r) => r[i]).filter(Boolean); const pics = v.filter((x) => x.startsWith("xlsx-image:")).length; return pics ? plural(pics, "picture") : v.slice(0, 2).join(" · "); };
     const shown = FIELDS.filter((f) => mapping.includes(f));
-    const ok = mapping.includes("name") || mapping.includes("sku");
+    const need = (["brandName", "name", "barcode"] as const).filter((f) => !mapping.includes(f));
+    const blank = items.filter((it) => !it.brandName?.trim() || !it.name.trim() || !it.barcode?.trim()).length;
+    const ok = need.length === 0 && blank === 0 && items.length > 0;
     return (
       <Modal icon={<Icon name="rows" size={17} />} title="Check the columns" sub={`${read.file}${read.tab ? ` · ${read.tab}` : ""} · ${plural(items.length, "product")}`} onClose={onClose} width={720}
         footer={<><button className="btn" onClick={() => { setRead(null); setFile(null); }}>Another file</button><span className="fill" />
@@ -412,7 +414,8 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
               </div>
             ))}
           </div>
-          {!ok && <div className="notice amber">Pick the column with the product name or SKU</div>}
+          {need.length > 0 && <div className="notice amber">The KAVIAR Standard Linesheet needs a Brand, Product Name and Barcode column.</div>}
+          {need.length === 0 && blank > 0 && <div className="notice amber">{blank} {blank === 1 ? "row is" : "rows are"} missing a brand, product name, or barcode. Fill those cells and upload the file again.</div>}
           {ok && items.length > 0 && (
             <div className="col g6">
               <span className="xs i3">Preview</span>
@@ -440,19 +443,20 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
 
   return (
     <Modal icon={<Icon name="rows" size={17} />} title="Line sheet" onClose={onClose}
-      footer={<>{onBack && <button className="btn" onClick={onBack}>Back</button>}<span className="fill" /><a className="btn" href={STANDARD_LINESHEET}><Icon name="download" size={14} />KAVIAR Standard Linesheet</a></>}>
+      footer={<>{onBack && <button className="btn" onClick={onBack}>Back</button>}<span className="fill" /><a className="btn dark" href={STANDARD_LINESHEET}><Icon name="download" size={14} color="#fff" />Download the standard linesheet</a></>}>
       <div className="col g10">
+        <div className="notice">Only the KAVIAR Standard Linesheet is accepted. Brand, Product Name and Barcode are required on every row.</div>
         <label className={`pt-drop${over ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files[0]); }}>
-          <input type="file" accept=".csv,.tsv,.txt,.xlsx,.json,.pdf,image/*" onChange={(e) => pick(e.target.files?.[0])} disabled={busy} />
+          <input type="file" accept=".csv,.tsv,.xlsx" onChange={(e) => pick(e.target.files?.[0])} disabled={busy} />
           {busy ? <>
             <span className="spin" style={{ width: 18, height: 18 }} />
             <span className="sm w5 i1">Reading {file}</span>
-            <span className="xs i3">Matching the columns</span>
+            <span className="xs i3">Checking it against the standard linesheet</span>
           </> : <>
             <Icon name="upload" size={22} color="var(--ink-3)" />
-            <span className="sm w5 i1">Drop your line sheet or choose a file</span>
-            <span className="xs i3">CSV, Excel, PDF, JSON or a photo · up to 4 MB</span>
+            <span className="sm w5 i1">Upload the filled standard linesheet</span>
+            <span className="xs i3">.xlsx or CSV from the KAVIAR Standard Linesheet · up to 4 MB</span>
           </>}
         </label>
         <form className="row g8" onSubmit={(e) => { e.preventDefault(); if (link.trim()) run({ link: link.trim() }); }}>
