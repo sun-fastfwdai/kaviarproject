@@ -13,7 +13,7 @@ import { room, steps, type RoomSet } from "./rooms";
 import { finale, podium } from "./stand";
 import { manyShops, oneToTen, spread } from "./spread";
 import { MOMENTS, momentAt, storyPhone } from "./flow";
-import { COPY, CREATORS, DOORS, HUE, TOPIC, WHO, topicHref, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
+import { COPY, CREATORS, DOORS, HUE, RIVALS, TOPIC, UGC, WHO, topicHref, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
 import { Bits, CallButton, DOWN, Pix, RIGHT, pageOf } from "./chrome";
 
 /** Runs `fn` with how far the element has scrolled past: its box, and the height of the window. */
@@ -345,6 +345,29 @@ export function Online({ lang }: { lang: Lang }) {
       <div className="v2-head more"><div><p className="v2-label v2-over">{o.label}</p><h2 className="v2-title" data-rv>{o.title[0]} {o.title[1]}</h2></div><More href={topicHref(TOPIC.retail, lang)}>{t.nav.more}</More></div>
       <div ref={ref} className="v2-street" aria-hidden><Stage make={manyShops} /></div>
       <ol className="v2-three">{o.facts.map(([name, text], i) => <li key={name}><p className="v2-num">0{i + 1}</p><div><h3 className="v2-h3">{name}</h3><p className="v2-body">{text}</p></div></li>)}</ol>
+    </section>
+  );
+}
+/** Our price beside four others', as bars, with what each lists for posting and extra versions. */
+export function Compare({ t, ours }: { t: typeof UGC.en.compare; ours: number }) {
+  const most = Math.max(ours, ...RIVALS.map((x) => x.price)), usd = (n: number) => `$${n.toLocaleString("en-US")}`;
+  const rows = [
+    { name: "Kaviar", price: ours, sub: "", post: t.ours[0], cuts: t.ours[1], us: true },
+    ...RIVALS.map((x) => ({ name: x.name, price: x.price, sub: x.plan ? t.plan : "", post: x.post === "ask" ? t.ask : t.none, cuts: x.cuts ? t[x.cuts[1]].replace("#", usd(x.cuts[0])) : t.none, us: false })),
+  ];
+  return (
+    <section id="compare" className="v2-vs">
+      <div className="v2-head"><h2 className="v2-title" data-rv>{t.title}</h2></div>
+      <div role="table" aria-label={t.title}>
+        <div role="row" className="v2-vs-row head"><span role="columnheader" aria-label={t.title} />{t.cols.map((c) => <span key={c} role="columnheader" className="v2-label">{c}</span>)}</div>
+        {rows.map((x) => (
+          <div key={x.name} role="row" className="v2-vs-row" data-us={x.us ? "1" : undefined}>
+            <span role="rowheader" className="v2-vs-n">{x.name}</span>
+            <span role="cell" className="v2-vs-p"><i aria-hidden data-rv style={{ "--w": x.price / most } as React.CSSProperties} /><b>{usd(x.price)}</b>{x.sub && <small>{x.sub}</small>}</span>
+            {[x.post, x.cuts].map((v, k) => <span key={k} role="cell" className="v2-vs-c" data-none={v === t.none ? "1" : undefined}><em>{t.cols[k + 1]}</em>{v}</span>)}
+          </div>))}
+      </div>
+      <p className="v2-vs-note">{t.note}</p>
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { openCampaigns } from "@/lib/creators/open";
 import { AGENCIES, COPY, CREATORS, DOORS, RETAIL, SITE, TOPIC, UGC, topicHref, type Lang, type Topic, type Who } from "./copy";
 import { Bits, CallButton, Pix, RIGHT, Shell } from "./chrome";
-import { Cases, Chain, Core, Cross, Cuts, Doors, Faq, Film, Flow, Foot, HeroFoot, HeroLine, HeroType, Joined, LastCall, More, Offers, Online, Paper, Path, Pearls, Phones, Price, Ride, Shelf, Shops, Statement, Steps, Ways } from "./sections";
+import { Cases, Chain, Compare, Core, Cross, Cuts, Doors, Faq, Film, Flow, Foot, HeroFoot, HeroLine, HeroType, Joined, LastCall, More, Offers, Online, Paper, Path, Pearls, Phones, Price, Ride, Shelf, Shops, Statement, Steps, Ways } from "./sections";
 
 /* The public pages. Each is written once and takes the language; the routes under /(home) and /(home)/ko only pick it. */
 
@@ -112,6 +112,7 @@ export function UgcPage({ lang }: { lang: Lang }) {
       <Cuts title={u.cuts} note={u.cutsNote} />
       <section id="parts"><Cases title={u.parts} items={u.cases} /></section>
       <Price {...u.price}><CallButton>{t.nav.call}</CallButton></Price>
+      <Compare t={u.compare} ours={Number(u.price.num.slice(1))} />
       <LastCall text={u.cta} who="creators"><CallButton>{t.nav.call}</CallButton></LastCall>
       <Foot lang={lang} />
     </Shell>
