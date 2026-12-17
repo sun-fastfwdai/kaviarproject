@@ -115,7 +115,6 @@ body:has(.v2[data-theme="light"]) { background: #F7F6F2; }
 .v2-ride-card li[data-on] button { pointer-events: auto; align-self: start; }
 .v2-ride-down { width: 8px; height: 8px; background: var(--red); animation: v2-down 1s steps(1) infinite; }
 .v2-ride-stops { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); pointer-events: auto; } .v2 .v2-ride-stops button { position: relative; height: 34px; border-left: 1px solid var(--line); cursor: pointer; } .v2 .v2-ride-stops button:first-child { border-left: 0; } .v2-ride-stops button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; background: var(--dash); } .v2-ride-stops button[data-past]::after { background: var(--fg); } .v2-ride-stops button[aria-current]::after { background: var(--red); width: 12px; height: 12px; margin: -6px; } .v2 .v2-ride-stops button:hover { background: var(--panel); }
-@media (prefers-reduced-motion: reduce) { .v2 .v2-ride { height: 100svh; } }
 
 /* what it is */
 .v2-say { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); } .v2-para { margin: auto 0; padding: 72px 56px 72px var(--p); max-width: 720px; font-size: 32px; line-height: 1.08; letter-spacing: -0.9px; font-weight: 500; text-wrap: pretty; } .v2-para b { color: var(--red-t); font-weight: 700; } .v2-works { border-left: 1px solid var(--line); }

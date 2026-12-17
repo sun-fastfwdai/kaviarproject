@@ -27,13 +27,13 @@ export const fontsOf = (el: Element) => {
   return { pixel: cs.getPropertyValue("--v2-pixel").trim() || "monospace", mono: cs.getPropertyValue("--v2-mono").trim() || "monospace" };
 };
 
-/** A canvas that fills its parent, runs only while on screen, and redraws on resize and theme change. `make` builds one scene with its own state. */
-export function Stage({ make, className }: { make: () => Scene; className?: string }) {
+/** A canvas that fills its parent, runs only while on screen, and redraws on resize and theme change. `make` builds one scene with its own state. `play` keeps it moving when the phone asks for less motion, for a picture that has to follow the scroll. */
+export function Stage({ make, className, play }: { make: () => Scene; className?: string; play?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = ref.current, host = cv?.parentElement;
     if (!cv || !host) return;
-    const ctx = cv.getContext("2d")!, scene = make(), still = reduced();
+    const ctx = cv.getContext("2d")!, scene = make(), still = reduced() && !play;
     let w = 0, h = 0, t = 0, last = 0, raf = 0, seen = false, mouse: Frame["mouse"] = null, font = fontsOf(host);
     const paint = (dt: number) => {
       if (!w || !h) return;
@@ -61,7 +61,7 @@ export function Stage({ make, className }: { make: () => Scene; className?: stri
     if (root) mo.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     document.fonts.ready.then(() => { font = fontsOf(host); if (still) paint(0); });
     return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); mo.disconnect(); host.removeEventListener("pointermove", move); host.removeEventListener("pointerleave", leave); };
-  }, [make]);
+  }, [make, play]);
   return <canvas ref={ref} aria-hidden className={`v2-cv${className ? ` ${className}` : ""}`} />;
 }
 
