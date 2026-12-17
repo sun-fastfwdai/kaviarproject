@@ -61,6 +61,18 @@ const CLIPS: ((s: Shot) => void)[] = [
 ];
 export const FILMS = CLIPS.length;
 
+/** The phone's own measures: the whole body, and where its screen starts. */
+export const PHONE = { w: VW + EDGE * 2 + 2, h: VH + EDGE * 2, x: EDGE + 1, y: EDGE, vw: VW, vh: VH };
+/** The body of a phone. The screen is drawn on it, and `glass` goes over that. */
+export function casing(b: CanvasRenderingContext2D, light: boolean) {
+  const B = pen(b), PW = PHONE.w, PH = PHONE.h, rim = light ? "#3D3D48" : "#A9A9B4", lit = light ? "#7B7B88" : "#E4E4EA"; b.clearRect(0, 0, PW, PH);
+  B(0, 24, 2, 8, rim); B(0, 35, 2, 8, rim); B(PW - 2, 28, 2, 13, rim); slab(B, 1, 0, PW - 2, PH, 7, rim); for (let j = 8; j < PH - 8; j++) B(1, j, 1, 1, lit); B(9, 0, PW - 18, 1, lit); slab(B, 2, 1, PW - 4, PH - 2, 6, "#14110F");
+}
+/** The rounded corners of the screen, and the camera. */
+export function glass(b: CanvasRenderingContext2D) {
+  const B = pen(b), { x: X, y: Y } = PHONE; for (let j = 0; j < 5; j++) { const c = 5 - Math.round(Math.sqrt(25 - (5 - j - 0.5) ** 2)); for (const y of [Y + j, Y + VH - 1 - j]) { B(X, y, c, 1, "#14110F"); B(X + VW - c, y, c, 1, "#14110F"); } } slab(B, X + VW / 2 - 8, Y + 2, 16, 5, 2, "#14110F"); B(X + VW / 2 + 4, Y + 4, 1, 1, BLUE);
+}
+
 const BUBBLE = [".#####.", "#######", "#######", ".#####.", ".##....", ".#....."], SHARE = ["...#...", "...##..", ".######", "#######", "#..##..", "...#..."];
 /** `n`: which video. `bare` leaves the little dots behind the phone out. */
 export const filming = (n: number, bare = false) => (): Scene => {
@@ -79,9 +91,9 @@ export const filming = (n: number, bare = false) => (): Scene => {
     for (let i = ups.length - 1; i >= 0; i--) { const f = ups[i]; f.y -= f.v * dt; f.a -= dt * 0.55; if (f.a <= 0) { ups.splice(i, 1); continue; } g.globalAlpha = Math.min(1, f.a * 1.6); heart(S, f.x + Math.sin(f.y * 0.18 + f.w) * 4 - 2, f.y, f.c); } g.globalAlpha = 1;
     if (paused) { g.fillStyle = "rgba(20,17,15,.35)"; g.fillRect(0, 0, VW, VH); for (let i = 0; i < 7; i++) S(21 + i, 44 + i, 1, 14 - i * 2, "#FFFFFF"); }
     // The phone around it.
-    const b = body.getContext("2d")!, B = pen(b); b.clearRect(0, 0, PW, PH); const rim = pal.light ? "#3D3D48" : "#A9A9B4", lit = pal.light ? "#7B7B88" : "#E4E4EA"; B(0, 24, 2, 8, rim); B(0, 35, 2, 8, rim); B(PW - 2, 28, 2, 13, rim); slab(B, 1, 0, PW - 2, PH, 7, rim); for (let j = 8; j < PH - 8; j++) B(1, j, 1, 1, lit); B(9, 0, PW - 18, 1, lit); slab(B, 2, 1, PW - 4, PH - 2, 6, "#14110F");
+    const b = body.getContext("2d")!, B = pen(b); casing(b, pal.light);
     const X = EDGE + 1, Y = EDGE, slide = still ? 0 : inOut(clamp(1 - u / 0.35)) * (turn ? 1 : 0); b.drawImage(screen, 0, 0, VW, VH - Math.round(slide * VH), X, Y + Math.round(slide * VH), VW, VH - Math.round(slide * VH)); if (slide > 0) { B(X, Y, VW, Math.round(slide * VH), "#14110F"); }
-    for (let j = 0; j < 5; j++) { const c = 5 - Math.round(Math.sqrt(25 - (5 - j - 0.5) ** 2)); for (const y of [Y + j, Y + VH - 1 - j]) { B(X, y, c, 1, "#14110F"); B(X + VW - c, y, c, 1, "#14110F"); } } slab(B, X + VW / 2 - 8, Y + 2, 16, 5, 2, "#14110F"); B(X + VW / 2 + 4, Y + 4, 1, 1, BLUE);
+    glass(b);
     const x0 = Math.round((w - PW * s) / 2), y0 = Math.round((h - PH * s) / 2 + (1 - ease(k)) * 50); ctx.globalAlpha = k * (pal.light ? 0.1 : 0.5); ctx.fillStyle = "#000000"; ctx.fillRect(x0 + s * 6, y0 + PH * s, (PW - 12) * s, s * 2); ctx.globalAlpha = k; ctx.imageSmoothingEnabled = false; ctx.drawImage(body, x0, y0, PW * s, PH * s); ctx.globalAlpha = 1;
   };
 };

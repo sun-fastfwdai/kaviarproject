@@ -2,9 +2,9 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { openCampaigns } from "@/lib/creators/open";
-import { AGENCIES, COPY, CREATORS, DOORS, RETAIL, TOPIC, UGC, topicHref, type Lang, type Topic, type Who } from "./copy";
+import { AGENCIES, COPY, CREATORS, DOORS, RETAIL, SITE, TOPIC, UGC, topicHref, type Lang, type Topic, type Who } from "./copy";
 import { Bits, CallButton, Pix, RIGHT, Shell } from "./chrome";
-import { Cases, Core, Cuts, Doors, Faq, Film, Foot, HeroFoot, HeroLine, HeroType, Joined, LastCall, More, Offers, Online, Paper, Path, Phones, Price, Ride, Shelf, Shops, Statement, Steps, Ways } from "./sections";
+import { Cases, Chain, Core, Cross, Cuts, Doors, Faq, Film, Flow, Foot, HeroFoot, HeroLine, HeroType, Joined, LastCall, More, Offers, Online, Paper, Path, Phones, Price, Ride, Shelf, Shops, Statement, Steps, Ways } from "./sections";
 
 /* The public pages. Each is written once and takes the language; the routes under /(home) and /(home)/ko only pick it. */
 
@@ -31,7 +31,7 @@ export function HomePage({ lang }: { lang: Lang }) {
       <Ride lang={lang} />
       <Statement lang={lang} />
       <section id="offers"><div className="v2-head"><h2 className="v2-title" data-rv>{h.offers}</h2></div><Offers lang={lang} /></section>
-      <section id="film"><div className="v2-head more"><h2 className="v2-title" data-rv>{h.film}</h2><More href={topicHref(TOPIC.ugc, lang)}>{t.nav.more}</More></div><Film names={t.films} /></section>
+      <section id="film"><div className="v2-head more"><h2 className="v2-title" data-rv>{h.film}</h2><More href={topicHref(TOPIC.ugc, lang)}>{t.nav.more}</More></div><Film names={t.films} /><Chain names={UGC[lang].log} /></section>
       <Online lang={lang} />
       <Joined lang={lang} />
       <section id="ways"><div className="v2-head"><h2 className="v2-title plain" data-rv>{h.ways}</h2></div><Ways lang={lang} /></section>
@@ -68,6 +68,7 @@ export function AgenciesPage({ lang }: { lang: Lang }) {
   return (
     <Shell key={lang} lang={lang} who="agencies">
       <Hero h1={a.h1} lead={a.lead} typed={a.typed} acts={acts} side={<Path who="agencies" log={a.log} />} foot={<HeroFoot log={a.log} facts={a.facts} />} />
+      <Cross text={a.cross} href={topicHref(TOPIC.ugc, lang)} />
       <section id="film"><div className="v2-head"><h2 className="v2-title" data-rv>{COPY[lang].home.film}</h2></div><Film names={COPY[lang].films} /></section>
       <section id="get"><Cases title={a.get} items={a.cases} /></section>
       <Steps who="agencies" title={a.how} steps={a.steps} />
@@ -90,8 +91,10 @@ export function CreatorsPage({ lang }: { lang: Lang }) {
   return (
     <Shell key={lang} lang={lang} who="creators">
       <Hero h1={c.h1} lead={c.lead} typed={c.typed} acts={acts} side={<Phones />} foot={<HeroFoot log={c.log} facts={c.facts} />} />
+      <Cross text={c.cross} href={topicHref(TOPIC.ugc, lang)} />
       <section id="open"><div className="v2-head"><h2 className="v2-title" data-rv>{c.open}</h2></div><Suspense fallback={<div className="v2-none" aria-busy="true" />}><Open lang={lang} /></Suspense></section>
       <Steps who="creators" title={c.how} steps={c.steps} />
+      <section id="faq" className="v2-faq"><i className="v2-corner a" /><i className="v2-corner b" /><h2 className="v2-h3p">{c.faq}</h2><Faq items={c.faqs} /></section>
       <LastCall text={c.cta} who="creators">{acts}</LastCall>
       <Foot lang={lang} who="creators" />
     </Shell>
@@ -104,9 +107,10 @@ export function UgcPage({ lang }: { lang: Lang }) {
   return (
     <Shell key={lang} lang={lang} still path={TOPIC.ugc}>
       <Hero h1={u.h1} lead={u.lead} typed={u.typed} acts={acts} side={<Phones />} foot={<HeroFoot log={u.log} facts={u.facts} />} />
-      <Steps who="ugc" title={u.how} steps={u.steps} />
-      <section id="parts"><Cases title={u.parts} items={u.cases} /></section>
+      <Cross text={u.cross} href={topicHref(DOORS.creators.page, lang)} />
+      <Flow title={u.flow} moments={u.moments} />
       <Cuts title={u.cuts} note={u.cutsNote} />
+      <section id="parts"><Cases title={u.parts} items={u.cases} /></section>
       <Price {...u.price}><CallButton>{t.nav.call}</CallButton></Price>
       <LastCall text={u.cta} who="creators"><CallButton>{t.nav.call}</CallButton></LastCall>
       <Foot lang={lang} />
@@ -135,7 +139,7 @@ export function siteMeta(lang: Lang, page?: Who | Topic): Metadata {
   const words = { brands: COPY[lang].brands, agencies: AGENCIES[lang], creators: CREATORS[lang], ugc: UGC[lang], retail: RETAIL[lang] };
   const { title, description } = page ? words[page] : COPY[lang].home, path = !page ? "" : page === "ugc" || page === "retail" ? TOPIC[page] : DOORS[page].page;
   return {
-    title: { absolute: title }, description, robots: { index: true, follow: true }, alternates: { canonical: (lang === "ko" ? "/ko" : "") + path || "/", languages: { en: path || "/", ko: `/ko${path}`, "x-default": path || "/" } },
+    metadataBase: new URL(SITE), title: { absolute: title }, description, robots: { index: true, follow: true }, alternates: { canonical: (lang === "ko" ? "/ko" : "") + path || "/", languages: { en: path || "/", ko: `/ko${path}`, "x-default": path || "/" } },
     openGraph: { title, description, locale: lang === "ko" ? "ko_KR" : "en_US", images: [{ url: "/brand/kaviar-share.jpg", width: 1200, height: 630 }] }, twitter: { card: "summary_large_image" },
   };
 }

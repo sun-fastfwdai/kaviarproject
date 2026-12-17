@@ -4,13 +4,13 @@ import { HERO, TONES, product } from "./goods";
 import { CREATORS, hand, portrait } from "./people";
 
 /** How far the two long pictures have been scrolled through, 0 to 1. The page writes it, the pictures read it. */
-export const spread = { cuts: 0, shops: 0 };
+export const spread = { flow: 0, cuts: 0, shops: 0 };
 
 const GREEN = "#2F9E6B";
 
 /* ---------------------------------------------------------------- one video becomes ten ads */
 
-const CW = 50, CH = 74;
+export const CW = 50, CH = 74;
 type Cut = { wall: string; line: string; say: string; tag: string; pose: "up" | "face" | "split" | "big"; good: number };
 /** The same creator and the same product, opened a different way each time. `good`: how well it does, for the bar under it. */
 const CUTS: Cut[] = [
@@ -20,7 +20,7 @@ const CUTS: Cut[] = [
   { wall: "#F57F5E", line: "#E86C4B", say: "NEW!", tag: YELLOW, pose: "big", good: 0.41 }, { wall: "#C9B9F2", line: "#BEABEE", say: "MY PICK", tag: PAPER, pose: "up", good: 0.52 }, { wall: "#9AD8B8", line: "#89CDA9", say: "DAY 7", tag: YELLOW, pose: "face", good: 0.66 },
 ];
 const WINNER = 7;
-function cut(g: CanvasRenderingContext2D, i: number, t: number) {
+export function cut(g: CanvasRenderingContext2D, i: number, t: number) {
   const c = CUTS[i], R = pen(g), p = CREATORS[0], talk = { talk: ([1, 0, 2, 1, 1, 0] as const)[Math.floor(t * 6 + i * 1.7) % 6], blink: (t + i * 0.8) % 3.2 < 0.13 }; g.globalAlpha = 1; g.imageSmoothingEnabled = false; R(0, 0, CW, CH, c.wall); for (let x = 4; x < CW; x += 9) R(x, 0, 2, CH, c.line);
   const o = product(HERO, 2), bob = Math.round(Math.sin(t * 2.2 + i));
   if (c.pose === "up") { portrait(R, 30, 17, p, talk); g.drawImage(o.img, 4, 60 - o.h + 8 + bob); hand(R, p, 13, 58 + bob, 30, 16); }

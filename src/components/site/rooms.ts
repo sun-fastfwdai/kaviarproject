@@ -2,7 +2,7 @@ import { clamp, ease, inOut, mix, ramp, type Scene } from "./engine";
 import { BLUE, INK, LOOKS, PAPER, PINK, RED, YELLOW, blend, disc, heart, hit, parcel, pen, person, sheet, tiny, within, word, type Pen, type Pose } from "./draw";
 import { HERO, product, type Goods } from "./goods";
 import { CREATORS, portrait } from "./people";
-import type { Topic, Who } from "./copy";
+import type { Who } from "./copy";
 
 /** How far each step has been scrolled through, 0 to 1. The page writes it, the rooms read it. */
 export const steps = { k: [0, 0, 0] };
@@ -126,9 +126,9 @@ const packing: Set = {
     parcel(R, 22, g); parcel(R, 11, g); parcel(R, 16, g - 9); ledge(R, 4, g - 60, 30); [0, 5, 1, 4].forEach((n, i) => tiny(R, n, 2, 6 + i * 7, g - 60)); R(c - 12, g - 84, 30, 12, INK); word(R, "SOLD", c - 7, g - 80.5, 1, k > 0.14 ? YELLOW : "#55554F"); if (k > 0.14 && Math.floor(t * 2) % 2) R(c + 12, g - 79, 3, 3, RED);
     if (!gone) { const x = Math.round(mix(c - 15, dx - 4, away)), b = g; if (lid < 1) { R(x, b - 24, 30, 3, "#8A5E2C"); put(product(HERO, 2), x + 15, Math.round(mix(b - 34, b - 1, drop))); } R(x, b - 22, 30, 22, "#D6A362"); R(x, b - 22, 30, 2, "#E3B678"); R(x + 26, b - 20, 4, 20, "#BD8846"); R(x + 4, b - 12, 11, 7, PAPER); R(x + 6, b - 10, 7, 1, INK); R(x + 6, b - 8, 4, 1, "#8A8A82"); if (lid > 0.5) { R(x, b - 25, 30, 4, "#E3B678"); R(x + 12, b - 25, 6, 9, RED); } else for (let i = 0; i < 8; i++) { R(x - i, b - 23 - i * 0.6, 2, 2, "#E3B678"); R(x + 28 + i, b - 23 - i * 0.6, 2, 2, "#E3B678"); } }
   } };
-export type RoomSet = Who | Topic;
-const SETS: Record<RoomSet, Set[]> = { ...ROOMS, ugc: ROOMS.agencies, retail: [ROOMS.brands[0], paper("SHEET", "#FFB9D4", "#FFA6C8"), packing] };
-const VISITOR: Record<RoomSet, number> = { creators: 0, brands: 4, agencies: 3, ugc: 6, retail: 4 };
+export type RoomSet = Who | "retail";
+const SETS: Record<RoomSet, Set[]> = { ...ROOMS, retail: [ROOMS.brands[0], paper("SHEET", "#FFB9D4", "#FFA6C8"), packing] };
+const VISITOR: Record<RoomSet, number> = { creators: 0, brands: 4, agencies: 3, retail: 4 };
 
 /** One of the three rooms of "How it works". The lights come on as its step begins, and someone walks through from the room before. */
 export const room = (who: RoomSet, n: number) => (): Scene => {

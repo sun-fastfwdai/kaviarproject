@@ -19,6 +19,8 @@ export const DOORS: Record<Who, { page: string; login: string; join: string }> =
   agencies: { page: "/for/agencies", login: "/agency/login", join: "/agency/join" },
   creators: { page: "/for/creators", login: "/creator/login", join: "/creator/join" },
 };
+/** The public address of the site. */
+export const SITE = "https://kaviarproject.com";
 /** Two things worth a page of their own, linked from the home page. */
 export type Topic = "ugc" | "retail";
 export const TOPIC: Record<Topic, string> = { ugc: "/ugc", retail: "/online-retail" };
@@ -28,13 +30,13 @@ export const WHO: Who[] = ["brands", "agencies", "creators"];
 export const HUE: Record<Who, Hue> = { brands: "red", agencies: "blue", creators: "pink" };
 
 const en = {
-  nav: { brands: "Brands", agencies: "Agencies", creators: "Creators", signIn: "Sign in", join: "Create account", call: "Book a call", menu: "Menu", close: "Close", how: "See how it works", more: "Learn more", ugc: "Creator videos", retail: "Online retail" },
+  nav: { brands: "Brands", agencies: "Agencies", creators: "Creators", signIn: "Sign in", join: "Create account", call: "Book a call", menu: "Menu", close: "Close", how: "See how it works", more: "Learn more", ugc: "Creator videos", retail: "Online retail", what: "What we do", who: "Who it’s for", for: { brands: "For brands", agencies: "For agencies", creators: "For creators" } },
   home: {
-    title: "Kaviar: creator videos, ads and retail for brands", description: "Kaviar tests your product with creators, grows it with ads and gets it into stores. You approve every spend.",
+    title: "Kaviar: creator videos, ads and retail for brands", description: "Creators film your product. AI turns each video into more ads. Online shops and stores sell it. You approve every spend.",
     h1: ["We grow", "brands."], lead: "Creator videos, ads and retail, from one team.", typed: "finding your buyers",
     doors: { brands: "Sell in more places", agencies: "Creator videos for clients", creators: "Get products, make videos" },
-    say: { text: "Kaviar tests your product with creators, grows it with ads and gets it into stores.", end: "You approve every spend." },
-    ride: { hint: "Scroll to drive", start: "Follow one product.", stops: { brand: "We help make it.", test: "Creators film it.", growth: "The best video becomes the ad.", online: "It sells online.", offline: "It lands on shelves." }, end: "One team. Every shelf." },
+    say: { text: "Creators film your product. AI turns each video into more ads. Online shops and stores sell it.", end: "You approve every spend." },
+    ride: { hint: "Scroll to drive", start: "Follow one product.", stops: { brand: "We help make it.", test: "Creators film it.", growth: "One video becomes ten ads.", online: "It sells online.", offline: "It lands on shelves." }, end: "One team. Every shelf." },
     offers: "What we do", ways: "One Kaviar, three ways in.", film: "Made by creators",
     online: { label: "Online syndication", title: ["List once.", "Sell everywhere."], facts: [["List once", "One sheet with all your products."], ["12,000 online retailers", "They sell it on their own sites."], ["You ship", "Only when it sells."]] },
     joined: [["Creators", " and ads,"], ["shops", " and stores."]],
@@ -43,7 +45,7 @@ const en = {
   films: ["Unboxing", "First try", "Before and after", "Everyday use"],
   works: "Works with",
   offers: [
-    { id: "test", name: "Market validation", short: "Creators test it first", text: "Creators make videos with your product. The best ones become ads.", card: { title: "Three videos · Example", state: "Testing", rows: [["Unboxing", "Trying"], ["Before and after", "Best so far"], ["Morning routine", "Trying"]] } },
+    { id: "test", name: "Market validation", short: "Creators test it first", text: "We send creators a brief and your product. They film it, and AI turns the best video into more ads.", card: { title: "Three videos · Example", state: "Testing", rows: [["Unboxing", "Trying"], ["Before and after", "Best so far"], ["Morning routine", "Trying"]] } },
     { id: "growth", name: "Growth strategy", short: "Spend where it pays", text: "See where the next dollar should go before you spend it.", card: { title: "Next week · Example", state: "Predicted", rows: [["Best video", "Spend more"], ["Old photo ad", "Stop"]], bars: true } },
     { id: "online", name: "Online retail", short: "12,000 online retailers", text: "12,000 online retailers can sell it. You ship when it sells.", card: { title: "Online retail", state: "Network", num: [12000, "online retailers"], chips: ["Listed", "Sold", "You ship"] } },
     { id: "offline", name: "Offline retail", short: "Onto real shelves", text: "We put your product in front of store buyers.", card: { title: "Store buyer · Example", state: "Talking", chips: ["Sample", "Meeting", "On the shelf"], rows: [["Shelf test", "6 stores"]] } },
@@ -55,9 +57,9 @@ const en = {
     creators: { for: "You and a phone", line: "Products sent to you.", list: ["Free to apply", "A brief that says what to film", "Everything in one place"] },
   },
   brands: {
-    title: "Kaviar for brands", description: "Test your product with creators, grow it with ads, and sell it online and in stores.",
+    title: "Kaviar for brands", description: "Creators film your product, AI makes the ads, and you sell online and in stores.",
     h1: ["Sell more, in", "more places."], lead: "Whatever you sell, wherever you sell it.", typed: "getting to know your brand",
-    log: ["Tested by creators", "Ads made", "You say yes", "Sold online", "On the shelf"],
+    log: ["Filmed by creators", "AI makes the ads", "You say yes", "Sold online", "On the shelf"],
     facts: [["Made for", "Any brand"], ["At", "Any stage"], ["Spends", "Only when you say yes"]],
     offers: ["Five ways", "to grow."],
     does: "Behind every ad", doing: [["Plan", "You see it first"], ["Control", "You approve the spend"], ["Reason", "Every ad has one"], ["Quality", "Checked before it runs"], ["Profit", "Profit, not clicks"], ["Proof", "Every ad matched to its orders"]],
@@ -81,13 +83,13 @@ const en = {
 export type Copy = typeof en;
 
 const ko: Copy = {
-  nav: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터", signIn: "로그인", join: "가입하기", call: "상담 신청", menu: "메뉴", close: "닫기", how: "진행 방식", more: "자세히 보기", ugc: "크리에이터 영상", retail: "온라인 유통" },
+  nav: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터", signIn: "로그인", join: "가입하기", call: "상담 신청", menu: "메뉴", close: "닫기", how: "진행 방식", more: "자세히 보기", ugc: "크리에이터 영상", retail: "온라인 유통", what: "하는 일", who: "대상", for: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터 지원" } },
   home: {
-    title: "Kaviar: 크리에이터 영상, 광고, 유통을 한 번에", description: "크리에이터와 함께 제품을 검증하고, 광고로 키우고, 매장까지 연결합니다. 모든 지출은 직접 승인합니다.",
+    title: "Kaviar: 크리에이터 영상, 광고, 유통을 한 번에", description: "크리에이터가 제품을 촬영하고, AI가 영상 하나를 여러 광고로 만들고, 온라인과 매장에서 판매합니다. 모든 지출은 직접 승인합니다.",
     h1: ["브랜드를", "키웁니다."], lead: "크리에이터 영상, 광고, 유통까지 한 팀이 합니다.", typed: "고객을 찾는 중",
     doors: { brands: "더 많은 곳에서 판매", agencies: "고객사를 위한 크리에이터 영상", creators: "제품 받고 영상 만들기" },
-    say: { text: "크리에이터와 함께 제품을 검증하고, 광고로 키우고, 매장까지 연결합니다.", end: "모든 지출은 직접 승인합니다." },
-    ride: { hint: "스크롤하면 출발합니다", start: "제품 하나를 따라가 보세요.", stops: { brand: "함께 만들고", test: "크리에이터가 찍고", growth: "가장 좋은 영상이 광고가 되고", online: "온라인에서 팔리고", offline: "매장에 진열됩니다." }, end: "하나의 팀. 모든 매장." },
+    say: { text: "크리에이터가 제품을 촬영합니다. AI가 영상 하나를 여러 광고로 만듭니다. 온라인과 매장에서 판매합니다.", end: "모든 지출은 직접 승인합니다." },
+    ride: { hint: "스크롤하면 출발합니다", start: "제품 하나를 따라가 보세요.", stops: { brand: "함께 만들고", test: "크리에이터가 찍고", growth: "영상 하나가 광고 열 편이 되고", online: "온라인에서 팔리고", offline: "매장에 진열됩니다." }, end: "하나의 팀. 모든 매장." },
     offers: "하는 일", ways: "누구든, 바로 시작하세요.", film: "크리에이터가 만듭니다",
     online: { label: "온라인 유통", title: ["한 번 등록하고", "어디서나 판매."], facts: [["한 번만 등록", "제품 목록 하나면 됩니다."], ["온라인 리테일러 12,000곳", "각자의 사이트에서 판매합니다."], ["발송", "팔렸을 때만 보내세요."]] },
     joined: [["크리에이터", "와 광고,"], ["온라인", "과 매장."]],
@@ -96,7 +98,7 @@ const ko: Copy = {
   films: ["언박싱", "첫 사용", "전후 비교", "일상 사용"],
   works: "연동",
   offers: [
-    { id: "test", name: "시장 검증", short: "크리에이터가 먼저 테스트", text: "크리에이터가 제품 영상을 만듭니다. 반응이 좋은 영상은 광고가 됩니다.", card: { title: "영상 3개 · 예시", state: "테스트 중", rows: [["언박싱", "테스트"], ["전후 비교", "가장 좋음"], ["아침 루틴", "테스트"]] } },
+    { id: "test", name: "시장 검증", short: "크리에이터가 먼저 테스트", text: "크리에이터에게 브리프와 제품을 보냅니다. 촬영한 영상 중 가장 좋은 것을 AI가 여러 광고로 만듭니다.", card: { title: "영상 3개 · 예시", state: "테스트 중", rows: [["언박싱", "테스트"], ["전후 비교", "가장 좋음"], ["아침 루틴", "테스트"]] } },
     { id: "growth", name: "성장 전략", short: "되는 곳에만 지출", text: "쓰기 전에, 다음 예산이 어디로 가야 하는지 보여 드립니다.", card: { title: "다음 주 · 예시", state: "예측", rows: [["가장 좋은 영상", "더 지출"], ["오래된 사진 광고", "중단"]], bars: true } },
     { id: "online", name: "온라인 유통", short: "온라인 리테일러 12,000곳", text: "온라인 리테일러 12,000곳에서 판매합니다. 팔리면 그때 보내세요.", card: { title: "온라인 유통", state: "네트워크", num: [12000, "온라인 리테일러"], chips: ["등록", "판매", "발송"] } },
     { id: "offline", name: "오프라인 유통", short: "실제 매장 진열", text: "매장 바이어에게 제품을 직접 소개합니다.", card: { title: "매장 바이어 · 예시", state: "논의 중", chips: ["샘플", "미팅", "진열"], rows: [["매장 테스트", "6곳"]] } },
@@ -108,9 +110,9 @@ const ko: Copy = {
     creators: { for: "휴대폰 하나면 충분", line: "제품을 보내 드립니다.", list: ["무료 지원", "무엇을 찍을지 알려 주는 브리프", "모든 진행을 한곳에서"] },
   },
   brands: {
-    title: "브랜드를 위한 Kaviar", description: "크리에이터와 제품을 검증하고, 광고로 키우고, 온라인과 매장에서 판매하세요.",
+    title: "브랜드를 위한 Kaviar", description: "크리에이터가 촬영하고, AI가 광고를 만들고, 온라인과 매장에서 판매합니다.",
     h1: ["더 많이,", "더 많은 곳에."], lead: "무엇을 팔든, 어디서 팔든.", typed: "브랜드를 알아보는 중",
-    log: ["크리에이터 검증", "광고 제작", "직접 승인", "온라인 판매", "매장 진열"],
+    log: ["크리에이터 촬영", "AI 광고 제작", "직접 승인", "온라인 판매", "매장 진열"],
     facts: [["대상", "모든 브랜드"], ["단계", "어디서든 시작"], ["지출", "승인한 뒤에만"]],
     offers: ["성장하는", "다섯 가지 방법."],
     does: "모든 광고의 뒤에는", doing: [["계획", "먼저 보여 드림"], ["통제", "지출은 직접 승인"], ["근거", "광고마다 이유가 있음"], ["품질", "집행 전 검수"], ["이익", "클릭보다 이익"], ["증거", "광고마다 연결된 주문"]],
@@ -151,6 +153,7 @@ const agenciesEn = {
     { hue: "yellow", name: "Creators film it", text: "We pick them, ship to them and check the work." },
     { hue: "red", name: "Use the videos", text: "The rights come with them." },
   ] as Step[],
+  cross: ["New to creator videos?", "See how they work"],
   cta: ["Send your", "first brief."],
 };
 const agenciesKo: typeof agenciesEn = {
@@ -170,6 +173,7 @@ const agenciesKo: typeof agenciesEn = {
     { hue: "yellow", name: "크리에이터 촬영", text: "선정, 배송, 검수까지 저희가 합니다." },
     { hue: "red", name: "영상 사용", text: "사용권이 함께 제공됩니다." },
   ],
+  cross: ["크리에이터 영상이 처음이신가요?", "진행 방식 보기"],
   cta: ["첫 브리프를", "보내 보세요."],
 };
 export const AGENCIES: Record<Lang, typeof agenciesEn> = { en: agenciesEn, ko: agenciesKo };
@@ -177,74 +181,94 @@ export const AGENCIES: Record<Lang, typeof agenciesEn> = { en: agenciesEn, ko: a
 const creatorsEn = {
   title: "Kaviar for creators", description: "Get products, make videos. Apply to a campaign for free. If you are picked, we send the product.",
   h1: ["Get products.", "Make videos."], lead: "Apply for free. If you are picked, we send the product.", typed: "packing your product", join: "Join free",
-  log: ["Apply", "Get picked", "Product arrives", "Film it", "Approved"],
+  log: ["Brief arrives", "You accept", "Product arrives", "Film it", "Send it"],
   facts: [["To apply", "Free"], ["We send", "The product"], ["Pay", "On some campaigns"]],
   open: "Open campaigns", none: "Nothing open right now.", noneText: "Join, and briefs that fit you arrive by email.", apply: "Apply", gifted: "Free product", paid: "Product and pay",
   how: "How it works",
   steps: [
-    { hue: "blue", name: "Apply", text: "Free, and takes a minute." },
+    { hue: "blue", name: "Say yes to a brief", text: "Applying is free, and takes a minute." },
     { hue: "yellow", name: "Get the product", text: "We ship it if you are picked." },
-    { hue: "red", name: "Film it", text: "The brief says what to show." },
+    { hue: "red", name: "Film it and send it", text: "The brief says what to show." },
   ] as Step[],
+  faq: "Questions",
+  faqs: [
+    ["What does it cost me?", "Nothing. Joining is free, and so is the product."],
+    ["Do I get paid?", "On some campaigns. It says so before you accept."],
+    ["Where is my video used?", "By the brand, and in ads made from it, including versions edited with AI. You see the terms before you accept."],
+  ],
+  cross: ["Have a brand?", "Get creator videos"],
   cta: ["Ready", "to film?"],
 };
 const creatorsKo: typeof creatorsEn = {
   title: "크리에이터를 위한 Kaviar", description: "제품을 받고 영상을 만드세요. 지원은 무료이며, 선정되면 제품을 보내 드립니다.",
   h1: ["제품 받고", "영상 만들기."], lead: "지원은 무료입니다. 선정되면 제품을 보내 드립니다.", typed: "제품을 포장하는 중", join: "무료로 시작",
-  log: ["지원", "선정", "제품 도착", "촬영", "승인"],
+  log: ["브리프 도착", "수락", "제품 도착", "촬영", "영상 전달"],
   facts: [["지원", "무료"], ["제공", "제품"], ["보수", "일부 캠페인"]],
   open: "모집 중인 캠페인", none: "지금은 모집 중인 캠페인이 없습니다.", noneText: "가입하면 맞는 브리프를 이메일로 보내 드립니다.", apply: "지원하기", gifted: "제품 제공", paid: "제품과 보수",
   how: "진행 방식",
   steps: [
-    { hue: "blue", name: "지원", text: "무료이고 1분이면 됩니다." },
+    { hue: "blue", name: "브리프 수락", text: "지원은 무료이고 1분이면 됩니다." },
     { hue: "yellow", name: "제품 받기", text: "선정되면 보내 드립니다." },
-    { hue: "red", name: "촬영", text: "무엇을 보여 줄지 브리프에 있습니다." },
+    { hue: "red", name: "촬영하고 보내기", text: "무엇을 보여 줄지 브리프에 있습니다." },
   ],
+  faq: "자주 묻는 질문",
+  faqs: [
+    ["비용이 드나요?", "아니요. 가입도 제품도 무료입니다."],
+    ["보수를 받나요?", "일부 캠페인에서 지급합니다. 수락하기 전에 알 수 있습니다."],
+    ["제 영상은 어디에 쓰이나요?", "브랜드와, 영상으로 만든 광고에 쓰입니다. AI로 편집한 버전도 포함됩니다. 조건은 수락하기 전에 확인할 수 있습니다."],
+  ],
+  cross: ["브랜드이신가요?", "크리에이터 영상 받기"],
   cta: ["촬영할", "준비 되셨나요?"],
 };
 export const CREATORS: Record<Lang, typeof creatorsEn> = { en: creatorsEn, ko: creatorsKo };
 
 /** How seeding, creator videos and ad variations work. The price and the number of variations are from Sun's own page. */
 const ugcEn = {
-  title: "Creator videos: seeding, UGC and ad variations · Kaviar", description: "We send your product to U.S. creators. They film it and post it, and one video becomes ten or more ads.",
-  h1: ["Real creators.", "Real videos."], lead: "We send your product to U.S. creators. They film it and post it. You get the ads.", typed: "matching creators",
-  log: ["Creators matched", "Product sent", "Video filmed", "Posted", "Made into ads"],
+  title: "Creator videos: seeding, UGC and AI ad variations · Kaviar", description: "We send U.S. creators a brief and your product. They film it, and AI turns each video into ten or more ads.",
+  h1: ["Real creators.", "Real videos."], lead: "We send creators a brief and your product. They film it. AI turns each video into more ads.", typed: "matching creators",
+  log: ["Brief sent", "Creator accepts", "Video filmed", "Sent to us", "AI makes the ads"],
   facts: [["A video", "$60"], ["Posting", "Included"], ["Variations", "Included"]],
-  how: "How it works",
-  steps: [
-    { hue: "blue", name: "Tell us the product", text: "Who it is for, and what to show." },
-    { hue: "yellow", name: "Creators film it", text: "We match them, ship to them and check the videos." },
-    { hue: "red", name: "You get the videos", text: "Posted by the creator, and ready for ads." },
-  ] as Step[],
-  parts: ["From box", "to ad."],
+  flow: ["From brief", "to ads."],
+  moments: [
+    ["We send a brief", "What to film, shot by shot."],
+    ["A creator accepts", "We ship them your product."],
+    ["They film it", "At home, in their own words."],
+    ["They send it to us", "We check it. They post it too."],
+    ["AI makes more ads", "New openings and messages, all from the original video."],
+  ],
+  cross: ["Do you make videos?", "Join as a creator"],
+  parts: ["Three things", "you get."],
   cases: [
-    { id: "seeding", name: "Seeding", short: "", text: "Your product goes to creators who fit your brand. They try it and post about it.", card: { title: "One creator · Example", state: "Filming", rows: [["Match", "Skincare, 25 to 34"], ["Product", "Delivered"], ["Post", "Next"]] } },
-    { id: "ugc", name: "UGC videos", short: "", text: "A creator films what your brief asks for. Use it in ads, on social and in stores.", card: { title: "Your brief · Example", state: "Checked", rows: [["Opens with", "The problem"], ["Shows", "The texture"], ["Length", "30 seconds"]] } },
-    { id: "cuts", name: "Ad variations", short: "", text: "New openings and new messages from the same video. The best one gets the budget.", card: { title: "One video · Example", state: "Testing", rows: [["Before and after", "Best so far"], ["Dry skin", "Trying"], ["Sale", "Stopped"]] } },
+    { id: "seeding", name: "Seeding", short: "", text: "Creators who fit your brand try your product and post about it on their own account.", card: { title: "One creator · Example", state: "Filming", rows: [["Match", "Skincare, 25 to 34"], ["Product", "Delivered"], ["Post", "Next"]] } },
+    { id: "ugc", name: "UGC videos", short: "", text: "The original video, filmed to your brief. Use it in ads, on social and in stores.", card: { title: "Your brief · Example", state: "Checked", rows: [["Opens with", "The problem"], ["Shows", "The texture"], ["Length", "30 seconds"]] } },
+    { id: "cuts", name: "AI ad variations", short: "", text: "AI edits the original into new ads. The best one gets the budget.", card: { title: "One video · Example", state: "Testing", rows: [["Before and after", "Best so far"], ["Dry skin", "Trying"], ["Sale", "Stopped"]] } },
   ] as Case[],
-  cuts: ["One video in.", "Ten ads out."], cutsNote: "Example",
-  price: { label: "What it costs", num: "$60", per: "a video", list: ["A creator matched to your brand", "Posted on the creator’s own account", "10+ ad variations"] },
+  cuts: ["One video in.", "Ten ads out."], cutsNote: "Made with AI · Example",
+  price: { label: "What it costs", num: "$60", per: "a video", list: ["A creator matched to your brand", "Posted on the creator’s own account", "10+ AI ad variations"] },
   cta: ["Send us", "your product."],
 };
 const ugcKo: typeof ugcEn = {
-  title: "크리에이터 영상: 시딩, UGC, 광고 변형 · Kaviar", description: "미국 크리에이터에게 제품을 보내 드립니다. 크리에이터가 찍고 올리면, 영상 하나가 열 편이 넘는 광고가 됩니다.",
-  h1: ["진짜 크리에이터.", "진짜 영상."], lead: "미국 크리에이터에게 제품을 보냅니다. 찍고 올리면, 광고로 만들어 드립니다.", typed: "크리에이터를 찾는 중",
-  log: ["크리에이터 매칭", "제품 발송", "영상 촬영", "업로드", "광고 제작"],
+  title: "크리에이터 영상: 시딩, UGC, AI 광고 · Kaviar", description: "미국 크리에이터에게 브리프와 제품을 보냅니다. 크리에이터가 촬영하면, AI가 영상 하나로 열 편이 넘는 광고를 만듭니다.",
+  h1: ["진짜 크리에이터.", "진짜 영상."], lead: "브리프와 제품을 보냅니다. 크리에이터가 촬영합니다. AI가 영상 하나를 여러 광고로 만듭니다.", typed: "크리에이터를 찾는 중",
+  log: ["브리프 전달", "크리에이터 수락", "영상 촬영", "영상 전달", "AI 광고 제작"],
   facts: [["영상 하나", "$60"], ["업로드", "포함"], ["광고 변형", "포함"]],
-  how: "진행 방식",
-  steps: [
-    { hue: "blue", name: "제품을 알려 주세요", text: "누구를 위한 제품인지, 무엇을 보여 줄지." },
-    { hue: "yellow", name: "크리에이터가 촬영", text: "매칭, 배송, 영상 검수까지 저희가 합니다." },
-    { hue: "red", name: "영상 받기", text: "크리에이터가 올리고, 광고로도 쓸 수 있습니다." },
+  flow: ["브리프에서", "광고까지."],
+  moments: [
+    ["브리프를 보냅니다", "무엇을 찍을지, 장면별로."],
+    ["크리에이터가 수락합니다", "제품을 보내 드립니다."],
+    ["촬영합니다", "집에서, 자기 말로."],
+    ["영상을 보내옵니다", "저희가 검수하고, 크리에이터도 올립니다."],
+    ["AI가 광고를 더 만듭니다", "원본 영상으로 첫 장면과 메시지를 새로 만듭니다."],
   ],
-  parts: ["상자에서", "광고까지."],
+  cross: ["영상을 만드시나요?", "크리에이터로 참여하기"],
+  parts: ["이렇게", "받습니다."],
   cases: [
-    { id: "seeding", name: "시딩", short: "", text: "브랜드와 맞는 크리에이터에게 제품을 보냅니다. 직접 써 보고 올립니다.", card: { title: "크리에이터 · 예시", state: "촬영 중", rows: [["매칭", "스킨케어, 25~34세"], ["제품", "도착"], ["업로드", "다음"]] } },
-    { id: "ugc", name: "UGC 영상", short: "", text: "브리프에 맞춰 크리에이터가 촬영합니다. 광고, 소셜, 매장에서 쓰세요.", card: { title: "브리프 · 예시", state: "검수 완료", rows: [["시작", "고민"], ["보여 줄 것", "제형"], ["길이", "30초"]] } },
-    { id: "cuts", name: "광고 변형", short: "", text: "같은 영상을 새로운 첫 장면과 메시지로 만듭니다. 가장 좋은 광고에 예산을 씁니다.", card: { title: "영상 하나 · 예시", state: "테스트 중", rows: [["전후 비교", "가장 좋음"], ["건조한 피부", "테스트"], ["할인", "중단"]] } },
+    { id: "seeding", name: "시딩", short: "", text: "브랜드와 맞는 크리에이터가 제품을 써 보고 자기 계정에 올립니다.", card: { title: "크리에이터 · 예시", state: "촬영 중", rows: [["매칭", "스킨케어, 25~34세"], ["제품", "도착"], ["업로드", "다음"]] } },
+    { id: "ugc", name: "UGC 영상", short: "", text: "브리프에 맞춰 촬영한 원본 영상입니다. 광고, 소셜, 매장에서 쓰세요.", card: { title: "브리프 · 예시", state: "검수 완료", rows: [["시작", "고민"], ["보여 줄 것", "제형"], ["길이", "30초"]] } },
+    { id: "cuts", name: "AI 광고 변형", short: "", text: "AI가 원본을 새로운 광고로 편집합니다. 가장 좋은 광고에 예산을 씁니다.", card: { title: "영상 하나 · 예시", state: "테스트 중", rows: [["전후 비교", "가장 좋음"], ["건조한 피부", "테스트"], ["할인", "중단"]] } },
   ],
-  cuts: ["영상 하나로", "광고 열 편."], cutsNote: "예시",
-  price: { label: "비용", num: "$60", per: "영상 하나", list: ["브랜드에 맞는 크리에이터", "크리에이터 계정에 업로드", "광고 변형 10편 이상"] },
+  cuts: ["영상 하나로", "광고 열 편."], cutsNote: "AI 제작 · 예시",
+  price: { label: "비용", num: "$60", per: "영상 하나", list: ["브랜드에 맞는 크리에이터", "크리에이터 계정에 업로드", "AI 광고 변형 10편 이상"] },
   cta: ["제품을", "보내 주세요."],
 };
 export const UGC: Record<Lang, typeof ugcEn> = { en: ugcEn, ko: ugcKo };

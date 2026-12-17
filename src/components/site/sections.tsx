@@ -11,6 +11,7 @@ import { offerPicture, story } from "./pictures";
 import { room, steps, type RoomSet } from "./rooms";
 import { finale, podium } from "./stand";
 import { manyShops, oneToTen, spread } from "./spread";
+import { MOMENTS, momentAt, storyPhone } from "./flow";
 import { COPY, CREATORS, DOORS, HUE, TOPIC, WHO, topicHref, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
 import { Bits, CallButton, DOWN, Pix, RIGHT, pageOf } from "./chrome";
 
@@ -299,6 +300,25 @@ export const More = ({ href, children }: { href: string; children: React.ReactNo
 function useSpread(ref: React.RefObject<HTMLElement | null>, key: keyof typeof spread, also?: (p: number) => void) {
   useScroll(ref, useCallback((r, vh) => { const pinned = r.height > vh * 1.4, p = pinned ? clamp(-r.top / (r.height - vh)) * 1.08 : clamp((vh - r.top) / (vh * 0.5 + r.height * 0.75)); spread[key] = clamp(p); also?.(clamp(p)); }, [key, also]));
 }
+/** From brief to ads: five moments beside one phone that plays them. */
+export function Flow({ title, moments }: { title: string[]; moments: string[][] }) {
+  const ref = useRef<HTMLElement>(null), [at, setAt] = useState(0);
+  useSpread(ref, "flow", useCallback((p: number) => { setAt(Math.floor(momentAt(p))); ref.current?.style.setProperty("--k", String(momentAt(p) % 1)); }, []));
+  const go = (n: number) => { const e = ref.current; if (!e) return; const r = e.getBoundingClientRect(); window.scrollTo({ top: r.top + window.scrollY + (((n + 0.12) / MOMENTS) * 0.95 / 1.08) * (r.height - window.innerHeight), behavior: reduced() ? "instant" : "smooth" }); };
+  return (
+    <section ref={ref} id="how" className="v2-flow"><div className="v2-flow-pin">
+      <div className="v2-flow-l"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2>
+        <ol>{moments.map(([name, text], i) => <li key={name} data-on={i === at ? "1" : undefined} data-past={i < at ? "1" : undefined}><button type="button" onClick={() => go(i)} aria-current={i === at ? "step" : undefined}><span className="v2-num">{i + 1}</span><span><b className="v2-h3">{name}</b><span className="v2-body">{text}</span></span></button><i aria-hidden /></li>)}</ol>
+      </div>
+      <div className="v2-flow-r" aria-hidden><Stage make={storyPhone} /></div>
+    </div></section>
+  );
+}
+/** One line that sends a visitor who is on the wrong page to the right one. */
+export const Cross = ({ text, href }: { text: string[]; href: string }) => <p className="v2-cross"><span>{text[0]}</span><Link href={href} prefetch={false}>{text[1]}<Bits rows={RIGHT} size={2} /></Link></p>;
+/** The whole plan in one row, on the home page. */
+export const Chain = ({ names }: { names: string[] }) => <ol className="v2-chain">{names.map((n, i) => <li key={n}><span>{i + 1}</span>{n}</li>)}</ol>;
+
 export function Cuts({ title, note }: { title: string[]; note: string }) {
   const ref = useRef<HTMLElement>(null); useSpread(ref, "cuts");
   return <section ref={ref} id="variations" className="v2-spread"><div className="v2-spread-pin"><Paper /><div className="v2-spread-h"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2><span className="v2-label">{note}</span></div><div className="v2-spread-pic"><Stage make={oneToTen} /></div></div></section>;
@@ -343,7 +363,7 @@ export function Faq({ items }: { items: string[][] }) {
 }
 
 export function Foot({ lang = "en", who }: { lang?: Lang; who?: Who }) {
-  const t = COPY[lang], links: [string, string][] = [...WHO.map((w): [string, string] => [t.nav[w], pageOf(w, lang)]), [t.nav.ugc, topicHref(TOPIC.ugc, lang)], [t.nav.retail, topicHref(TOPIC.retail, lang)], [t.nav.signIn, who ? DOORS[who].login : "/login"], [t.foot.privacy, "/privacy"]];
+  const t = COPY[lang], links: [string, string][] = [[t.nav.ugc, topicHref(TOPIC.ugc, lang)], [t.nav.retail, topicHref(TOPIC.retail, lang)], ...WHO.map((w): [string, string] => [t.nav.for[w], pageOf(w, lang)]), [t.nav.signIn, who ? DOORS[who].login : "/login"], [t.foot.privacy, "/privacy"]];
   return (
     <footer className="v2-foot">
       <div className="v2-word" role="img" aria-label="Kaviar"><Stage make={wordmark} /></div>

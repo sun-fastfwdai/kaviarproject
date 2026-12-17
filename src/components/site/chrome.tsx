@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { submitLead, type LeadState } from "@/app/(marketing)/actions";
-import { topicHref, COPY, CREATORS, DOORS, WHO, type Copy, type Lang, type Who } from "./copy";
+import { COPY, CREATORS, DOORS, TOPIC, WHO, topicHref, type Copy, type Lang, type Who } from "./copy";
 import { clamp, markAt, palOf, reduced, rng } from "./engine";
 import { Opening } from "./opening";
 
@@ -139,8 +139,9 @@ export function Shell({ children, lang = "en", who, still, path }: { children: R
         {who || still ? <Link href={homeHref(lang)} className="v2-logo" aria-label="Kaviar"><PixelMark /></Link> : <a href="#top" className="v2-logo" aria-label="Kaviar" onClick={shut}><PixelMark /></a>}
         <Pix className="v2-cell lang" href={other} label={lang === "ko" ? "English" : "한국어"}>{lang === "ko" ? "EN" : "한국어"}</Pix>
         <ThemeCell theme={theme} flip={flip} />
-        <nav className="v2-links" aria-label="Main">
-          {WHO.map((w) => <Pix key={w} className="v2-cell" href={pageOf(w, lang)} current={w === who}>{n[w]}</Pix>)}
+        <nav className="v2-do-links" aria-label={n.what}>{(["ugc", "retail"] as const).map((k) => <Pix key={k} className="v2-cell" href={topicHref(TOPIC[k], lang)} current={path === TOPIC[k]}>{n[k]}</Pix>)}</nav>
+        <nav className="v2-links" aria-label={n.who}>
+          {WHO.map((w) => <Pix key={w} className="v2-cell" href={pageOf(w, lang)} current={w === who}>{n.for[w]}</Pix>)}
           {who ? <Pix className="v2-cell" href={DOORS[who].login}>{n.signIn}</Pix> : (
             <div className="v2-drop" data-open={doors ? "1" : undefined} onMouseEnter={() => setDoors(true)} onMouseLeave={() => setDoors(false)}>
               <Pix className="v2-cell" onClick={() => setDoors((o) => !o)} expanded={doors} controls="v2-doors">{n.signIn} <Bits rows={CHEV} size={1.5} /></Pix>
@@ -150,7 +151,8 @@ export function Shell({ children, lang = "en", who, still, path }: { children: R
         </nav>
         <button type="button" className="v2-menu" aria-expanded={menu} aria-controls="v2-menu" onClick={() => setMenu((o) => !o)}>{menu ? n.close : n.menu}<Bits rows={menu ? CROSS : BARS} size={2} /></button>
         <div id="v2-menu" className="v2-sheet" hidden={!menu}>
-          {WHO.map((w) => <Link key={w} href={pageOf(w, lang)} prefetch={false} aria-current={w === who ? "page" : undefined}>{n[w]}</Link>)}
+          <span className="v2-label">{n.what}</span>{(["ugc", "retail"] as const).map((k) => <Link key={k} href={topicHref(TOPIC[k], lang)} prefetch={false} aria-current={path === TOPIC[k] ? "page" : undefined}>{n[k]}</Link>)}
+          <span className="v2-label">{n.who}</span>{WHO.map((w) => <Link key={w} href={pageOf(w, lang)} prefetch={false} aria-current={w === who ? "page" : undefined}>{n.for[w]}</Link>)}
           <Link href={who ? DOORS[who].login : "/login"} prefetch={false}>{n.signIn}</Link>
           {who ? <Link className="hot" href={DOORS[who].join} prefetch={false}>{joinLabel}<Bits rows={RIGHT} size={2} /></Link> : <button type="button" className="hot" onClick={() => { shut(); openCall(); }}>{n.call}<Bits rows={RIGHT} size={2} /></button>}
         </div>
