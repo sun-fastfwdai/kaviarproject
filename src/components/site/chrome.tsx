@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { submitLead, type LeadState } from "@/app/(marketing)/actions";
-import { COPY, CREATORS, DOORS, WHO, type Copy, type Lang, type Who } from "./copy";
+import { topicHref, COPY, CREATORS, DOORS, WHO, type Copy, type Lang, type Who } from "./copy";
 import { clamp, markAt, palOf, reduced, rng } from "./engine";
 import { Opening } from "./opening";
 
@@ -118,7 +118,7 @@ export const keepLang = (lang: Lang) => { document.cookie = `${LANG_COOKIE}=${la
 export const homeHref = (lang: Lang) => (lang === "ko" ? "/ko" : "/");
 
 /** Every public page. `who` is whose page it is: its sign-in and sign-up are then that visitor's own, so nobody is asked what they are. */
-export function Shell({ children, lang = "en", who, still }: { children: React.ReactNode; lang?: Lang; who?: Who; /** A page without the opening. */ still?: boolean }) {
+export function Shell({ children, lang = "en", who, still, path }: { children: React.ReactNode; lang?: Lang; who?: Who; /** A page without the opening. */ still?: boolean; /** Its address, when it is not a visitor's page: the language switch stays on it. */ path?: string }) {
   const t = COPY[lang], n = t.nav;
   const [theme, flip] = useTheme(), [live, setLive] = useState(Boolean(who || still)), [hide, setHide] = useState(false), [menu, setMenu] = useState(false), [doors, setDoors] = useState(false);
   useEffect(() => keepLang(lang), [lang]);
@@ -130,7 +130,7 @@ export function Shell({ children, lang = "en", who, still }: { children: React.R
     document.querySelectorAll(".v2 [data-rv]").forEach((e) => io.observe(e));
     return () => { window.removeEventListener("scroll", on); io.disconnect(); };
   }, []);
-  const shut = () => setMenu(false), to: Lang = lang === "ko" ? "en" : "ko", other = who ? pageOf(who, to) : homeHref(to), joinLabel = who === "creators" ? CREATORS[lang].join : n.join;
+  const shut = () => setMenu(false), to: Lang = lang === "ko" ? "en" : "ko", other = who ? pageOf(who, to) : path ? topicHref(path, to) : homeHref(to), joinLabel = who === "creators" ? CREATORS[lang].join : n.join;
   return (
     <div className="v2" data-theme={theme} data-live={live ? "1" : undefined} lang={lang}>
       {!who && !still && <Opening done={() => setLive(true)} />}

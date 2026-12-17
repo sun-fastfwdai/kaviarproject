@@ -2,6 +2,7 @@ import { clamp, ease, inOut, ramp, type as write, type Scene } from "./engine";
 import { BLUE, INK, LOOKS, PAPER, PINK, RED, YELLOW, heart, hit, parcel, pen, person, sheet, van, within, word, type Pen } from "./draw";
 import { BLANK_HUE, HERO, product, type Goods } from "./goods";
 import { CREATORS, hand, portrait } from "./people";
+import { shopfront } from "./spread";
 import type { Hue, OfferId } from "./copy";
 
 /** Small moving pictures of what Kaviar does, about 90 to 130 squares wide. `t` is seconds since the picture came up. */
@@ -49,10 +50,11 @@ const make: Picture = ({ R, put, t, w, h }) => {
   R(0, g, w, 8, "#3A3A44"); R(0, g, w, 1, "#77776F"); for (let i = -1; i < w / 8 + 1; i++) R(((i + (move * GAP) / 8) * 8) % (w + 8), g + 3, 3, 3, "#77776F"); R(0, g + 8, w, 12, "#7F3A28"); R(8, g + 8, 4, 12, INK); R(w - 12, g + 8, 4, 12, INK);
   const y = Math.round(g - 46 + down * 13); R(c - 20, 0, 40, 12, RED); R(c - 20, 0, 40, 2, "#F57F5E"); R(c - 4, 12, 8, Math.max(0, y - 12), "#A9A9B4"); R(c - 4, 12, 2, Math.max(0, y - 12), "#E4E4EA"); R(c - 14, y, 28, 5, INK); R(c - 14, y, 28, 1, "#666672"); if (down > 0.85) ([[-19, 8], [17, 7], [-22, 14], [20, 13]] as const).forEach(([a, b]) => R(c + a, y + b, 3, 3, YELLOW));
 };
-const brief: Picture = ({ R, t, w, h }) => {
-  stripes(R, w, h, "#6F8BF2", "#5F7CE8"); const W = 66, x = Math.round((w - W) / 2), y = Math.round(8 + (1 - ease(ramp(t, 0, 0.35))) * 60), H = h - 20; R(x + 4, y + 4, W, H, "#4A63C8"); R(x - 1, y - 1, W + 2, H + 2, INK); R(x, y, W, H, "#FFFFFF"); R(x, y, W, 4, YELLOW); word(R, "BRIEF", x + 8, y + 11, 2, RED);
+const page = (title: string): Picture => ({ R, t, w, h }) => {
+  stripes(R, w, h, "#6F8BF2", "#5F7CE8"); const W = 66, x = Math.round((w - W) / 2), y = Math.round(8 + (1 - ease(ramp(t, 0, 0.35))) * 60), H = h - 20; R(x + 4, y + 4, W, H, "#4A63C8"); R(x - 1, y - 1, W + 2, H + 2, INK); R(x, y, W, H, "#FFFFFF"); R(x, y, W, 4, YELLOW); word(R, title, x + 8, y + 11, 2, RED);
   const n = ramp(t, 0.35, 1.3) * 4, at = Math.min(3, Math.floor(n)), L = [50, 40, 47, 28]; L.forEach((l, i) => R(x + 8, y + 29 + i * 9, l * clamp(n - i), 4, "#C9C4B6")); if (n < 4) { const X = x + 8 + L[at] * (n - at), Y = y + 29 + at * 9; for (let i = 0; i < 12; i++) R(X + i, Y - i + 2, 4, 4, i < 2 ? INK : i > 9 ? PINK : YELLOW); } tick(R, x + W - 17, y + H - 17, ramp(t, 1.35, 1.5));
 };
+const brief = page("BRIEF");
 const pick: Picture = ({ R, t, w, h }) => {
   stripes(R, w, h, "#FFDD6B", "#F5CF4C"); const n = 3, cw = Math.min(36, Math.floor((w - 14) / n)), gap = Math.floor((w - cw * n) / (n + 1)), on = Math.min(2, Math.floor(t / 0.55)), y = 20; for (let i = 0; i < n; i++) { const sure = t > 1.5 ? i === 1 || i === 2 : false, look = t < 1.5 && on === i, x = gap + i * (cw + gap), up = sure ? Math.round(ease(ramp(t, 1.5, 1.7)) * 8) : 0; R(x + 2, y - up + 3, cw, 62, "#D9A91E"); R(x - 1, y - up - 1, cw + 2, 64, look || sure ? (sure ? GREEN : INK) : "#8F6505"); R(x, y - up, cw, 62, PAPER); const I = within(R, x + 2, y - up + 2, x + cw - 2, y - up + 46); I(x, y - up, cw, 48, [PINK, "#8199FB", "#C9B9F2"][i]); portrait(I, x + Math.floor(cw / 2), y - up + 9, CREATORS[[2, 1, 4][i]], { ...talk(t, i), talk: sure ? 1 : 0 }); R(x + 4, y - up + 50, cw - 12, 3, INK); R(x + 4, y - up + 55, cw - 18, 2, "#A89F8E"); if (sure) tick(R, x + cw - 8, y - up - 5, ramp(t, 1.5, 1.7)); }
 };
@@ -67,6 +69,15 @@ const use: Picture = (v) => {
   const { R, t, w, h } = v, g = h - 12, c = Math.round(w / 2); stripes(R, w, h, "#FFB9D4", "#FFA6C8"); R(0, g, w, 12, "#B97A4E"); R(0, g, w, 1, "#CF9468"); const a = ease(ramp(t, 0, 0.35)), b = ease(ramp(t, 0.15, 0.5)), d = ease(ramp(t, 0.3, 0.65)); video(R, c - 20, 10 - Math.round((1 - a) * 80), 40, 54, 2, YELLOW, t); video(R, c - 56, 18 - Math.round((1 - b) * 90), 28, 44, 0, "#8199FB", t); video(R, c + 28, 18 - Math.round((1 - d) * 90), 28, 44, 3, "#C9B9F2", t);
   for (let i = 0; i < 4; i++) person(R, c - 44 + i * 25, g + 6 - Math.abs(Math.sin(t * 4.6 + i * 1.2)) * 4, LOOKS[[3, 6, 1, 7][i]], { dir: i < 2 ? 1 : -1, hold: "up", blink: (t + i) % 3 < 0.12 }); love(v, c + 14, h - 34, 5, 30);
 };
+/** The product and its list are looked over before any shop sees them. */
+const inspect: Picture = ({ R, put, t, w, h }) => {
+  stripes(R, w, h, "#FFDD6B", "#F5CF4C"); const x = Math.max(6, Math.round(w / 2 - 50)), X = x + 50, B = Math.min(52, w - X - 5); R(x - 1, 13, 44, h - 26, INK); R(x, 14, 42, h - 28, PAPER); R(x, h - 22, 42, 8, RED); R(x, h - 22, 42, 2, "#F57F5E"); const o = product(HERO, 2); put(o, x + 21, h - 22); const z = Math.round(16 + ((t * 26) % (h - 50))); R(x - 3, z, 48, 2, "#8199FB");
+  for (let i = 0; i < 3; i++) { const y = 18 + i * 22, k = ramp(t, 0.5 + i * 0.35, 0.65 + i * 0.35); R(X, y, B, 17, PAPER); R(X, y + 16, B, 1, "#D6CFC0"); R(X + 18, y + 5, Math.max(6, (B - 23) * [0.8, 1, 0.65][i]), 3, INK); R(X + 18, y + 10, Math.max(4, (B - 23) * 0.5), 2, "#A89F8E"); R(X + 3, y + 3, 11, 11, "#E3E1D9"); tick(R, X + 3, y + 3, k); }
+};
+/** Shop after shop opens with it in the window. */
+const street: Picture = ({ R, t, w, h }) => {
+  R(0, 0, w, h, "#C9B9F2"); const n = Math.floor((w - 4) / 33), m = Math.floor((h - 4) / 36), ox = (w - n * 33) / 2 + 2, oy = (h - m * 36) / 2 + 5; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const q = j * n + i, a = 0.15 + hit(q * 3.1) * 1.1; R(ox + i * 33 - 2, oy + j * 36 + 28, 32, 2, "#A896E0"); shopfront(R, Math.round(ox + i * 33), Math.round(oy + j * 36), (q * 3 + j) % 4, ramp(t, a, a + 0.25), true, t > 1.7 && Math.floor(t * 1.6) % (n * m) === (q * 5) % (n * m)); }
+};
 
 const draw = (cv: HTMLCanvasElement, p: Picture, t: number) => { const x = cv.getContext("2d")!; x.globalAlpha = 1; x.imageSmoothingEnabled = false; x.clearRect(0, 0, cv.width, cv.height); p({ R: pen(x), t, w: cv.width, h: cv.height, fade: (a) => { x.globalAlpha = clamp(a); }, put: (o, cx, bottom) => x.drawImage(o.img, Math.round(cx - o.w / 2), Math.round(bottom - o.h)) }); x.globalAlpha = 1; };
 
@@ -76,7 +87,7 @@ export const offerPicture = (id: OfferId) => (): Scene => {
   const cv = sheet(1, 1); return ({ ctx, w, h, t: raw, still }) => { const s = Math.max(1, Math.floor(Math.min(w, h) / 88)), gw = Math.ceil(w / s), gh = Math.ceil(h / s); if (cv.width !== gw || cv.height !== gh) { cv.width = gw; cv.height = gh; } draw(cv, OFFER[id], still ? 2.3 : Math.max(0, raw)); ctx.imageSmoothingEnabled = false; ctx.drawImage(cv, 0, 0, gw * s, gh * s); };
 };
 
-const STORY = { brands: [[film, "blue"], [ad, "yellow"], [yes, "pink"], [shop, "blue"], [store, "red"]], agencies: [[brief, "blue"], [pick, "yellow"], [ship, "red"], [check, "blue"], [use, "pink"]] } satisfies Record<string, [Picture, Hue][]>;
+const STORY = { brands: [[film, "blue"], [ad, "yellow"], [yes, "pink"], [shop, "blue"], [store, "red"]], agencies: [[brief, "blue"], [pick, "yellow"], [ship, "red"], [check, "blue"], [use, "pink"]], retail: [[page("SHEET"), "blue"], [inspect, "yellow"], [street, "pink"], [shop, "blue"], [ship, "red"]] } satisfies Record<string, [Picture, Hue][]>;
 /** The picture beside a headline: five moments, one after another, each breaking into squares to show the next. */
 export const story = (who: keyof typeof STORY, labels: string[]) => (): Scene => {
   const list = STORY[who], a = sheet(1, 1), b = sheet(1, 1), HOLD = 3.1, GO = 0.6, T = HOLD + GO;

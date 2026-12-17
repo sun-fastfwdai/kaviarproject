@@ -8,9 +8,10 @@ import { filming } from "./film";
 import { coreScene, dotField, mosaic, network, shadeOf, shelf, wordmark } from "./scenes";
 import { ride, rideScene, stopAt } from "./ride";
 import { offerPicture, story } from "./pictures";
-import { room, steps } from "./rooms";
+import { room, steps, type RoomSet } from "./rooms";
 import { finale, podium } from "./stand";
-import { COPY, CREATORS, DOORS, HUE, WHO, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
+import { manyShops, oneToTen, spread } from "./spread";
+import { COPY, CREATORS, DOORS, HUE, TOPIC, WHO, topicHref, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
 import { Bits, CallButton, DOWN, Pix, RIGHT, pageOf } from "./chrome";
 
 /** Runs `fn` with how far the element has scrolled past: its box, and the height of the window. */
@@ -37,7 +38,7 @@ export const Shelf = () => <Stage make={shelf} />;
 
 const made = new Map<string, ReturnType<typeof story>>();
 /** The picture beside the headline for brands and agencies: what happens, step by step. It matches the list below it. */
-export function Path({ who, log }: { who: "brands" | "agencies"; log: string[] }) {
+export function Path({ who, log }: { who: "brands" | "agencies" | "retail"; log: string[] }) {
   const key = who + log.join(); if (!made.has(key)) made.set(key, story(who, log.map((l) => l.toUpperCase())));
   return <Stage make={made.get(key)!} />;
 }
@@ -145,10 +146,10 @@ function Card({ c: { title, state, rows, chips, num, bars } }: { c: Case["card"]
     </div>
   );
 }
-const IDS: CaseId[] = ["test", "growth", "online", "offline", "brand", "picked", "handled", "rights"];
+const IDS: CaseId[] = ["test", "growth", "online", "offline", "brand", "picked", "handled", "rights", "seeding", "ugc", "cuts", "orders", "stock", "sales"];
 const MOSAIC = Object.fromEntries(IDS.map((c) => [c, mosaic(c)])) as Record<CaseId, ReturnType<typeof mosaic>>;
 
-export function Cases({ title, items, children }: { title: string[]; items: Case[]; children?: React.ReactNode }) {
+export function Cases({ title, items, more }: { title: string[]; items: Case[]; /** Where an item has a page of its own. */ more?: { label: string; to: Partial<Record<CaseId, string>> } }) {
   const ref = useRef<HTMLDivElement>(null), [at, setAt] = useState(0);
   useScroll(ref, useCallback((_r, vh) => {
     const els = [...(ref.current?.querySelectorAll<HTMLElement>("[data-case]") ?? [])]; let n = 0; els.forEach((e, i) => { if (e.getBoundingClientRect().top < vh * 0.5) n = i; }); setAt(n);
@@ -158,11 +159,11 @@ export function Cases({ title, items, children }: { title: string[]; items: Case
       <aside className="v2-cases-l"><div className="v2-cases-stick">
         <h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2>
         <ol>{items.map((c, i) => <li key={c.id} data-on={i === at ? "1" : undefined}><a href={`#${c.id}`}><i className={`v2-sq ${shadeOf(c.id)}`} /><span>0{i + 1}</span>{c.name}</a></li>)}</ol>
-        {children}
       </div></aside>
       <div className="v2-cases-r">{items.map((c, i) => (
         <article key={c.id} id={c.id} data-case className="v2-case" style={{ "--i": i } as React.CSSProperties}>
           <p className="v2-label v2-no"><i className={`v2-sq ${shadeOf(c.id)}`} />0{i + 1}</p><h3 className="v2-h3">{c.name}</h3><p className="v2-body">{c.text}</p>
+          {more?.to[c.id] && <div className="v2-case-more"><More href={more.to[c.id]!}>{more.label}</More></div>}
           <div className={`v2-mosaic ${shadeOf(c.id)}`}><Stage make={MOSAIC[c.id]} /><Card c={c.card} /></div>
         </article>))}</div>
     </div>
@@ -174,15 +175,15 @@ export function Cases({ title, items, children }: { title: string[]; items: Case
 const OFFERS: OfferId[] = ["test", "growth", "online", "offline", "brand"];
 const TILE = Object.fromEntries(OFFERS.map((o) => [o, offerPicture(o)])) as Record<OfferId, ReturnType<typeof offerPicture>>;
 export function Offers({ lang }: { lang: Lang }) {
-  return <div className="v2-offers">{COPY[lang].offers.map((o) => <Link key={o.id} href={`${pageOf("brands", lang)}#${o.id}`} prefetch={false} className="v2-offer"><span className="v2-offer-pic"><Stage make={TILE[o.id as OfferId]} /></span><b className="v2-h3">{o.name}</b><span className="v2-body">{o.short}</span></Link>)}</div>;
+  return <div className="v2-offers">{COPY[lang].offers.map((o) => <Link key={o.id} href={o.id === "test" ? topicHref(TOPIC.ugc, lang) : o.id === "online" ? topicHref(TOPIC.retail, lang) : `${pageOf("brands", lang)}#${o.id}`} prefetch={false} className="v2-offer"><span className="v2-offer-pic"><Stage make={TILE[o.id as OfferId]} /></span><b className="v2-h3">{o.name}</b><span className="v2-body">{o.short}</span></Link>)}</div>;
 }
 
 /* ------------------------------------------------------------------ how it works: three rooms, pinned while someone walks through them */
 
 const ROOM_OF = new Map<string, ReturnType<typeof room>>();
-const roomOf = (who: Who, n: number) => { const k = who + n; if (!ROOM_OF.has(k)) ROOM_OF.set(k, room(who, n)); return ROOM_OF.get(k)!; };
+const roomOf = (who: RoomSet, n: number) => { const k = who + n; if (!ROOM_OF.has(k)) ROOM_OF.set(k, room(who, n)); return ROOM_OF.get(k)!; };
 
-export function Steps({ who, title, steps: list }: { who: Who; title: string; steps: Step[] }) {
+export function Steps({ who, title, steps: list }: { who: RoomSet; title: string; steps: Step[] }) {
   const ref = useRef<HTMLElement>(null), row = useRef<HTMLDivElement>(null);
   useScroll(ref, useCallback((r, vh) => {
     const els = [...(row.current?.children ?? [])] as HTMLElement[], flat = r.height < vh * 1.8, p = clamp(-r.top / (r.height - vh)) * 1.06;
@@ -289,6 +290,47 @@ export function Film({ names }: { names: string[] }) {
   return <div ref={ref} className="v2-film">{names.map((n, i) => <figure key={n} data-i={i}><div className="v2-film-pic"><div><Stage make={BARE[i]} /></div></div><figcaption><Sq c={(["pink", "blue", "yellow", "red"] as const)[i]} />{n}</figcaption></figure>)}</div>;
 }
 
+/** A link to the page that explains it. */
+export const More = ({ href, children }: { href: string; children: React.ReactNode }) => <Pix href={href} tone="red" className="v2-more">{children}<Bits rows={RIGHT} size={2} /></Pix>;
+
+/* ------------------------------------------------------------------ one video, ten ads; one product, many shops */
+
+/** Pinned while it is scrolled through; `key` is the picture's own progress. */
+function useSpread(ref: React.RefObject<HTMLElement | null>, key: keyof typeof spread, also?: (p: number) => void) {
+  useScroll(ref, useCallback((r, vh) => { const pinned = r.height > vh * 1.4, p = pinned ? clamp(-r.top / (r.height - vh)) * 1.08 : clamp((vh - r.top) / (vh * 0.5 + r.height * 0.75)); spread[key] = clamp(p); also?.(clamp(p)); }, [key, also]));
+}
+export function Cuts({ title, note }: { title: string[]; note: string }) {
+  const ref = useRef<HTMLElement>(null); useSpread(ref, "cuts");
+  return <section ref={ref} id="variations" className="v2-spread"><div className="v2-spread-pin"><Paper /><div className="v2-spread-h"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2><span className="v2-label">{note}</span></div><div className="v2-spread-pic"><Stage make={oneToTen} /></div></div></section>;
+}
+const MANY = 12_000;
+/** The number beside the picture counts up as the shops open. */
+export function Shops({ title, count }: { title: string[]; count: string }) {
+  const ref = useRef<HTMLElement>(null), num = useRef<HTMLElement>(null);
+  useSpread(ref, "shops", useCallback((p: number) => { if (num.current) num.current.textContent = Math.round((reduced() ? 1 : clamp(p * 1.25)) * MANY).toLocaleString("en-US"); }, []));
+  return <section ref={ref} className="v2-spread"><div className="v2-spread-pin"><Paper /><div className="v2-spread-h"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2><p className="v2-many"><b ref={num}>{MANY.toLocaleString("en-US")}</b><span className="v2-label">{count}</span></p></div><div className="v2-spread-pic"><Stage make={manyShops} /></div></div></section>;
+}
+/** Online retail on the home page: what it is in three lines, with the shops opening above them. */
+export function Online({ lang }: { lang: Lang }) {
+  const t = COPY[lang], o = t.home.online, ref = useRef<HTMLDivElement>(null); useSpread(ref, "shops");
+  return (
+    <section id="online">
+      <div className="v2-head more"><div><p className="v2-label v2-over">{o.label}</p><h2 className="v2-title" data-rv>{o.title[0]} {o.title[1]}</h2></div><More href={topicHref(TOPIC.retail, lang)}>{t.nav.more}</More></div>
+      <div ref={ref} className="v2-street" aria-hidden><Stage make={manyShops} /></div>
+      <ol className="v2-three">{o.facts.map(([name, text], i) => <li key={name}><p className="v2-num">0{i + 1}</p><div><h3 className="v2-h3">{name}</h3><p className="v2-body">{text}</p></div></li>)}</ol>
+    </section>
+  );
+}
+/** One price, and what comes with it. */
+export function Price({ label, num, per, list, children }: { label: string; num: string; per: string; list: string[]; children: React.ReactNode }) {
+  return (
+    <section id="price" className="v2-cost"><i className="v2-corner a" /><i className="v2-corner b" />
+      <div className="v2-cost-l"><p className="v2-label">{label}</p><p className="v2-cost-n">{num}<small>{per}</small></p></div>
+      <div className="v2-cost-r"><ul>{list.map((l, i) => <li key={l}><i className={`v2-sq ${(["blue", "yellow", "pink", "red"] as const)[i % 4]}`} />{l}</li>)}</ul><div className="v2-acts">{children}</div></div>
+    </section>
+  );
+}
+
 /* ------------------------------------------------------------------ questions, and the foot */
 
 export function Faq({ items }: { items: string[][] }) {
@@ -301,7 +343,7 @@ export function Faq({ items }: { items: string[][] }) {
 }
 
 export function Foot({ lang = "en", who }: { lang?: Lang; who?: Who }) {
-  const t = COPY[lang], links: [string, string][] = [...WHO.map((w): [string, string] => [t.nav[w], pageOf(w, lang)]), [t.nav.signIn, who ? DOORS[who].login : "/login"], [t.foot.privacy, "/privacy"]];
+  const t = COPY[lang], links: [string, string][] = [...WHO.map((w): [string, string] => [t.nav[w], pageOf(w, lang)]), [t.nav.ugc, topicHref(TOPIC.ugc, lang)], [t.nav.retail, topicHref(TOPIC.retail, lang)], [t.nav.signIn, who ? DOORS[who].login : "/login"], [t.foot.privacy, "/privacy"]];
   return (
     <footer className="v2-foot">
       <div className="v2-word" role="img" aria-label="Kaviar"><Stage make={wordmark} /></div>

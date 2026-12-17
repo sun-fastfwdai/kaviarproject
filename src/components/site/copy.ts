@@ -7,7 +7,7 @@ export type Who = "brands" | "agencies" | "creators";
 export type Hue = "blue" | "yellow" | "pink" | "red";
 /** The five things Kaviar does for a brand, in the order a product grows. */
 export type OfferId = "test" | "growth" | "online" | "offline" | "brand";
-export type CaseId = OfferId | "picked" | "handled" | "rights";
+export type CaseId = OfferId | "picked" | "handled" | "rights" | "seeding" | "ugc" | "cuts" | "orders" | "stock" | "sales";
 /** The little example on each picture. Always labelled as an example. */
 export type Card = { title: string; state: string; rows?: [string, string][]; chips?: string[]; num?: [number, string]; bars?: boolean };
 export type Case = { id: CaseId; name: string; short: string; text: string; card: Card };
@@ -19,11 +19,16 @@ export const DOORS: Record<Who, { page: string; login: string; join: string }> =
   agencies: { page: "/for/agencies", login: "/agency/login", join: "/agency/join" },
   creators: { page: "/for/creators", login: "/creator/login", join: "/creator/join" },
 };
+/** Two things worth a page of their own, linked from the home page. */
+export type Topic = "ugc" | "retail";
+export const TOPIC: Record<Topic, string> = { ugc: "/ugc", retail: "/online-retail" };
+/** The same address in the reader's language. */
+export const topicHref = (path: string, lang: Lang) => (lang === "ko" ? "/ko" : "") + path;
 export const WHO: Who[] = ["brands", "agencies", "creators"];
 export const HUE: Record<Who, Hue> = { brands: "red", agencies: "blue", creators: "pink" };
 
 const en = {
-  nav: { brands: "Brands", agencies: "Agencies", creators: "Creators", signIn: "Sign in", join: "Create account", call: "Book a call", menu: "Menu", close: "Close", how: "See how it works" },
+  nav: { brands: "Brands", agencies: "Agencies", creators: "Creators", signIn: "Sign in", join: "Create account", call: "Book a call", menu: "Menu", close: "Close", how: "See how it works", more: "Learn more", ugc: "Creator videos", retail: "Online retail" },
   home: {
     title: "Kaviar: creator videos, ads and retail for brands", description: "Kaviar tests your product with creators, grows it with ads and gets it into stores. You approve every spend.",
     h1: ["We grow", "brands."], lead: "Creator videos, ads and retail, from one team.", typed: "finding your buyers",
@@ -31,6 +36,7 @@ const en = {
     say: { text: "Kaviar tests your product with creators, grows it with ads and gets it into stores.", end: "You approve every spend." },
     ride: { hint: "Scroll to drive", start: "Follow one product.", stops: { brand: "We help make it.", test: "Creators film it.", growth: "The best video becomes the ad.", online: "It sells online.", offline: "It lands on shelves." }, end: "One team. Every shelf." },
     offers: "What we do", ways: "One Kaviar, three ways in.", film: "Made by creators",
+    online: { label: "Online syndication", title: ["List once.", "Sell everywhere."], facts: [["List once", "One sheet with all your products."], ["12,000 online retailers", "They sell it on their own sites."], ["You ship", "Only when it sells."]] },
     joined: [["Creators", " and ads,"], ["shops", " and stores."]],
     cta: ["Tell us what", "you sell."],
   },
@@ -75,7 +81,7 @@ const en = {
 export type Copy = typeof en;
 
 const ko: Copy = {
-  nav: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터", signIn: "로그인", join: "가입하기", call: "상담 신청", menu: "메뉴", close: "닫기", how: "진행 방식" },
+  nav: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터", signIn: "로그인", join: "가입하기", call: "상담 신청", menu: "메뉴", close: "닫기", how: "진행 방식", more: "자세히 보기", ugc: "크리에이터 영상", retail: "온라인 유통" },
   home: {
     title: "Kaviar: 크리에이터 영상, 광고, 유통을 한 번에", description: "크리에이터와 함께 제품을 검증하고, 광고로 키우고, 매장까지 연결합니다. 모든 지출은 직접 승인합니다.",
     h1: ["브랜드를", "키웁니다."], lead: "크리에이터 영상, 광고, 유통까지 한 팀이 합니다.", typed: "고객을 찾는 중",
@@ -83,6 +89,7 @@ const ko: Copy = {
     say: { text: "크리에이터와 함께 제품을 검증하고, 광고로 키우고, 매장까지 연결합니다.", end: "모든 지출은 직접 승인합니다." },
     ride: { hint: "스크롤하면 출발합니다", start: "제품 하나를 따라가 보세요.", stops: { brand: "함께 만들고", test: "크리에이터가 찍고", growth: "가장 좋은 영상이 광고가 되고", online: "온라인에서 팔리고", offline: "매장에 진열됩니다." }, end: "하나의 팀. 모든 매장." },
     offers: "하는 일", ways: "누구든, 바로 시작하세요.", film: "크리에이터가 만듭니다",
+    online: { label: "온라인 유통", title: ["한 번 등록하고", "어디서나 판매."], facts: [["한 번만 등록", "제품 목록 하나면 됩니다."], ["온라인 리테일러 12,000곳", "각자의 사이트에서 판매합니다."], ["발송", "팔렸을 때만 보내세요."]] },
     joined: [["크리에이터", "와 광고,"], ["온라인", "과 매장."]],
     cta: ["무엇을", "파시나요?"],
   },
@@ -196,6 +203,106 @@ const creatorsKo: typeof creatorsEn = {
   cta: ["촬영할", "준비 되셨나요?"],
 };
 export const CREATORS: Record<Lang, typeof creatorsEn> = { en: creatorsEn, ko: creatorsKo };
+
+/** How seeding, creator videos and ad variations work. The price and the number of variations are from Sun's own page. */
+const ugcEn = {
+  title: "Creator videos: seeding, UGC and ad variations · Kaviar", description: "We send your product to U.S. creators. They film it and post it, and one video becomes ten or more ads.",
+  h1: ["Real creators.", "Real videos."], lead: "We send your product to U.S. creators. They film it and post it. You get the ads.", typed: "matching creators",
+  log: ["Creators matched", "Product sent", "Video filmed", "Posted", "Made into ads"],
+  facts: [["A video", "$60"], ["Posting", "Included"], ["Variations", "Included"]],
+  how: "How it works",
+  steps: [
+    { hue: "blue", name: "Tell us the product", text: "Who it is for, and what to show." },
+    { hue: "yellow", name: "Creators film it", text: "We match them, ship to them and check the videos." },
+    { hue: "red", name: "You get the videos", text: "Posted by the creator, and ready for ads." },
+  ] as Step[],
+  parts: ["From box", "to ad."],
+  cases: [
+    { id: "seeding", name: "Seeding", short: "", text: "Your product goes to creators who fit your brand. They try it and post about it.", card: { title: "One creator · Example", state: "Filming", rows: [["Match", "Skincare, 25 to 34"], ["Product", "Delivered"], ["Post", "Next"]] } },
+    { id: "ugc", name: "UGC videos", short: "", text: "A creator films what your brief asks for. Use it in ads, on social and in stores.", card: { title: "Your brief · Example", state: "Checked", rows: [["Opens with", "The problem"], ["Shows", "The texture"], ["Length", "30 seconds"]] } },
+    { id: "cuts", name: "Ad variations", short: "", text: "New openings and new messages from the same video. The best one gets the budget.", card: { title: "One video · Example", state: "Testing", rows: [["Before and after", "Best so far"], ["Dry skin", "Trying"], ["Sale", "Stopped"]] } },
+  ] as Case[],
+  cuts: ["One video in.", "Ten ads out."], cutsNote: "Example",
+  price: { label: "What it costs", num: "$60", per: "a video", list: ["A creator matched to your brand", "Posted on the creator’s own account", "10+ ad variations"] },
+  cta: ["Send us", "your product."],
+};
+const ugcKo: typeof ugcEn = {
+  title: "크리에이터 영상: 시딩, UGC, 광고 변형 · Kaviar", description: "미국 크리에이터에게 제품을 보내 드립니다. 크리에이터가 찍고 올리면, 영상 하나가 열 편이 넘는 광고가 됩니다.",
+  h1: ["진짜 크리에이터.", "진짜 영상."], lead: "미국 크리에이터에게 제품을 보냅니다. 찍고 올리면, 광고로 만들어 드립니다.", typed: "크리에이터를 찾는 중",
+  log: ["크리에이터 매칭", "제품 발송", "영상 촬영", "업로드", "광고 제작"],
+  facts: [["영상 하나", "$60"], ["업로드", "포함"], ["광고 변형", "포함"]],
+  how: "진행 방식",
+  steps: [
+    { hue: "blue", name: "제품을 알려 주세요", text: "누구를 위한 제품인지, 무엇을 보여 줄지." },
+    { hue: "yellow", name: "크리에이터가 촬영", text: "매칭, 배송, 영상 검수까지 저희가 합니다." },
+    { hue: "red", name: "영상 받기", text: "크리에이터가 올리고, 광고로도 쓸 수 있습니다." },
+  ],
+  parts: ["상자에서", "광고까지."],
+  cases: [
+    { id: "seeding", name: "시딩", short: "", text: "브랜드와 맞는 크리에이터에게 제품을 보냅니다. 직접 써 보고 올립니다.", card: { title: "크리에이터 · 예시", state: "촬영 중", rows: [["매칭", "스킨케어, 25~34세"], ["제품", "도착"], ["업로드", "다음"]] } },
+    { id: "ugc", name: "UGC 영상", short: "", text: "브리프에 맞춰 크리에이터가 촬영합니다. 광고, 소셜, 매장에서 쓰세요.", card: { title: "브리프 · 예시", state: "검수 완료", rows: [["시작", "고민"], ["보여 줄 것", "제형"], ["길이", "30초"]] } },
+    { id: "cuts", name: "광고 변형", short: "", text: "같은 영상을 새로운 첫 장면과 메시지로 만듭니다. 가장 좋은 광고에 예산을 씁니다.", card: { title: "영상 하나 · 예시", state: "테스트 중", rows: [["전후 비교", "가장 좋음"], ["건조한 피부", "테스트"], ["할인", "중단"]] } },
+  ],
+  cuts: ["영상 하나로", "광고 열 편."], cutsNote: "예시",
+  price: { label: "비용", num: "$60", per: "영상 하나", list: ["브랜드에 맞는 크리에이터", "크리에이터 계정에 업로드", "광고 변형 10편 이상"] },
+  cta: ["제품을", "보내 주세요."],
+};
+export const UGC: Record<Lang, typeof ugcEn> = { en: ugcEn, ko: ugcKo };
+
+/** Online retail: one list of products, sold by many online shops, shipped by the brand. The 12,000 is Sun's figure. */
+const retailEn = {
+  title: "Online retail: list once, sell everywhere · Kaviar", description: "12,000 online retailers can sell your product. Send one linesheet, and ship when it sells.",
+  h1: ["List once.", "Sell everywhere."], lead: "12,000 online retailers can sell your product. You ship when it sells.", typed: "opening new shops",
+  log: ["Linesheet in", "Checked", "Listed", "Sold", "Shipped"],
+  facts: [["Retailers", "12,000 online"], ["You send", "One linesheet"], ["Your stock", "Stays with you"]],
+  many: ["One product.", "Many shops."], count: "online retailers",
+  how: "How it works",
+  steps: [
+    { hue: "blue", name: "Send your linesheet", text: "Products, prices and pictures, in one file." },
+    { hue: "yellow", name: "We apply for you", text: "We check it, then send it to retailers." },
+    { hue: "red", name: "You ship", text: "An order comes in. You send the parcel." },
+  ] as Step[],
+  parts: ["All in", "one place."],
+  cases: [
+    { id: "orders", name: "Orders", short: "", text: "Which shop sold it, and what to ship.", card: { title: "New order · Example", state: "To ship", rows: [["Shop", "Online retailer"], ["Product", "Glow serum"], ["Quantity", "2"]] } },
+    { id: "stock", name: "Stock", short: "", text: "What is listed online, and how much is left.", card: { title: "Your stock · Example", state: "Listed", rows: [["Glow serum", "120"], ["Cream", "64"], ["Lip tint", "Low"]] } },
+    { id: "sales", name: "Sales", short: "", text: "Sales by shop, and your invoices.", card: { title: "This month · Example", state: "Selling", bars: true, rows: [["Best shop", "Beauty"], ["Invoice", "Ready"]] } },
+  ] as Case[],
+  faq: "Questions",
+  faqs: [
+    ["Do I need my own online store?", "No. A linesheet is enough."],
+    ["Do I send stock to the retailers?", "No. It stays with you until a shopper buys."],
+    ["Can something go live without a check?", "No. We check your profile and products first."],
+  ],
+  cta: ["Put it in", "more shops."],
+};
+const retailKo: typeof retailEn = {
+  title: "온라인 유통: 한 번 등록하고 어디서나 판매 · Kaviar", description: "온라인 리테일러 12,000곳에서 제품을 판매할 수 있습니다. 제품 목록 하나만 보내고, 팔리면 발송하세요.",
+  h1: ["한 번 등록하고", "어디서나 판매."], lead: "온라인 리테일러 12,000곳에서 판매합니다. 팔리면 그때 보내세요.", typed: "새 매장을 여는 중",
+  log: ["제품 목록 전달", "검수", "등록", "판매", "발송"],
+  facts: [["리테일러", "온라인 12,000곳"], ["보낼 것", "제품 목록 하나"], ["재고", "직접 보관"]],
+  many: ["제품 하나.", "수많은 매장."], count: "온라인 리테일러",
+  how: "진행 방식",
+  steps: [
+    { hue: "blue", name: "제품 목록 보내기", text: "제품, 가격, 사진을 파일 하나로." },
+    { hue: "yellow", name: "입점 신청은 저희가", text: "검수한 뒤 리테일러에게 보냅니다." },
+    { hue: "red", name: "발송하기", text: "주문이 들어오면 제품을 보내세요." },
+  ],
+  parts: ["모든 것을", "한곳에서."],
+  cases: [
+    { id: "orders", name: "주문", short: "", text: "어디서 팔렸는지, 무엇을 보낼지 보여 드립니다.", card: { title: "새 주문 · 예시", state: "발송 대기", rows: [["판매처", "온라인 리테일러"], ["제품", "글로우 세럼"], ["수량", "2"]] } },
+    { id: "stock", name: "재고", short: "", text: "온라인에 등록된 제품과 남은 수량.", card: { title: "재고 · 예시", state: "등록됨", rows: [["글로우 세럼", "120"], ["크림", "64"], ["립 틴트", "부족"]] } },
+    { id: "sales", name: "매출", short: "", text: "판매처별 매출과 청구서.", card: { title: "이번 달 · 예시", state: "판매 중", bars: true, rows: [["가장 잘 팔린 곳", "뷰티"], ["청구서", "준비됨"]] } },
+  ],
+  faq: "자주 묻는 질문",
+  faqs: [
+    ["온라인 스토어가 있어야 하나요?", "아니요. 제품 목록만 있으면 됩니다."],
+    ["리테일러에게 재고를 보내나요?", "아니요. 팔릴 때까지 직접 보관합니다."],
+    ["검수 없이 등록될 수 있나요?", "아니요. 브랜드 정보와 제품을 먼저 확인합니다."],
+  ],
+  cta: ["더 많은 매장에", "입점하세요."],
+};
+export const RETAIL: Record<Lang, typeof retailEn> = { en: retailEn, ko: retailKo };
 
 export type AuthWho = Who | "all" | "team";
 /** The big line beside a sign-in or sign-up form. */

@@ -1,15 +1,15 @@
 import { clamp, ease, inOut, mix, ramp, type Scene } from "./engine";
-import { BLUE, INK, LOOKS, PAPER, PINK, RED, YELLOW, blend, disc, heart, hit, pen, person, sheet, tiny, within, word, type Pen, type Pose } from "./draw";
+import { BLUE, INK, LOOKS, PAPER, PINK, RED, YELLOW, blend, disc, heart, hit, parcel, pen, person, sheet, tiny, within, word, type Pen, type Pose } from "./draw";
 import { HERO, product, type Goods } from "./goods";
 import { CREATORS, portrait } from "./people";
-import type { Who } from "./copy";
+import type { Topic, Who } from "./copy";
 
 /** How far each step has been scrolled through, 0 to 1. The page writes it, the rooms read it. */
 export const steps = { k: [0, 0, 0] };
 
 /** One room: `k` how far through its step, `t` seconds, `w` the width, `g` the floor. */
 type Room = { R: Pen; put: (o: Goods, cx: number, bottom: number) => void; fade: (a: number) => void; k: number; t: number; w: number; g: number; c: number };
-type Set = { wall: string; line: string; floor: string; plain?: boolean; /** Where the visitor stops, 0 to 1 across. */ stop: number; draw: (r: Room) => void; front?: (r: Room) => void; hold: (k: number) => Pose };
+type Set = { /** Where the thing in the middle stands, 0 to 1 across. */ mid?: number; wall: string; line: string; floor: string; plain?: boolean; /** Where the visitor stops, 0 to 1 across. */ stop: number; draw: (r: Room) => void; front?: (r: Room) => void; hold: (k: number) => Pose };
 
 const GREEN = "#2F9E6B", WOOD = "#C98B5F", DARK = "#8E5E36";
 const on = (k: number, a: number, b: number) => ease(ramp(k, a, b));
@@ -28,6 +28,16 @@ const talk = (t: number, n = 0) => ({ talk: ([1, 0, 2, 1] as const)[Math.floor(t
 /** A video in a frame. */
 const video = (R: Pen, x: number, y: number, w: number, h: number, who: number, wall: string, t: number, lit: number, dx = 0) => { R(x - 2, y - 2, w + 4, h + 4, INK); R(x, y, w, h, "#2A2A33"); if (lit <= 0) return; const I = within(R, x, y, x + w, y + Math.round(h * lit)); I(x, y, w, h, wall); portrait(I, x + Math.floor(w / 2) + dx, y + Math.max(3, Math.round(h * 0.16)), CREATORS[who], talk(t, who)); };
 
+/** A page is written at a desk, folded, and flies out of the window. */
+const paper = (title: string, wall = "#6F8BF2", line = "#5F7CE8"): Set => ({
+      wall, line, floor: "#C98B5F", stop: 0.2, hold: (k) => (k > 0.36 && k < 0.7 ? { hold: "wave", up: Math.sin(k * 40) } : {}),
+      draw: ({ R, k, t, w, g, c }) => {
+        window_(R, w - 32, g - 78, 25, 30); plant(R, w - 14, g); ledge(R, 4, g - 60, 28); [0, 5, 1, 6].forEach((n, i) => tiny(R, n, i, 6 + i * 6.5, g - 60)); table(R, c - 18, g, 46, 14); R(c - 10, g - 16, 26, 2, "#3D3D48"); R(c - 8, g - 32, 22, 16, INK); R(c - 7, g - 31, 20, 14, "#BFD0FF"); tiny(R, 1, 3, c + 18, g - 14);
+        const rise = on(k, 0.14, 0.32), write = on(k, 0.28, 0.46), fold = ramp(k, 0.5, 0.58), fly = inOut(ramp(k, 0.58, 0.84)), bob = Math.round(Math.sin(t * 2) * 1);
+        if (fold < 1 && rise > 0) { const H = Math.round(44 * rise * (1 - fold * 0.7)), x = Math.round(c - 15), y = g - 36 - H + bob; R(x - 1, y - 1, 32, H + 2, INK); R(x, y, 30, H, "#FFFFFF"); if (H > 14) { word(R, title, x + 5, y + 4, 1, RED); R(x, y, 30, 2, YELLOW); } for (let i = 0; i < 4; i++) if (H > 18 + i * 6) R(x + 4, y + 13 + i * 5, clamp(write * 4 - i) * [22, 17, 21, 12][i], 2, "#A89F8E"); if (H > 40 && write > 0.9) tick(R, x + 17, y + 31); }
+        else if (fold >= 1) { const x = mix(c - 8, w + 14, fly), y = g - 62 + bob - Math.sin(fly * Math.PI) * 14; for (let i = 0; i < 9; i++) R(x + i, y + Math.abs(4 - i * 0.5), 10 - i, 1, i % 2 ? "#FFFFFF" : "#DDE4F6"); for (let i = 0; i < 7; i++) { R(x - 2 + i * 2.4, y + i * 0.7, 9 - i, 2, "#FFFFFF"); R(x - 1 + i * 2.2, y + 4 + (6 - i) * 0.5, 8 - i, 1, "#BFC8E4"); } for (let i = 1; i < 6; i++) if (fly > 0.04 * i) R(x - 5 - i * 6, y + 3 + Math.sin(i + fly * 9) * 2, 3, 1, "#FFFFFF"); }
+      } });
+
 const ROOMS: Record<Who, Set[]> = {
   creators: [
     { // Apply
@@ -41,7 +51,7 @@ const ROOMS: Record<Who, Set[]> = {
         if (sent > 0) for (let i = 0; i < 8; i++) { const u = (t * 0.6 + i / 8) % 1, a = (i / 8) * 6.28; R(x + 20 + Math.cos(a) * u * 26, y + 58 + Math.sin(a) * u * 20, 2, 2, [PINK, BLUE, YELLOW, RED][i % 4]); }
       } },
     { // Get the product
-      wall: "#FFDD6B", line: "#F5CF4C", floor: "#B97A4E", stop: 0.3, hold: (k) => (k < 0.34 ? {} : k < 0.64 ? { hold: "up" } : { hold: "product", up: 1 }),
+      mid: 0.46, wall: "#FFDD6B", line: "#F5CF4C", floor: "#B97A4E", stop: 0.3, hold: (k) => (k < 0.34 ? {} : k < 0.64 ? { hold: "up" } : { hold: "product", up: 1 }),
       draw: (r) => {
         const { R, put, k, t, w, g, c } = r, open = on(k, 0.14, 0.26), dx = w - 34; R(dx - 3, g - 62, 30, 62, PAPER); R(dx, g - 59, 24, 59, "#BFD3FF"); R(dx, g - 16, 24, 16, "#8FCB9B"); disc(R, dx + 17, g - 48, 4, "#FFF6CF");
         if (open > 0) { person(R, dx + 8, g - 1, { skin: "#8A5638", hair: RED, top: BLUE, legs: "#2A3F8F" }, { dir: -1, hold: "wave", up: Math.sin(t * 7) }); } const d = Math.round(24 * (1 - open * 0.82)); R(dx, g - 59, d, 59, RED); R(dx + 2, g - 55, Math.max(0, d - 4), 20, "#F57F5E"); R(dx + Math.max(1, d - 4), g - 28, 2, 3, YELLOW);
@@ -91,16 +101,9 @@ const ROOMS: Record<Who, Set[]> = {
       front: (r) => { const { R, k, t, w, g } = r; for (let i = 0; i < 5; i++) { const u = on(k, 0.5 + i * 0.06, 0.8 + i * 0.05); if (u <= 0) continue; const to = w * (0.46 + i * 0.12), x = mix(w + 8, to, u); person(R, x, g + 3 + (i % 2) * 3, LOOKS[[0, 1, 5, 6, 2][i]], { dir: u < 1 ? -1 : i % 2 ? 1 : -1, walk: u < 1 ? x * 0.35 : undefined, hold: "bag", blink: (t + i) % 3 < 0.12 }); } const much = ramp(k, 0.5, 1); if (much > 0) love(r, w * 0.5, g - 30, 6, 26, much); } },
   ],
   agencies: [
-    { // Send a brief
-      wall: "#6F8BF2", line: "#5F7CE8", floor: "#C98B5F", stop: 0.2, hold: (k) => (k > 0.36 && k < 0.7 ? { hold: "wave", up: Math.sin(k * 40) } : {}),
-      draw: ({ R, k, t, w, g, c }) => {
-        window_(R, w - 32, g - 78, 25, 30); plant(R, w - 14, g); ledge(R, 4, g - 60, 28); [0, 5, 1, 6].forEach((n, i) => tiny(R, n, i, 6 + i * 6.5, g - 60)); table(R, c - 18, g, 46, 14); R(c - 10, g - 16, 26, 2, "#3D3D48"); R(c - 8, g - 32, 22, 16, INK); R(c - 7, g - 31, 20, 14, "#BFD0FF"); tiny(R, 1, 3, c + 18, g - 14);
-        const rise = on(k, 0.14, 0.32), write = on(k, 0.28, 0.46), fold = ramp(k, 0.5, 0.58), fly = inOut(ramp(k, 0.58, 0.84)), bob = Math.round(Math.sin(t * 2) * 1);
-        if (fold < 1 && rise > 0) { const H = Math.round(44 * rise * (1 - fold * 0.7)), x = Math.round(c - 15), y = g - 36 - H + bob; R(x - 1, y - 1, 32, H + 2, INK); R(x, y, 30, H, "#FFFFFF"); if (H > 14) { word(R, "BRIEF", x + 5, y + 4, 1, RED); R(x, y, 30, 2, YELLOW); } for (let i = 0; i < 4; i++) if (H > 18 + i * 6) R(x + 4, y + 13 + i * 5, clamp(write * 4 - i) * [22, 17, 21, 12][i], 2, "#A89F8E"); if (H > 40 && write > 0.9) tick(R, x + 17, y + 31); }
-        else if (fold >= 1) { const x = mix(c - 8, w + 14, fly), y = g - 62 + bob - Math.sin(fly * Math.PI) * 14; for (let i = 0; i < 9; i++) R(x + i, y + Math.abs(4 - i * 0.5), 10 - i, 1, i % 2 ? "#FFFFFF" : "#DDE4F6"); for (let i = 0; i < 7; i++) { R(x - 2 + i * 2.4, y + i * 0.7, 9 - i, 2, "#FFFFFF"); R(x - 1 + i * 2.2, y + 4 + (6 - i) * 0.5, 8 - i, 1, "#BFC8E4"); } for (let i = 1; i < 6; i++) if (fly > 0.04 * i) R(x - 5 - i * 6, y + 3 + Math.sin(i + fly * 9) * 2, 3, 1, "#FFFFFF"); }
-      } },
+    paper("BRIEF"),
     { // Creators film it
-      wall: "#FFB9D4", line: "#FFA6C8", floor: "#B97A4E", stop: 0.1, hold: () => ({}),
+      mid: 0.46, wall: "#FFB9D4", line: "#FFA6C8", floor: "#B97A4E", stop: 0.1, hold: () => ({}),
       draw: (r) => {
         const { R, k, t, w, g } = r, n = w > 104 ? 3 : 2, cw = (w - 18) / n; for (let i = 0; i < n; i++) { const a = 0.12 + i * 0.16, lit = k > a, x = 14 + i * cw; R(x, g - 78, cw - 3, 75, lit ? ["#FFDD6B", "#8199FB", "#F57F5E"][i] : "#B98AA0"); R(x, g - 78, cw - 3, 2, INK); R(x, g - 4, cw - 3, 4, lit ? "#FFF1E2" : "#9A7486"); const X = x + cw / 2 - 13;
           person(R, X, g - 2, LOOKS[[0, 1, 2][i]], { hold: "product", up: lit ? 0.6 + Math.sin(t * 2.4 + i * 2) * 0.4 : 0.2, blink: (t + i) % 3 < 0.12 }); if (lit) { R(x + 3, g - 74, 15, 8, INK); word(R, "REC", x + 5, g - 72.5, 1, Math.floor(t * 1.6 + i) % 2 ? "#FF8A70" : PAPER); love(r, X + 14, g - 32, 5, 36, ramp(k, a, a + 0.3)); } }
@@ -114,13 +117,24 @@ const ROOMS: Record<Who, Set[]> = {
       } },
   ],
 };
-const VISITOR: Record<Who, number> = { creators: 0, brands: 4, agencies: 3 };
+/** You ship: the product goes into a box, the box is closed, and the courier at the door takes it. */
+const packing: Set = {
+  mid: 0.42, wall: "#F57F5E", line: "#E86C4B", floor: "#7F3A28", stop: 0.08, hold: (k) => (k < 0.3 ? { hold: "product", up: 0.4 } : k > 0.72 ? { hold: "wave", up: Math.sin(k * 60) } : {}),
+  draw: ({ R, put, k, t, w, g, c }) => {
+    const dx = w - 32, open = on(k, 0.5, 0.6), away = inOut(ramp(k, 0.62, 0.74)), lid = on(k, 0.44, 0.52), drop = inOut(ramp(k, 0.24, 0.42)), gone = k > 0.76; R(dx - 3, g - 62, 30, 62, PAPER); R(dx, g - 59, 24, 59, "#BFD3FF"); R(dx, g - 16, 24, 16, "#8FCB9B"); disc(R, dx + 17, g - 48, 4, "#FFF6CF");
+    if (open > 0.3) person(R, dx + (gone ? 4 + on(k, 0.82, 1) * 26 : 7), g - 1, { skin: "#C98B5F", hair: BLUE, top: "#3B5BD9", legs: "#2A3F8F" }, { dir: gone ? 1 : -1, hold: gone ? "parcel" : "wave", up: Math.sin(t * 7), walk: gone && k < 0.99 ? k * 70 : undefined }); R(dx + 24, g - 62, w, 62, "#F57F5E"); R(dx + 24, g - 62, 3, 62, PAPER); const d = Math.round(24 * (1 - open * 0.82)); R(dx, g - 59, d, 59, YELLOW); R(dx + 2, g - 55, Math.max(0, d - 4), 20, "#FFE072"); R(dx + Math.max(1, d - 4), g - 28, 2, 3, INK);
+    parcel(R, 22, g); parcel(R, 11, g); parcel(R, 16, g - 9); ledge(R, 4, g - 60, 30); [0, 5, 1, 4].forEach((n, i) => tiny(R, n, 2, 6 + i * 7, g - 60)); R(c - 12, g - 84, 30, 12, INK); word(R, "SOLD", c - 7, g - 80.5, 1, k > 0.14 ? YELLOW : "#55554F"); if (k > 0.14 && Math.floor(t * 2) % 2) R(c + 12, g - 79, 3, 3, RED);
+    if (!gone) { const x = Math.round(mix(c - 15, dx - 4, away)), b = g; if (lid < 1) { R(x, b - 24, 30, 3, "#8A5E2C"); put(product(HERO, 2), x + 15, Math.round(mix(b - 34, b - 1, drop))); } R(x, b - 22, 30, 22, "#D6A362"); R(x, b - 22, 30, 2, "#E3B678"); R(x + 26, b - 20, 4, 20, "#BD8846"); R(x + 4, b - 12, 11, 7, PAPER); R(x + 6, b - 10, 7, 1, INK); R(x + 6, b - 8, 4, 1, "#8A8A82"); if (lid > 0.5) { R(x, b - 25, 30, 4, "#E3B678"); R(x + 12, b - 25, 6, 9, RED); } else for (let i = 0; i < 8; i++) { R(x - i, b - 23 - i * 0.6, 2, 2, "#E3B678"); R(x + 28 + i, b - 23 - i * 0.6, 2, 2, "#E3B678"); } }
+  } };
+export type RoomSet = Who | Topic;
+const SETS: Record<RoomSet, Set[]> = { ...ROOMS, ugc: ROOMS.agencies, retail: [ROOMS.brands[0], paper("SHEET", "#FFB9D4", "#FFA6C8"), packing] };
+const VISITOR: Record<RoomSet, number> = { creators: 0, brands: 4, agencies: 3, ugc: 6, retail: 4 };
 
 /** One of the three rooms of "How it works". The lights come on as its step begins, and someone walks through from the room before. */
-export const room = (who: Who, n: number) => (): Scene => {
-  const set = ROOMS[who][n], cv = sheet(1, 1); let light = n ? 0 : 1, seen = NaN, dir = 1, step = 0, still0 = 1;
+export const room = (who: RoomSet, n: number) => (): Scene => {
+  const set = SETS[who][n], cv = sheet(1, 1); let light = n ? 0 : 1, seen = NaN, dir = 1, step = 0, still0 = 1;
   return ({ ctx, w, h, t: raw, dt, pal, mouse, still }) => {
-    const t = Math.max(0, raw), s = Math.max(2, Math.min(Math.floor(w / 92), Math.round(h / 96))), gw = Math.ceil(w / s), gh = Math.ceil(h / s), g = gh - 11, c = Math.round(gw * (n === 1 && who !== "brands" ? 0.46 : 0.54)); if (cv.width !== gw || cv.height !== gh) { cv.width = gw; cv.height = gh; }
+    const t = Math.max(0, raw), s = Math.max(2, Math.min(Math.floor(w / 92), Math.round(h / 96))), gw = Math.ceil(w / s), gh = Math.ceil(h / s), g = gh - 11, c = Math.round(gw * (set.mid ?? 0.54)); if (cv.width !== gw || cv.height !== gh) { cv.width = gw; cv.height = gh; }
     const x = cv.getContext("2d")!, R = pen(x), k = still ? 1 : steps.k[n], on_ = still || !n || k > 0.015; light = still ? 1 : clamp(light + (on_ ? dt / 0.35 : -dt / 0.3)); x.globalAlpha = 1; x.imageSmoothingEnabled = false;
     const r: Room = { R, k, t, w: gw, g, c, fade: (a) => { x.globalAlpha = clamp(a); }, put: (o, cx, bottom) => x.drawImage(o.img, Math.round(cx - o.w / 2), Math.round(bottom - o.h)) };
     R(0, 0, gw, gh, set.wall); if (!set.plain) { for (let i = 4; i < gw; i += 9) R(i, 0, 2, g, set.line); R(0, g - 4, gw, 4, PAPER); R(0, g - 4, gw, 1, "#D6CFC0"); bunting(R, gw, t, n); }

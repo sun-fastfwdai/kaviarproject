@@ -206,6 +206,12 @@ const LOOK: Record<CaseId, { shade: Shade; icon: string; spots: Spot[] }> = {
   picked: { shade: "blue", icon: "user", spots: [["user", 1, 0, "down"], ["find", 8, 1, "down"], ["user", 5, -1, "up"], ["star", 10, -2, "up"], ["user", 15, -2, "up"], ["check", -1, -1, "side"]] },
   handled: { shade: "yellow", icon: "truck", spots: [["doc", 3, 1, "down"], ["truck", 15, 0, "down"], ["mail", 8, -1, "up"], ["video", 15, -1, "up"], ["check", -2, -3, "side"]] },
   rights: { shade: "pink", icon: "doc", spots: [["doc", 2, 0, "down"], ["horn", 12, 0, "down"], ["video", 5, -1, "up"], ["shop", 11, -1, "up"], ["check", -1, -1, "side"]] },
+  seeding: { shade: "pink", icon: "box", spots: [["box", 1, 0, "down"], ["user", 8, 1, "down"], ["truck", 5, -1, "up"], ["star", 10, -2, "up"], ["chat", 15, -2, "up"], ["check", -1, -1, "side"]] },
+  ugc: { shade: "blue", icon: "video", spots: [["doc", 2, 0, "down"], ["video", 12, 0, "down"], ["user", 5, -1, "up"], ["star", 11, -1, "up"], ["check", -1, -1, "side"]] },
+  cuts: { shade: "yellow", icon: "loop", spots: [["video", 3, 1, "down"], ["loop", 15, 0, "down"], ["horn", 8, -1, "up"], ["chart", 15, -1, "up"], ["check", -2, -3, "side"]] },
+  orders: { shade: "red", icon: "bag", spots: [["bag", 0, 1, "side"], ["shop", 1, 5, "side"], ["box", 9, -1, "up"], ["truck", 12, -1, "up"], ["check", -1, -1, "side"]] },
+  stock: { shade: "blue", icon: "box", spots: [["box", 1, 0, "down"], ["box", 8, 1, "down"], ["shop", 5, -1, "up"], ["loop", 10, -2, "up"], ["check", -1, -1, "side"]] },
+  sales: { shade: "yellow", icon: "chart", spots: [["coin", 3, 1, "down"], ["chart", 15, 0, "down"], ["doc", 8, -1, "up"], ["shop", 15, -1, "up"], ["star", -2, -3, "side"]] },
 };
 export const shadeOf = (id: CaseId) => LOOK[id].shade;
 
