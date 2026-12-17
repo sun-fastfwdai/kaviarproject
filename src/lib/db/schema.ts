@@ -878,7 +878,8 @@ export const creators = pgTable("creators", {
   rate: money("rate"), // what they ask per video, in USD
   address: text("address"), // where a product is shipped
   isSample: boolean("is_sample").notNull().default(false), // example people shown until the real creator list is connected
-  passwordHash: text("password_hash"), // null until they are invited
+  passwordHash: text("password_hash"), // null until they are invited, or when they only sign in with Google
+  googleSub: text("google_sub").unique(), // Google account this creator signs in with
   invitedAt: tz("invited_at"),
   appliedAt: tz("applied_at"), // signed up by themselves on the creators page
   seenAt: tz("seen_at"),

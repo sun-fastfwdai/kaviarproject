@@ -5,7 +5,7 @@ import { sha256 } from "./crypto";
 import { env } from "./env";
 import { SCOPED } from "./roles";
 
-export type GoogleLoginState = { from: "login" | "signup" | "portal" | "agency"; code?: string };
+export type GoogleLoginState = { from: "login" | "signup" | "portal" | "agency" | "creator" | "creator-join"; code?: string };
 export type Identity = { sub: string; email: string; name: string; emailVerified: boolean };
 
 /**

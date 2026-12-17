@@ -18,7 +18,7 @@ export async function creatorLogin(_: CreatorState, form: FormData): Promise<Cre
   const p = Login.safeParse(Object.fromEntries(form));
   if (!p.success) return { at: Date.now(), error: "Enter your email and password.", email: String(form.get("email") ?? "") };
   const [c] = await db.select({ id: C.id, hash: C.passwordHash, sample: C.isSample }).from(C).where(eq(C.email, p.data.email)).limit(1);
-  if (!c || c.sample || !c.hash || !(await verifyPassword(p.data.password, c.hash))) return { at: Date.now(), error: "That email and password don’t match.", email: p.data.email };
+  if (!c || c.sample || !c.hash || !(await verifyPassword(p.data.password, c.hash))) return { at: Date.now(), error: c && !c.sample && !c.hash ? "This account signs in with Google." : "That email and password don’t match.", email: p.data.email };
   await db.update(C).set({ seenAt: new Date() }).where(eq(C.id, c.id));
   await createCreatorSession(c.id);
   redirect("/creator");

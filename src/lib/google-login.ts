@@ -1,5 +1,7 @@
 import "server-only";
 import { createSession, homeOf } from "./auth";
+import { createCreatorSession } from "./creators/auth";
+import { resolveGoogleCreator } from "./google-creator";
 import { resolveGoogleMember, type GoogleLoginState, type Identity } from "./google-member";
 import { teamDoor } from "./door";
 import { env } from "./env";
@@ -21,6 +23,8 @@ function googleLoginPage(from: GoogleLoginState["from"], code?: string) {
   if (from === "signup" && code) return "/signup";
   if (from === "portal") return "/portal/login";
   if (from === "agency") return "/agency/login";
+  if (from === "creator") return "/creator/login";
+  if (from === "creator-join") return "/creator/join";
   return teamDoor();
 }
 
@@ -69,6 +73,11 @@ export async function exchangeGoogleLogin(code: string, origin: string): Promise
 }
 
 export async function acceptGoogleLogin(identity: Identity, state: GoogleLoginState) {
+  if (state.from === "creator" || state.from === "creator-join") {
+    const creator = await resolveGoogleCreator(identity, state.from);
+    await createCreatorSession(creator.id);
+    return "/creator";
+  }
   const member = await resolveGoogleMember(identity, state);
   await createSession(member.id);
   return homeOf(member);
