@@ -13,6 +13,7 @@ export const thReady = () => Boolean(key());
 export type ThPost = {
   id: string; author: string; brand: string | null; text: string; cover: string | null; video: string | null; link: string;
   views: number | null; likes: number | null; days: number | null; seconds: number | null; ad: boolean;
+  said?: string | null; // the words spoken, "3.2s: line" one a line, from TikTok's own captions
 };
 export type ThPage = { at: string; posts: ThPost[]; next: number | null };
 
@@ -43,7 +44,7 @@ async function kept(brandId: string, k: string, fetchIt: () => Promise<ThPage | 
 }
 const slot = (s: string) => s.trim().toLowerCase().slice(0, 60);
 
-type Aweme = { aweme_id?: string; desc?: string; create_time?: number; is_ads?: boolean; author?: { unique_id?: string; nickname?: string }; statistics?: Record<string, unknown>; video?: { cover?: unknown; origin_cover?: unknown; play_addr?: unknown; duration?: number }; commerce_info?: { ad_source?: unknown } };
+type Aweme = { aweme_id?: string; desc?: string; create_time?: number; is_ads?: boolean; author?: { unique_id?: string; nickname?: string }; statistics?: Record<string, unknown>; video?: { cover?: unknown; origin_cover?: unknown; play_addr?: unknown; duration?: number; cla_info?: { caption_infos?: { url?: string; is_original_caption?: boolean | string }[] } }; commerce_info?: { ad_source?: unknown } };
 const fromAweme = (a: Aweme): ThPost | null => {
   const id = str(a.aweme_id), author = str(a.author?.unique_id);
   if (!/^\d{5,30}$/.test(id) || !author) return null;
@@ -56,6 +57,24 @@ const fromAweme = (a: Aweme): ThPost | null => {
   };
 };
 
+/** A WebVTT caption file as "3.2s: line", one line a caption, the shape the ad library's transcripts have. */
+export function vttLines(vtt: string): string | null {
+  const out: string[] = [];
+  for (const block of vtt.replace(/\r/g, "").split(/\n\n+/)) {
+    const m = block.match(/(?:(\d+):)?(\d{1,2}):(\d{2})\.(\d{3})\s*-->/), line = block.split("\n").filter((l) => l && !l.includes("-->") && !/^(WEBVTT|NOTE|\d+$)/.test(l)).join(" ").replace(/<[^>]+>/g, "").trim();
+    if (m && line) out.push(`${(Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000).toFixed(1)}s: ${line}`);
+  }
+  return out.length ? out.join("\n").slice(0, 3200) : null;
+}
+/** The words of a TikTok video, from its original-language captions. Only TikTok's own caption files are read. */
+async function saidIn(a: Aweme): Promise<string | null> {
+  const caps = a.video?.cla_info?.caption_infos ?? [], c = caps.find((x) => String(x.is_original_caption).toLowerCase() === "true") ?? caps[0];
+  let u: URL; try { u = new URL(c?.url ?? ""); } catch { return null; }
+  if (u.protocol !== "https:" || !/(^|\.)tiktokcdn(-[a-z]+)?\.com$/.test(u.hostname)) return null;
+  const r = await fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6_000) }).catch(() => null);
+  return r?.ok ? vttLines((await r.text().catch(() => "")).slice(0, 60_000)) : null;
+}
+
 /** TikTok videos for a search, from the last three months, most watched first. `offset` is where the page starts. */
 export async function thVideos(brandId: string, q: string, offset = 0): Promise<ThPage | null> {
   if (!thReady() || !q.trim() || offset < 0 || offset > 200) return null;
@@ -63,6 +82,8 @@ export async function thVideos(brandId: string, q: string, offset = 0): Promise<
     const d = (await call("/api/v1/tiktok/app/v3/fetch_video_search_result", { query: { keyword: q.trim().slice(0, 80), offset, count: PAGE, sort_type: 0, publish_time: 90, region: "US" } })) as { search_item_list?: { aweme_info?: Aweme }[]; has_more?: number | boolean; cursor?: number } | null;
     if (!d) return null;
     const posts = (d.search_item_list ?? []).map((i) => (i.aweme_info ? fromAweme(i.aweme_info) : null)).filter((p): p is ThPost => Boolean(p && (p.cover || p.video) && (p.views ?? 0) >= 2_000)).sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
+    const raw = new Map((d.search_item_list ?? []).flatMap((i) => (i.aweme_info?.aweme_id ? [[i.aweme_info.aweme_id, i.aweme_info] as const] : [])));
+    await Promise.all(posts.map(async (p) => { const a = raw.get(p.id); p.said = a ? await saidIn(a).catch(() => null) : null; }));
     return { at: new Date().toISOString(), posts, next: d.has_more ? num(d.cursor) ?? offset + PAGE : null };
   });
 }

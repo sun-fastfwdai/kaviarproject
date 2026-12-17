@@ -56,8 +56,8 @@ const match = (a: RefAd, f: Filters) =>
   && (!f.q || `${a.brand} ${a.text} ${a.headline ?? ""} ${a.transcript ?? ""} ${a.kinds.join(" ")}`.toLowerCase().includes(f.q.toLowerCase()));
 
 const fromTh = (p: ThPost): RefAd => ({
-  id: `tt-${p.id}`, brand: p.brand ?? (p.author ? `@${p.author}` : "TikTok ad"), text: p.text, headline: null, cta: null, format: "video", image: p.cover, video: p.video, transcript: null,
-  days: null, live: true, platforms: ["tiktok"], link: p.link, kinds: [p.ad ? "TikTok ad" : "TikTok"], hook: firstLine(p.text), source: "tiktok", stats: p.ad ? null : { views: p.views, likes: p.likes },
+  id: `tt-${p.id}`, brand: p.brand ?? (p.author ? `@${p.author}` : "TikTok ad"), text: p.text, headline: null, cta: null, format: "video", image: p.cover, video: p.video, transcript: p.said ?? null,
+  days: null, live: true, platforms: ["tiktok"], link: p.link, kinds: [p.ad ? "TikTok ad" : "TikTok"], hook: firstLine(p.said?.split("\n").slice(0, 2).map((l) => l.replace(/^[\d.]+s:\s*/, "")).join(" ")) ?? firstLine(p.text), source: "tiktok", stats: p.ad ? null : { views: p.views, likes: p.likes },
 });
 /** One from each list in turn, so the wall is mixed. */
 const deal = (lists: RefAd[][]) => { const out: RefAd[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]); return out; };

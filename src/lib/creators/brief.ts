@@ -39,8 +39,8 @@ export async function writeBrief(brand: Brand, ad: RefAd, productName?: string |
   const pick = (n: string | null | undefined) => products.find((p) => p.name.toLowerCase() === (n ?? "").toLowerCase()) ?? null;
   const voice = [["Tone of voice", field(brand, "tone")], ["Positioning", field(brand, "positioning")], ["Audience", field(brand, "audience")]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
   const r = await ask("remy", {
-    system: `You are Remy, Kaviar's creative director. You write a filming brief for a content creator (UGC), modelled on one competitor ad that has run a long time.
-Keep what makes the ad work: the kind of opening, the order of beats, the proof it shows. Change everything else: the product, the words, the claims are this brand's own. Never reuse the competitor's sentences, name or product.
+    system: `You are Remy, Kaviar's creative director. You write a filming brief for a content creator (UGC), modelled on one reference: a competitor ad that has run a long time, or a TikTok video a lot of people watched.
+Keep what makes it work: the kind of opening, the order of beats, the proof it shows. Change everything else: the product, the words, the claims are this brand's own. Never reuse the reference's sentences, name or product.
 Write for one person filming alone on a phone, vertical 9:16. Plain words. No jargon, no hashtags, no emoji.
 - title: 3 to 6 words naming the idea, e.g. "Three-week skin diary".
 - product: the one product from the brand's list this fits best, spelled exactly as listed. If the list is empty, leave it empty and write "the product" in the shots.
@@ -55,7 +55,7 @@ Write for one person filming alone on a phone, vertical 9:16. Plain words. No ja
 Only say what the brand's own material supports. If you don't know a fact about the product, write the shot so the creator shows their own experience instead of a claim.`,
     content: `Brand: ${brand.name}${brand.category ? ` (${brand.category})` : ""}\n${voice || "No brand voice on file — keep it warm and direct."}\nProducts: ${names.length ? names.join("; ") : "none listed yet"}${productName ? `\nUse this product: ${productName}` : ""}
 
-The competitor ad (${ad.format}, ${ad.days != null ? `running ${ad.days} days` : "running time unknown"}${ad.kinds.length ? `, ${ad.kinds.join(" + ")}` : ""}):
+${ad.source === "tiktok" ? `The reference, a TikTok video by ${ad.brand}${ad.stats?.views != null ? `, ${ad.stats.views.toLocaleString("en-US")} views` : ""}${ad.stats?.likes != null ? `, ${ad.stats.likes.toLocaleString("en-US")} likes` : ""}` : `The competitor ad (${ad.format}, ${ad.days != null ? `running ${ad.days} days` : "running time unknown"}${ad.kinds.length ? `, ${ad.kinds.join(" + ")}` : ""})`}:
 Opening: ${ad.hook ?? "—"}
 What it says:\n${ad.transcript ?? "(no transcript)"}
 Caption: ${ad.text || "—"}${reading(ad)}`,
