@@ -6,6 +6,7 @@ import { resolveGoogleMember, type GoogleLoginState, type Identity } from "./goo
 import { teamDoor } from "./door";
 import { env } from "./env";
 import { startOAuth } from "./oauth-state";
+import { askApproval } from "./access/request";
 
 const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
@@ -75,6 +76,13 @@ export async function exchangeGoogleLogin(code: string, origin: string): Promise
 export async function acceptGoogleLogin(identity: Identity, state: GoogleLoginState) {
   if (state.from === "creator" || state.from === "creator-join") {
     const creator = await resolveGoogleCreator(identity, state.from);
+    if (!creator.approvedAt) {
+      if (state.from === "creator-join") {
+        await askApproval({ kind: "creator", id: creator.id, title: `Approve creator · ${identity.name}`, lines: [`${identity.name} (${identity.email}) asked to join as a creator with Google.`] });
+        return "/creator/join?wait=1";
+      }
+      throw new Error("Kaviar is reviewing this account. You’ll be able to sign in once it’s approved.");
+    }
     await createCreatorSession(creator.id);
     return "/creator";
   }

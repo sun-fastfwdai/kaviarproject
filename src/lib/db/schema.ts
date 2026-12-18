@@ -33,6 +33,7 @@ export const members = pgTable("members", {
   role: text("role").notNull().default("operator"), // owner | operator | brand (sees only its own brands)
   passwordHash: text("password_hash"), // empty when the account only signs in with Google
   googleSub: text("google_sub").unique(),
+  approvedAt: tz("approved_at"), // null until Kaviar approves a self-serve signup; invites and existing accounts are set
   createdAt: tz("created_at").notNull().defaultNow(),
 });
 
@@ -884,6 +885,7 @@ export const creators = pgTable("creators", {
   googleSub: text("google_sub").unique(), // Google account this creator signs in with
   invitedAt: tz("invited_at"),
   appliedAt: tz("applied_at"), // signed up by themselves on the creators page
+  approvedAt: tz("approved_at"), // null until Kaviar approves a self-serve signup
   seenAt: tz("seen_at"),
   createdAt: tz("created_at").notNull().defaultNow(),
 });

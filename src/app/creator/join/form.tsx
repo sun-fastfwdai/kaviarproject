@@ -5,8 +5,9 @@ import { AUTH } from "@/components/site/auth-copy";
 import { Field, PasswordField, Problem, Submit, Swap, Trap } from "@/components/site/auth";
 import type { Lang } from "@/components/site/copy";
 
-export function CreatorJoinForm({ lang, googleError }: { lang: Lang; googleError?: string }) {
+export function CreatorJoinForm({ lang, googleError, wait }: { lang: Lang; googleError?: string; wait?: boolean }) {
   const [state, action, pending] = useActionState<CreatorJoin, FormData>(joinCreator, undefined), t = AUTH[lang];
+  if (wait || state?.ok) return <div className="col g8"><h1 className="h2">{t.held}</h1><p className="sm i2">{t.heldText}</p></div>;
   return (
     <form action={action} className="col g16">
       <Trap />

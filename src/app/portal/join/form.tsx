@@ -8,6 +8,7 @@ import type { Lang } from "@/components/site/copy";
 /** A new brand (brand name and website first), or joining a brand Kaviar already has. */
 export function JoinForm({ lang, code, brand }: { lang: Lang; code: string | null; brand: string | null }) {
   const [state, action, pending] = useActionState<PortalState, FormData>(joinPortal, undefined), t = AUTH[lang];
+  if (state?.ok) return <div className="col g8"><h1 className="h2">{t.held}</h1><p className="sm i2">{t.heldText}</p></div>;
   return (
     <form action={action} className="col g16">
       {code && <input type="hidden" name="code" value={code} />}

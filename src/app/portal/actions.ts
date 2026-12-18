@@ -8,6 +8,7 @@ import { createSession, destroySession, getMember } from "@/lib/auth";
 import { toUrl } from "@/lib/ai/site";
 import { newBrand } from "@/lib/portal/new-brand";
 import { usernameOf } from "@/lib/username";
+import { askApproval } from "@/lib/access/request";
 
 export type PortalState = { error?: string; ok?: boolean; email?: string; name?: string; brand?: string; website?: string; other?: "agency"; at?: number } | undefined;
 
@@ -21,6 +22,7 @@ export async function portalLogin(_: PortalState, form: FormData): Promise<Porta
   if (!m || !m.passwordHash || !(await verifyPassword(p.data.password, m.passwordHash))) return { at: Date.now(), error: m && !m.passwordHash ? "This account signs in with Google." : "That username and password don’t match.", email: p.data.email };
   if (m.role === "agency") return { at: Date.now(), error: "This is an agency account.", email: p.data.email, other: "agency" };
   if (m.role !== "brand") return { at: Date.now(), error: "That username and password don’t match.", email: p.data.email };
+  if (!m.approvedAt) return { at: Date.now(), error: "Kaviar is reviewing this account. You’ll be able to sign in once it’s approved.", email: p.data.email };
   await createSession(m.id);
   redirect("/portal");
 }
@@ -63,14 +65,19 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
     if (p.data.website && !site) return { ...keep, error: "Check the website, like brand.com" };
   }
 
-  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: "brand", passwordHash: await hashPassword(p.data.password) }).returning({ id: schema.members.id });
+  const open = !code;
+  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: "brand", passwordHash: await hashPassword(p.data.password), approvedAt: open ? null : new Date() }).returning({ id: schema.members.id });
   if (!brandId) {
     const b = await newBrand({ name: p.data.brand!, site: site?.origin ?? null, memberId: m.id, by: p.data.name, invited: Boolean(code) });
     brandId = b.id; setup = b.slug;
   }
   await db.insert(schema.memberBrands).values({ memberId: m.id, brandId });
+  if (open) {
+    await askApproval({ kind: "member", id: m.id, title: `Approve brand · ${p.data.brand}`, lines: [`${p.data.name} (${p.data.email}) asked for a brand account.`, `Brand: ${p.data.brand}`, site ? `Website: ${site.origin}` : ""].filter(Boolean) });
+    return { ...keep, ok: true };
+  }
   await createSession(m.id);
-  redirect(setup ? `/portal/setup/${setup}` : "/portal"); // a new brand starts on its setup steps
+  redirect(setup ? `/portal/setup/${setup}` : "/portal"); // an invited brand starts on its setup steps
 }
 
 const BrandLogin = z.object({
@@ -102,8 +109,8 @@ export async function setBrandLogin(_: PortalState, form: FormData): Promise<Por
     ? taken.id
     : current
       ? current.id
-      : (await db.insert(schema.members).values({ email: login, name: brand.name, role: "brand", passwordHash }).returning({ id: schema.members.id }))[0].id;
-  if (taken || current) await db.update(schema.members).set({ email: login, passwordHash }).where(eq(schema.members.id, memberId));
+      : (await db.insert(schema.members).values({ email: login, name: brand.name, role: "brand", passwordHash, approvedAt: new Date() }).returning({ id: schema.members.id }))[0].id;
+  if (taken || current) await db.update(schema.members).set({ email: login, passwordHash, approvedAt: new Date() }).where(eq(schema.members.id, memberId));
   await db.insert(schema.memberBrands).values({ memberId, brandId: brand.id }).onConflictDoNothing();
   return { at: Date.now(), ok: true, email: login };
 }

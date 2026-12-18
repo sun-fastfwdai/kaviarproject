@@ -28,7 +28,7 @@ export async function resolveGoogleMember(identity: Identity, state: GoogleLogin
   // Named owners, on the team's own page only.
   const named = identity.emailVerified && (state.from === "login" || state.from === "signup") && env.ownerEmails().includes(email);
   if (named && !member) {
-    const [created] = await db.insert(schema.members).values({ email, name: identity.name, role: "owner", googleSub: identity.sub }).returning();
+    const [created] = await db.insert(schema.members).values({ email, name: identity.name, role: "owner", googleSub: identity.sub, approvedAt: new Date() }).returning();
     member = created;
   } else if (named && member.role === "operator") {
     const [raised] = await db.update(schema.members).set({ role: "owner" }).where(eq(schema.members.id, member.id)).returning();
@@ -52,7 +52,7 @@ export async function resolveGoogleMember(identity: Identity, state: GoogleLogin
       .returning({ role: schema.invites.role, brandId: schema.invites.brandId });
     if (!invite || invite.brandId || invite.role === "brand") throw new Error("This invite isn’t valid anymore. Ask an owner for a new link.");
     const [created] = await db.insert(schema.members).values({
-      email, name: identity.name, role: invite.role === "owner" ? "owner" : "operator", googleSub: identity.sub,
+      email, name: identity.name, role: invite.role === "owner" ? "owner" : "operator", googleSub: identity.sub, approvedAt: new Date(),
     }).returning();
     member = created;
   }
@@ -60,5 +60,6 @@ export async function resolveGoogleMember(identity: Identity, state: GoogleLogin
   if (state.from === "agency" && member.role !== "agency") throw new Error(member.role === "brand" ? "This is a brand account. Use the brand sign-in." : "This sign-in is for agencies.");
   // The team's page says nothing about anyone else's account.
   if ((state.from === "login" || state.from === "signup") && SCOPED.includes(member.role)) throw new Error("There’s no Kaviar account for this Google email.");
+  if (!member.approvedAt) throw new Error("Kaviar is reviewing this account. You’ll be able to sign in once it’s approved.");
   return member;
 }

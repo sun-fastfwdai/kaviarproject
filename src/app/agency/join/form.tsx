@@ -9,6 +9,7 @@ import type { Lang } from "@/components/site/copy";
 /** A new agency account. From an invite link it also brings that brand. */
 export function AgencyJoinForm({ lang, code, brand }: { lang: Lang; code: string | null; brand: string | null }) {
   const [state, action, pending] = useActionState<AgencyState, FormData>(joinAgency, undefined), t = AUTH[lang];
+  if (state?.ok) return <div className="col g8"><h1 className="h2">{t.held}</h1><p className="sm i2">{t.heldText}</p></div>;
   return (
     <form action={action} className="col g16">
       {code && <input type="hidden" name="code" value={code} />}

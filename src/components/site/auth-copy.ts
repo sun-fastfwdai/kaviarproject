@@ -9,6 +9,7 @@ const en = {
   brandJoin: "Create your brand account", join: "Join", agencyJoin: "Create your agency account", expired: "This invite has expired", add: "Add", addBrand: "Add brand", adding: "Adding", later: "Not now", yourBrands: "Your brands",
   codeAsk: "Email me a code", sending: "Sending", usePassword: "Use a password", codeTitle: "Enter your code", sentTo: "Sent to", code: "6-digit code", codeAgain: "Send a new code",
   creatorJoin: "Join as a creator", handle: "Instagram or TikTok", country: "Country", addressHint: "Street, city, postal code, country", joinFree: "Join free",
+  held: "Request sent", heldText: "Kaviar reviews new accounts. You’ll get an email when you can sign in.",
   who: { brands: "Your brand’s dashboard", agencies: "Your clients", creators: "Your briefs and videos" },
   apply: { send: "Send application", sending: "Sending", sent: "Application sent", sentText: "If you are picked, we email you and send the product.", phone: "Phone", payment: "How you’d like to be paid", paymentHint: "PayPal, bank or other", address: "Where to send the product", timeline: "Can you make the dates?", yes: "Yes", no: "No", note: "Anything about the dates", agree: "I agree to these terms", more: "Join Kaviar", failed: "Couldn’t send the form." },
 };
@@ -21,6 +22,7 @@ const ko: AuthCopy = {
   brandJoin: "브랜드 계정 만들기", join: "참여하기:", agencyJoin: "에이전시 계정 만들기", expired: "만료된 초대입니다", add: "추가:", addBrand: "브랜드 추가", adding: "추가 중", later: "나중에", yourBrands: "내 브랜드",
   codeAsk: "이메일로 코드 받기", sending: "보내는 중", usePassword: "비밀번호로 로그인", codeTitle: "코드를 입력하세요", sentTo: "보낸 주소:", code: "6자리 코드", codeAgain: "코드 다시 받기",
   creatorJoin: "크리에이터로 가입하기", handle: "Instagram 또는 TikTok", country: "국가", addressHint: "도로명, 도시, 우편번호, 국가", joinFree: "무료로 가입",
+  held: "신청이 접수되었습니다", heldText: "Kaviar가 계정을 확인합니다. 승인되면 이메일로 알려 드리고, 그때 로그인할 수 있습니다.",
   who: { brands: "브랜드 대시보드", agencies: "내 고객사", creators: "브리프와 영상" },
   apply: { send: "지원서 보내기", sending: "보내는 중", sent: "지원이 완료되었습니다", sentText: "선정되면 이메일로 알리고 제품을 보내 드립니다.", phone: "전화번호", payment: "보수 받을 방법", paymentHint: "PayPal, 은행 계좌 등", address: "제품 받을 주소", timeline: "일정이 가능한가요?", yes: "네", no: "아니요", note: "일정 관련 메모", agree: "위 조건에 동의합니다", more: "Kaviar 가입하기", failed: "지원서를 보내지 못했습니다." },
 };
@@ -37,6 +39,7 @@ const SAID: Record<string, string> = {
   "That username is already used.": "이미 쓰이는 사용자 이름입니다.",
   "Add a username": "사용자 이름을 입력하세요.",
   "This account signs in with Google.": "Google로 로그인하는 계정입니다.",
+  "Kaviar is reviewing this account. You’ll be able to sign in once it’s approved.": "Kaviar가 이 계정을 확인 중입니다. 승인되면 로그인할 수 있습니다.",
   "This is an agency account.": "에이전시 계정입니다.",
   "This is a brand account.": "브랜드 계정입니다.",
   "Check the form.": "입력한 내용을 확인하세요.",

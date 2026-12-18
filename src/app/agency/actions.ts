@@ -8,8 +8,9 @@ import { hashPassword, sha256, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession, getMember } from "@/lib/auth";
 import { toUrl } from "@/lib/ai/site";
 import { newBrand } from "@/lib/portal/new-brand";
+import { askApproval } from "@/lib/access/request";
 
-export type AgencyState = { error?: string; email?: string; name?: string; other?: "brand"; at?: number } | undefined;
+export type AgencyState = { error?: string; ok?: boolean; email?: string; name?: string; other?: "brand"; at?: number } | undefined;
 
 const Login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) });
 
@@ -21,6 +22,7 @@ export async function agencyLogin(_: AgencyState, form: FormData): Promise<Agenc
   if (!m || !m.passwordHash || !(await verifyPassword(p.data.password, m.passwordHash))) return { at: Date.now(), error: m && !m.passwordHash ? "This account signs in with Google." : "That email and password don’t match.", email: p.data.email };
   if (m.role === "brand") return { at: Date.now(), error: "This is a brand account.", email: p.data.email, other: "brand" };
   if (m.role !== "agency") return { at: Date.now(), error: "That email and password don’t match.", email: p.data.email };
+  if (!m.approvedAt) return { at: Date.now(), error: "Kaviar is reviewing this account. You’ll be able to sign in once it’s approved.", email: p.data.email };
   await createSession(m.id);
   redirect("/agency");
 }
@@ -52,8 +54,13 @@ export async function joinAgency(_: AgencyState, form: FormData): Promise<Agency
   if (taken) return { ...keep, error: "There’s already an account with this email. Sign in instead." };
   const invite = p.data.code ? await claim(p.data.code) : null;
   if (p.data.code && !invite) return { ...keep, error: "This invite isn’t valid anymore. Ask Kaviar for a new link." };
-  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: "agency", passwordHash: await hashPassword(p.data.password) }).returning({ id: schema.members.id });
+  const open = !p.data.code;
+  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: "agency", passwordHash: await hashPassword(p.data.password), approvedAt: open ? null : new Date() }).returning({ id: schema.members.id });
   if (invite?.brandId) await db.insert(schema.memberBrands).values({ memberId: m.id, brandId: invite.brandId }).onConflictDoNothing();
+  if (open) {
+    await askApproval({ kind: "member", id: m.id, title: `Approve agency · ${p.data.name}`, lines: [`${p.data.name} (${p.data.email}) asked for an agency account.`] });
+    return { ...keep, ok: true };
+  }
   await createSession(m.id);
   redirect("/agency");
 }

@@ -351,6 +351,13 @@
       "when": 1797410000000,
       "tag": "0043_campaign_agreements",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797415000000,
+      "tag": "0044_access_approval",
+      "breakpoints": true
     }
   ]
 }

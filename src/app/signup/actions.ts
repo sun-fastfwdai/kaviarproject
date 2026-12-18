@@ -40,7 +40,7 @@ export async function signup(_: SignupState, form: FormData): Promise<SignupStat
 
   const [m] = await db
     .insert(schema.members)
-    .values({ name: p.data.name, email: p.data.email, role: invite.brandId ? "brand" : invite.role === "brand" ? "operator" : invite.role, passwordHash: await hashPassword(p.data.password) })
+    .values({ name: p.data.name, email: p.data.email, role: invite.brandId ? "brand" : invite.role === "brand" ? "operator" : invite.role, passwordHash: await hashPassword(p.data.password), approvedAt: new Date() })
     .returning();
   if (invite.brandId) await db.insert(schema.memberBrands).values({ memberId: m.id, brandId: invite.brandId });
   await createSession(m.id);
