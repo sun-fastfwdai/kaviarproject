@@ -8,7 +8,7 @@ import { ShopifyLogo } from "@/components/logos";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import { addReference, createOwnPlan, prefillMix, saveBrief } from "../actions";
 import { AdStyles, type AdStyle } from "../../creative/ad-styles";
-import { AdNets, AD_NETS, type AdNet } from "../channels";
+import { AD_NETS, type AdNet } from "../channels";
 import { jobDismiss, jobEnd, jobStart, jobStep, jobWatch, keptValue, setKept, useKept } from "@/lib/jobs";
 import { autoName, dailyChoices, EMPTY, merge, MIN_TOTAL, nextField, readAsk, RUNS, type AdKind, type AskAudience, type Draft, type Field, type Read } from "@/lib/growth/campaign-ask";
 
@@ -45,14 +45,14 @@ const KINDS: { k: AdKind; label: string; sub: string; icon: IconName }[] = [
 const kindOf = (k: AdKind | null) => KINDS.find((x) => x.k === k) ?? null;
 const chip = { height: 32, padding: "0 12px", borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line-2)", fontSize: 13, whiteSpace: "nowrap" } as const;
 
-export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, characters, suggested, waiting, campaigns, styles, stylePrice, connected }: {
+export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, characters, suggested, waiting, campaigns, styles, stylePrice, connected, ads }: {
   slug: string; brand: string; currency: string; minBudget: number; products: Product[]; audiences: Audience[]; characters: { id: string; name: string }[];
   suggested: { title: string; product: string; image: string | null; href: string }[]; waiting: { title: string; review: number; thumbs: string[]; image: string | null; href: string }[];
   campaigns: { key: string; title: string; product: string; ads: number; onMeta: boolean; own?: boolean }[]; styles: AdStyle[]; stylePrice: number | null;
-  connected: Record<AdNet, boolean>;
+  connected: Record<AdNet, boolean>; ads: AdNet | null;
 }) {
   const router = useRouter();
-  const [channel, setChannel] = useState<AdNet | null>((["meta", "amazon", "tiktok"] as const).find((id) => connected[id]) ?? null);
+  const channel = ads && connected[ads] ? ads : null;
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [asking, setAsking] = useState<Field | null>(null);
@@ -276,10 +276,6 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
           <h1 className="h1">New campaign for {brand}</h1>
           <p className="sm i3">Say what it’s for, or type <b className="i1 w5">@</b> to pick a product. Remy asks for the rest.</p>
         </div>
-        <div className="col g6" style={{ alignItems: "stretch" }}>
-          <span className="xs i3">Run the ads on</span>
-          <AdNets slug={slug} connected={connected} value={channel} onChange={setChannel} />
-        </div>
         {composer}
         {(suggested.length > 0 || products.length > 0) && <div className="row g8" style={{ flexWrap: "wrap", justifyContent: "center" }}>
           {suggested.map((x) => (
@@ -312,10 +308,6 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     <div className="col" style={{ flex: 1, minHeight: 0, height: "100%", background: "var(--sheet)" }}>
       <div className="scroll" style={{ flex: 1, minHeight: 0 }}>
         <div className="col g12" style={{ width: "100%", maxWidth: W + 48, margin: "0 auto", padding: "20px 24px 12px" }}>
-          <div className="col g6">
-            <span className="xs i3">Run the ads on</span>
-            <AdNets slug={slug} connected={connected} value={channel} onChange={setChannel} />
-          </div>
           <div className="row between"><span className="row g6 sm w5"><AgentFace kind="builder" size={18} />Remy</span>
             <button type="button" className="lnk xs i3" disabled={busy} onClick={reset}>Start over</button></div>
           {turns.map((t, i) => t.who === "you"

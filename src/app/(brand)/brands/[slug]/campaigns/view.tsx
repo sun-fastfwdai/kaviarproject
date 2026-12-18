@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- product photos from the store */
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
@@ -44,10 +44,12 @@ export function CampaignsView({ slug, currency, days, rows, connected }: Props) 
   const [view, setView] = useState<"board" | "table">("table"); // rows by default, cards on request
   const [flip, setFlip] = useState<Row | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [net, setNet] = useState<AdNet | null>(null);
   const [menu, setMenu] = useState<string | null>(null); // the row whose ⋯ menu is open
   const [del, setDel] = useState<Row | null>(null); // the campaign being deleted
   const ask = (r: Row) => { setMenu(null); setErr(null); setDel(r); };
-  const create = () => router.push(`${base}/campaigns/new`); // a new campaign starts as a conversation with Remy
+  const createHref = `${base}/campaigns/new${net ? `?ads=${net}` : ""}`;
+  const create = () => router.push(createHref); // a new campaign starts as a conversation with Remy
   const usd = (v: number, cents = false) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: cents ? 2 : 0, minimumFractionDigits: 0 }).format(v);
   const shown = useMemo(() => rows.filter((r) => inTab(r, tab) && (!q || `${r.name} ${r.sub}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
   const sum = shown.reduce((a, r) => (r.results ? { spend: a.spend + r.results.spend, orders: a.orders + r.results.orders, revenue: a.revenue + r.results.revenue } : a), { spend: 0, orders: 0, revenue: 0 });
@@ -78,9 +80,8 @@ export function CampaignsView({ slug, currency, days, rows, connected }: Props) 
                 </div>);
             })()}
           </div>
-          <Link className="btn dark" href={`${base}/campaigns/new`}><Icon name="plus" size={13} color="#fff" />Create campaign</Link>
+          <Link className="btn dark" href={`${base}/campaigns/new${net ? `?ads=${net}` : ""}`}><Icon name="plus" size={13} color="#fff" />Create campaign</Link>
         </div>
-        <AdNets slug={slug} connected={connected} />
 
         <div className="card" style={{ overflow: "hidden" }}>
           <div className="row g10" style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
@@ -93,16 +94,17 @@ export function CampaignsView({ slug, currency, days, rows, connected }: Props) 
             <RangeTabs base={`${base}/campaigns`} days={days} />
             <div className="seg" role="radiogroup" aria-label="View">{([["table", "rows", "Rows"], ["board", "squares", "Cards"]] as const).map(([k, ic, t]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={`o${view === k ? " on" : ""}`} onClick={() => setView(k)}><Icon name={ic} size={13} />{t}</button>)}</div>
           </div>
-          {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onDelete={ask} onCreate={create} empty={!rows.length} /> : <>
+          {view === "board" ? <Board rows={shown} usd={usd} busy={busy} onFlip={(r) => { setErr(null); setFlip(r); }} onDelete={ask} onCreate={create} empty={!rows.length} nets={shown.length === 0 ? <AdPick slug={slug} connected={connected} value={net} onChange={setNet} /> : null} /> : <>
 
           <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1000 }}>
             <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
               {["On", "Campaign", "Delivery", "Ads", "Budget", "Spent", "Orders", "Sales", "Return", ""].map((h, i) => (
                 <span key={i} className="xs i3" style={{ textAlign: i >= 3 && i <= 8 ? "right" : "left" }} title={h === "Return" ? "Sales from this campaign ÷ what it spent" : h === "Orders" || h === "Sales" ? "Shopify orders that came from this campaign’s ads" : undefined}>{h}</span>))}
             </div>
-            {shown.length === 0 && <div className="col g8" style={{ padding: "40px 16px", alignItems: "center" }}>
+            {shown.length === 0 && <div className="col g16" style={{ padding: "48px 16px", alignItems: "center" }}>
+              {!rows.length && <AdPick slug={slug} connected={connected} value={net} onChange={setNet} />}
               <span className="sm i2">{rows.length ? "Nothing here" : "No campaigns yet"}</span>
-              {!rows.length && <Link className="btn dark sm" href={`${base}/campaigns/new`}><Icon name="plus" size={12} color="#fff" />Create campaign</Link>}
+              {!rows.length && <Link className="btn dark sm" href={createHref}><Icon name="plus" size={12} color="#fff" />Create campaign</Link>}
             </div>}
             {shown.map((r) => { const s = STATUS[r.status], x = r.results, ret = x ? back(x.spend, x.revenue) : null; return (
               <div key={r.key} className="hv" style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 60, alignItems: "center", borderBottom: "1px solid var(--line)", position: "relative" }}>
@@ -192,8 +194,18 @@ function RowMenu({ row, onDelete, onClose }: { row: Row; onDelete: (r: Row) => v
     </>);
 }
 
-function Board({ rows, usd, busy, onFlip, onDelete, onCreate, empty }: { rows: Row[]; usd: (v: number, cents?: boolean) => string; busy: boolean; onFlip: (r: Row) => void; onDelete: (r: Row) => void; onCreate: () => void; empty: boolean }) {
-  if (!rows.length) return <div className="col g8" style={{ padding: "48px 16px", alignItems: "center" }}>
+function AdPick({ slug, connected, value, onChange }: { slug: string; connected: Record<AdNet, boolean>; value: AdNet | null; onChange: (id: AdNet) => void }) {
+  return (
+    <div className="col g8" style={{ alignItems: "center" }}>
+      <span className="xs i3">Run the ads on</span>
+      <AdNets slug={slug} connected={connected} value={value} onChange={onChange} />
+    </div>
+  );
+}
+
+function Board({ rows, usd, busy, onFlip, onDelete, onCreate, empty, nets }: { rows: Row[]; usd: (v: number, cents?: boolean) => string; busy: boolean; onFlip: (r: Row) => void; onDelete: (r: Row) => void; onCreate: () => void; empty: boolean; nets?: ReactNode }) {
+  if (!rows.length) return <div className="col g16" style={{ padding: "48px 16px", alignItems: "center" }}>
+    {empty && nets}
     <span className="sm i2">{empty ? "No campaigns yet" : "Nothing here"}</span>{empty && <button type="button" className="btn dark sm" onClick={onCreate}><Icon name="plus" size={12} color="#fff" />Create campaign</button>}</div>;
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 360px), 1fr))", gap: 16, padding: 16, background: "var(--tray)" }}>
