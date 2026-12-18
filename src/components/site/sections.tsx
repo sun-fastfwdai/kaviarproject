@@ -401,7 +401,7 @@ export function Faq({ items }: { items: string[][] }) {
 }
 
 export function Foot({ lang = "en", who }: { lang?: Lang; who?: Who }) {
-  const t = COPY[lang], links: [string, string][] = [[t.nav.ugc, topicHref(TOPIC.ugc, lang)], [t.nav.retail, topicHref(TOPIC.retail, lang)], ...WHO.map((w): [string, string] => [t.nav.for[w], pageOf(w, lang)]), [t.nav.signIn, who ? DOORS[who].login : "/login"], [t.foot.privacy, "/privacy"]];
+  const t = COPY[lang], links: [string, string][] = [[t.nav.ugc, topicHref(TOPIC.ugc, lang)], [t.nav.retail, topicHref(TOPIC.retail, lang)], ...WHO.map((w): [string, string] => [t.nav.for[w], pageOf(w, lang)]), [t.nav.signIn, who ? DOORS[who].login : "/login"]];
   return (
     <footer className="v2-foot">
       <div className="v2-word" role="img" aria-label="Kaviar"><Stage make={wordmark} /></div>
@@ -409,7 +409,7 @@ export function Foot({ lang = "en", who }: { lang?: Lang; who?: Who }) {
         <nav aria-label="Foot">{links.map(([n, h]) => <Pix key={n} href={h} className="v2-cell">{n}</Pix>)}<CallButton className="v2-cell hot" tone="red"><span>{t.nav.call}</span><Bits rows={RIGHT} size={2} /></CallButton></nav></div>
       <div className="v2-foot-c">
         <p>© 2026 Kaviar — a service of Fast Fwd AI, Inc.</p>
-        <p>Fast Fwd AI, Inc. · United States · <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a></p>
+        <p>Fast Fwd AI, Inc. · United States · <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a> · <Link href="/privacy" prefetch={false}>{t.foot.privacy}</Link></p>
       </div>
     </footer>
   );

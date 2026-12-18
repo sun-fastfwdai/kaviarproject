@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { openCampaigns } from "@/lib/creators/open";
 import { AGENCIES, COPY, CREATORS, DOORS, RETAIL, SITE, TOPIC, UGC, topicHref, type Lang, type Topic, type Who } from "./copy";
@@ -138,15 +139,53 @@ export function RetailPage({ lang }: { lang: Lang }) {
 
 const OPERATOR = "Kaviar is operated by Fast Fwd AI, Inc., a software provider registered in the United States. Our Amazon seller application is listed as “Kanco Store Manager” in the Amazon Selling Partner Appstore.";
 
-/** The page an Amazon reviewer opens. The company name and the app name are both on it, in English, in either language. */
+function LawPart({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return <section id={id} className="v2-law-part"><h2 className="v2-law-h">{title}</h2><div>{children}</div></section>;
+}
+
+/** The page an Amazon reviewer opens. The company name, the app name and the service itself stay in English, in either language. */
 export function AmazonSellersPage({ lang }: { lang: Lang }) {
   return (
-    <Shell key={lang} lang={lang} still>
-      <article className="v2-law">
+    <Shell key={lang} lang={lang} still path="/for/amazon-sellers">
+      <article className="v2-law" lang="en">
         <header>
-          <h1 className="v2-big">Kaviar for Amazon sellers</h1>
+          <h1 className="v2-big">Amazon sellers</h1>
+          <p>Kanco Store Manager connects your Amazon seller account to Kaviar, so your listings, pricing and inventory are managed in the same place as your ads and creator videos.</p>
+          <p>Kanco Store Manager is built and operated by Fast Fwd AI, Inc. We are a software provider, not a reseller. We never buy or sell on your account.</p>
           <p>{OPERATOR}</p>
         </header>
+        <LawPart id="how" title="How it works">
+          <ol>
+            <li>You authorize Kanco Store Manager through Login with Amazon.</li>
+            <li>We read only the data the roles below cover.</li>
+            <li>You review every change before it is written back.</li>
+            <li>You can revoke access at any time in Seller Central.</li>
+          </ol>
+        </LawPart>
+        <LawPart id="sp-api" title="What we do with Selling Partner API">
+          <p><strong>Product listings.</strong> Create and update listings, including A+ content. Fix incomplete attributes and keep titles consistent across your catalog.</p>
+          <p><strong>Pricing.</strong> Read your list prices and apply the pricing rules you set. No price changes are made without a rule you approved.</p>
+          <p><strong>Inventory and orders.</strong> Track inventory levels and order status, and flag items running low before they go out of stock.</p>
+          <p><strong>Fulfillment.</strong> Read FBA shipment and inventory status so stock planning reflects what Amazon is holding.</p>
+          <p><strong>Selling partner insights.</strong> Show your own account health and performance in one view alongside your other sales channels.</p>
+        </LawPart>
+        <LawPart id="reporting" title="Reporting and analytics">
+          <p>Kaviar builds reports from your own Amazon data: sales by product and period, inventory turn, and how your Amazon sales compare with your other channels. Reports are shown in your Kaviar workspace and can be exported.</p>
+          <p>We do not share one seller’s data with another seller, and we do not use it to advertise Kaviar.</p>
+        </LawPart>
+        <LawPart id="pricing" title="Pricing">
+          <p>Kanco Store Manager is sold as a monthly subscription, quoted per seller account based on catalog size and order volume.</p>
+          <ul>
+            <li>Starter — up to 500 SKUs</li>
+            <li>Growth — up to 5,000 SKUs</li>
+            <li>Custom — above 5,000 SKUs, or multiple marketplaces</li>
+          </ul>
+          <p>There is no charge from Kaviar for connecting your Amazon seller account. Amazon’s own selling fees and advertising spend are billed by Amazon, not by us.</p>
+          <p>For a quote, use the <Link href="/#contact" prefetch={false}>contact form</Link> or email <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a>.</p>
+        </LawPart>
+        <LawPart id="support" title="Support">
+          <p>Questions about Kanco Store Manager: use the <Link href="/#contact" prefetch={false}>contact form</Link> or email <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a>.</p>
+        </LawPart>
       </article>
       <Foot lang={lang} />
     </Shell>
