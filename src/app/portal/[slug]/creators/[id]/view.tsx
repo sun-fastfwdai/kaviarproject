@@ -72,9 +72,10 @@ export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCam
                 return (
                 <button key={v.id} type="button" onClick={() => setPlay({ src, title: v.creator, sub: [v.label, v.views != null ? viewsOf(v.views) : label].filter(Boolean).join(" · "), mime: v.mime, href: v.href ?? undefined, cover: v.cover })} className="col g8 hv-card" style={{ textAlign: "left", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}>
                   <div style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 10, overflow: "hidden", background: "#111" }}>
-                    {src && v.mime.startsWith("video/") ? <video src={live ? src : `${src}#t=0.5`} poster={v.cover ?? undefined} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    {v.cover ? (
                       // eslint-disable-next-line @next/next/no-img-element -- the post's cover, from the platform
-                      : v.cover ? <img src={v.cover} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <img src={v.cover} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    ) : src && v.mime.startsWith("video/") ? <video src={live ? src : `${src}#t=0.5`} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                       : <span className="row center" style={{ height: "100%" }}><Icon name="file" size={22} color="#8B8883" /></span>}
                     <span className={`pill ${tone}`} style={{ position: "absolute", left: 8, top: 8, height: 20, fontSize: 11 }}>{label}</span>
                   </div>
