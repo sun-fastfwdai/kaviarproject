@@ -5,8 +5,13 @@ import "server-only";
  * email as "held", so every screen works before the key exists and starts sending the moment it does.
  */
 const key = () => (process.env.RESEND_API_KEY ?? "").trim();
-// seedling.app is not a verified Resend domain, so mail from it is refused. fastfwdai.com is verified.
-const from = () => ((process.env.RESEND_FROM ?? "").trim() || "Kaviar <no-reply@fastfwdai.com>").replace(/@seedling\.app\b/g, "@fastfwdai.com");
+// Resend only delivers from a verified domain. fastfwdai.com is verified; seedling.app and onboarding@resend.dev are refused.
+const VERIFIED_FROM = "Kaviar <no-reply@fastfwdai.com>";
+const from = () => {
+  const raw = (process.env.RESEND_FROM ?? "").trim().replace(/@seedling\.app\b/gi, "@fastfwdai.com");
+  const domain = raw.match(/@([^>\s]+)/)?.[1]?.toLowerCase();
+  return domain === "fastfwdai.com" ? raw : VERIFIED_FROM;
+};
 export const emailReady = () => Boolean(key());
 
 export type Mail = { to: string | string[]; subject: string; text: string; html: string };
