@@ -342,6 +342,8 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
   const [mapping, setMapping] = useState<Mapping>([]);
   const [saved, setSaved] = useState<number | null>(null);
   const [over, setOver] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [link, setLink] = useState("");
   const [source, setSource] = useState<{ file?: File; link?: string } | null>(null);
   const items = useMemo(() => (read ? itemsOf(read.table, mapping) : []), [read, mapping]);
@@ -359,7 +361,8 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
       setRead({ fileId: r.fileId, file: r.file, table: r.table, tab: r.tab, tabs: r.tabs, note: r.note }); setMapping(r.mapping);
     });
   };
-  const pick = (f: File | undefined) => f && run({ file: f });
+  const ready = downloaded && confirmed;
+  const pick = (f: File | undefined) => ready && f && run({ file: f });
   // A file the brand gave Cleo is read as soon as this opens.
   const handed = useRef(false);
   useEffect(() => {
@@ -443,25 +446,29 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
 
   return (
     <Modal icon={<Icon name="rows" size={17} />} title="Line sheet" onClose={onClose}
-      footer={<>{onBack && <button className="btn" onClick={onBack}>Back</button>}<span className="fill" /><a className="btn dark" href={STANDARD_LINESHEET}><Icon name="download" size={14} color="#fff" />Download the standard linesheet</a></>}>
+      footer={<>{onBack && <button className="btn" onClick={onBack}>Back</button>}<span className="fill" /><a className="btn dark" href={STANDARD_LINESHEET} onClick={() => setDownloaded(true)}><Icon name="download" size={14} color="#fff" />{downloaded ? "Download again" : "Download the standard linesheet"}</a></>}>
       <div className="col g10">
-        <div className="notice">Only the KAVIAR Standard Linesheet is accepted. Brand, Product Name and Barcode are required on every row.</div>
-        <label className={`pt-drop${over ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+        <div className="notice">Download the KAVIAR Standard Linesheet and confirm it before uploading. Brand, Product Name and Barcode are required on every row.</div>
+        <label className="row g8" style={{ alignItems: "flex-start", opacity: downloaded ? 1 : 0.45, cursor: downloaded ? "pointer" : "default" }}>
+          <input type="checkbox" checked={confirmed} disabled={!downloaded} onChange={(e) => setConfirmed(e.target.checked)} style={{ marginTop: 2 }} />
+          <span className="col g2"><span className="sm w5">I checked the standard file</span><span className="xs i3">I will fill this sheet. A different workbook is refused.</span></span>
+        </label>
+        <label className={`pt-drop${over ? " over" : ""}`} style={{ opacity: ready ? 1 : 0.55, cursor: ready ? "pointer" : "not-allowed" }} onDragOver={(e) => { if (!ready) return; e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files[0]); }}>
-          <input type="file" accept=".csv,.tsv,.xlsx" onChange={(e) => pick(e.target.files?.[0])} disabled={busy} />
+          <input type="file" accept=".csv,.tsv,.xlsx" onChange={(e) => pick(e.target.files?.[0])} disabled={!ready || busy} />
           {busy ? <>
             <span className="spin" style={{ width: 18, height: 18 }} />
             <span className="sm w5 i1">Reading {file}</span>
             <span className="xs i3">Checking it against the standard linesheet</span>
           </> : <>
             <Icon name="upload" size={22} color="var(--ink-3)" />
-            <span className="sm w5 i1">Upload the filled standard linesheet</span>
+            <span className="sm w5 i1">{ready ? "Upload the filled standard linesheet" : "Download and confirm the standard file first"}</span>
             <span className="xs i3">.xlsx or CSV from the KAVIAR Standard Linesheet · up to 4 MB</span>
           </>}
         </label>
-        <form className="row g8" onSubmit={(e) => { e.preventDefault(); if (link.trim()) run({ link: link.trim() }); }}>
-          <div className="input fill"><Icon name="link" size={14} color="#8B8883" /><input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Or paste a Google Sheets link" disabled={busy} aria-label="Google Sheets link" /></div>
-          <button className="btn" disabled={busy || !link.trim()}>Read</button>
+        <form className="row g8" onSubmit={(e) => { e.preventDefault(); if (ready && link.trim()) run({ link: link.trim() }); }}>
+          <div className="input fill"><Icon name="link" size={14} color="#8B8883" /><input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Or paste a Google Sheets link" disabled={!ready || busy} aria-label="Google Sheets link" /></div>
+          <button className="btn" disabled={!ready || busy || !link.trim()}>Read</button>
         </form>
         {err && <div className="notice red" role="alert">{err}</div>}
       </div>
