@@ -4,7 +4,7 @@ import { requireTeam } from "@/lib/auth";
 import { Bar } from "@/components/shell/parts";
 import { getKayBoard, listKayCampaigns } from "@/lib/creators/kay";
 import { campaignProducts, listBriefs } from "@/lib/creators/data";
-import { getCampaignBrief } from "@/lib/creators/form";
+import { applyKayDefaults, getCampaignBrief } from "@/lib/creators/form";
 import { agreementState } from "@/lib/creators/agreements";
 import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
@@ -25,6 +25,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const sp = await searchParams;
   await requireTeam();
   const brand = await getBrand(slug);
+  await applyKayDefaults(brand.id, id, brand.name);
   const reply = typeof sp.reply === "string" && UUID.test(sp.reply) ? sp.reply : null;
   const [board, all, replies, open, form, briefs, products, agreements] = await Promise.all([
     getKayBoard(brand.id, id),
@@ -37,7 +38,10 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     agreementState(brand.id, id),
   ]);
   if (!board) notFound();
-  const tab = (["brief", "people", "ops", "content", "performance"].includes(String(sp.tab)) ? sp.tab : board.stage === "live" ? "ops" : "brief") as CampaignTab;
+  const launched = board.stage === "live" || board.stage === "complete";
+  const asked = sp.tab === "brief" ? "overview" : sp.tab === "agreements" ? "campaign" : sp.tab;
+  const allowed = ["overview", "people", "campaign", "creator", ...(launched ? ["ops", "content", "performance"] : [])];
+  const tab = (allowed.includes(String(asked)) ? asked : "overview") as CampaignTab;
   const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : "sent";
   const waiting = new Set(replies.map((r) => r.id));
   const roster: PersonCard[] = board.people.map((person) => ({
@@ -59,6 +63,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
       <CampaignBoard
         slug={slug}
         id={board.id}
+        brand={brand.name}
         campaigns={all.map((b) => ({ id: b.id, title: b.title, product: b.product }))}
         tab={tab}
         title={board.title}

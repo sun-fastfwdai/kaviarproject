@@ -1,5 +1,7 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { defaultAgreement, defaultBrief, type BriefOffer } from "./default-brief";
+import { productInfoOf, productNames } from "./product-info";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { encrypt } from "../crypto";
@@ -32,6 +34,7 @@ const DEFAULT_FIELDS = { phone: true, payment: true, address: true, timeline: tr
 export type BriefInput = {
   objective: string;
   product: string;
+  products: string[];
   guidelines: string;
   budget: number;
   weeks: number;
@@ -42,12 +45,6 @@ export type BriefInput = {
 export type BriefView = BriefInput & { ready: boolean; due: string | null; formPath: string | null; listed: boolean };
 
 type Copy = { title: string; memo: string; notes: string; brand: string; product: string; writtenAt: string };
-
-function dueFrom(weeks: number): string {
-  const due = new Date();
-  due.setUTCDate(due.getUTCDate() + weeks * 7);
-  return due.toISOString().slice(0, 10);
-}
 
 /** A gifted campaign must not tell the creator this is a paid partnership. */
 export function giftedCopyRejected(playbook: string, copy: Copy): boolean {
@@ -73,6 +70,36 @@ async function owned(brandId: string, campaignId: string) {
   return row ?? null;
 }
 
+/** An empty campaign starts from the Kay & Co brief and the agreement a creator signs there. Saved text is left as it is. */
+export async function applyKayDefaults(brandId: string, campaignId: string, brandName: string): Promise<void> {
+  const [row] = await db.select({
+    guidelines: B.contentGuidelines, productInfo: B.productInfo, budget: B.budget, timeline: B.timeline, compensation: B.compensation, agreements: C.agreements,
+  }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  if (!row) return;
+  const product = (row.productInfo as { name?: string } | null)?.name ?? "";
+  const weeks = (row.timeline as { weeks?: number } | null)?.weeks ?? 4;
+  const pay = row.compensation as { offer?: BriefOffer; fee?: number | null } | null;
+  const offer: BriefOffer = pay?.offer === "paid" || pay?.offer === "paid_affiliate" || pay?.offer === "gifted" ? pay.offer : "gifted";
+  const written = row.guidelines?.trim() ?? "";
+  const withoutUsage = written.split("\n").filter((line) => !line.startsWith("Usage rights:")).join("\n");
+  if (!written) {
+    await db.update(B).set({ contentGuidelines: defaultBrief({ brand: brandName, product, budget: row.budget, weeks, offer, fee: pay?.fee ?? null }), updatedAt: new Date() }).where(eq(B.campaignId, campaignId));
+  } else if (withoutUsage !== written) {
+    await db.update(B).set({ contentGuidelines: withoutUsage, updatedAt: new Date() }).where(eq(B.campaignId, campaignId));
+  }
+  const saved = (row.agreements ?? []).filter((item) => !item.area && item.title.trim() && item.body.trim());
+  const rest = (row.agreements ?? []).filter((item) => item.area);
+  if (!saved.length) {
+    const starter = defaultAgreement({ brand: brandName, offer });
+    await db.update(C).set({ agreements: [{ id: randomUUID(), title: starter.title, body: starter.body }, ...rest], updatedAt: new Date() }).where(eq(C.id, campaignId));
+  } else if (saved.some((item) => item.title === "Collaboration terms")) {
+    await db.update(C).set({
+      agreements: [...saved.map((item) => (item.title === "Collaboration terms" ? { ...item, title: "Usage rights" } : item)), ...rest],
+      updatedAt: new Date(),
+    }).where(eq(C.id, campaignId));
+  }
+}
+
 export async function getCampaignBrief(brandId: string, campaignId: string): Promise<BriefView | null> {
   const campaign = await owned(brandId, campaignId);
   if (!campaign) return null;
@@ -80,12 +107,13 @@ export async function getCampaignBrief(brandId: string, campaignId: string): Pro
   const [form] = await db.select({ token: F.token, listed: F.listed }).from(F).where(eq(F.campaignId, campaignId)).limit(1);
   const pay = brief?.compensation as { fee?: number | null; offer?: OfferKind } | null;
   const time = brief?.timeline as { due?: string; weeks?: number } | null;
-  const product = (brief?.productInfo as { name?: string } | null)?.name ?? "";
+  const products = productNames(brief?.productInfo);
   const offer = pay?.offer ?? "gifted";
   return {
     ready: brief?.ready ?? false,
     objective: brief?.objective ?? "",
-    product,
+    product: products.join(" · "),
+    products,
     guidelines: brief?.contentGuidelines ?? "",
     budget: brief?.budget ?? 0,
     weeks: time?.weeks ?? 4,
@@ -108,26 +136,17 @@ export async function listCampaign(brandId: string, campaignId: string, on: bool
 export async function saveCampaignBrief(brandId: string, campaignId: string, input: BriefInput): Promise<{ ok: true } | { error: string }> {
   const campaign = await owned(brandId, campaignId);
   if (!campaign) return { error: "That campaign is not on this brand." };
-  if (!(input.budget > 0)) return { error: "Add a budget." };
-  if (!input.product.trim()) return { error: "Name the product." };
-  const offer = input.offer;
-  const fee = offer === "gifted" ? null : input.fee;
-  const playbook = playbookFor(offer);
-  const copy = copyFrom(campaign.brandName, campaign.name, { ...input, fee });
-  if (giftedCopyRejected(playbook, copy)) return { error: "This campaign is gifted, so the brief cannot call it a paid partnership." };
-  const timeline = { due: dueFrom(input.weeks), weeks: input.weeks };
-  const compensation = { fee, offer };
-  const intake = { ...compensation, product: input.product.trim(), objective: input.objective.trim(), guidelines: input.guidelines.trim(), budget: input.budget, timeline };
+  const info = productInfoOf(input.products.length ? input.products : [input.product]);
+  if (!info.names?.length) return { error: "Choose a product to promote." };
+  const [existing] = await db.select({ intake: B.intake, playbook: C.playbook }).from(B).innerJoin(C, eq(C.id, B.campaignId)).where(eq(B.campaignId, campaignId)).limit(1);
+  const copy = copyFrom(campaign.brandName, campaign.name, { ...input, product: info.name ?? "" });
+  if (giftedCopyRejected(existing?.playbook ?? "", copy)) return { error: "This campaign is gifted, so the brief cannot call it a paid partnership." };
+  const prev = existing?.intake && typeof existing.intake === "object" ? existing.intake as Record<string, unknown> : {};
   const now = new Date();
-  await db.update(C).set({ playbook, updatedAt: now }).where(eq(C.id, campaignId));
   await db.update(B).set({
-    objective: input.objective.trim(),
-    productInfo: { name: input.product.trim() },
+    productInfo: info,
     contentGuidelines: input.guidelines.trim(),
-    timeline,
-    budget: input.budget,
-    compensation,
-    intake,
+    intake: { ...prev, product: info.name, products: info.names, guidelines: input.guidelines.trim() },
     updatedAt: now,
   }).where(eq(B.campaignId, campaignId));
   return { ok: true };

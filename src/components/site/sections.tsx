@@ -407,7 +407,10 @@ export function Foot({ lang = "en", who }: { lang?: Lang; who?: Who }) {
       <div className="v2-word" role="img" aria-label="Kaviar"><Stage make={wordmark} /></div>
       <div className="v2-foot-a"><p className="v2-h2s">{t.foot.line}</p>
         <nav aria-label="Foot">{links.map(([n, h]) => <Pix key={n} href={h} className="v2-cell">{n}</Pix>)}<CallButton className="v2-cell hot" tone="red"><span>{t.nav.call}</span><Bits rows={RIGHT} size={2} /></CallButton></nav></div>
-      <p className="v2-label v2-foot-c">© 2026 Kaviar</p>
+      <div className="v2-foot-c">
+        <p>© 2026 Kaviar — a service of Fast Fwd AI, Inc.</p>
+        <p>Fast Fwd AI, Inc. · United States · <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a></p>
+      </div>
     </footer>
   );
 }

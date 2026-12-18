@@ -318,19 +318,23 @@ export async function addCreatorAction(slug: string, v: z.infer<typeof NewCreato
 const Offer = z.enum(["gifted", "paid", "paid_affiliate"]);
 
 /** Save the campaign brief. The signup form stays closed until it is confirmed. */
-export async function saveBriefAction(slug: string, campaignId: string, v: { objective: string; product: string; guidelines: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<{ ok: true } | { error: string }> {
+export async function saveBriefAction(slug: string, campaignId: string, v: { objective: string; product: string; products: string[]; guidelines: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<{ ok: true } | { error: string }> {
   const { brand } = await ctx(slug);
   if (!Offer.safeParse(v.offer).success) return { error: "Pick how you’ll work with creators." };
-  const r = await saveCampaignBrief(brand.id, campaignId, v);
+  const products = [...new Set(v.products.map((name) => name.trim()).filter(Boolean))].slice(0, 24);
+  if (!products.length || products.some((name) => name.length > 160)) return { error: "Choose a product to promote." };
+  const r = await saveCampaignBrief(brand.id, campaignId, { ...v, products });
   if ("ok" in r) fresh(slug);
   return r;
 }
 
 /** Confirm the brief. That creates the one signup link and marks the brief ready. */
-export async function confirmBriefAction(slug: string, campaignId: string, v: { objective: string; product: string; guidelines: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<{ ok: true; path: string } | { error: string }> {
+export async function confirmBriefAction(slug: string, campaignId: string, v: { objective: string; product: string; products: string[]; guidelines: string; budget: number; weeks: number; offer: OfferKind; fee: number | null }): Promise<{ ok: true; path: string } | { error: string }> {
   const { brand } = await ctx(slug);
   if (!Offer.safeParse(v.offer).success) return { error: "Pick how you’ll work with creators." };
-  const r = await confirmCampaignBrief(brand.id, campaignId, v);
+  const products = [...new Set(v.products.map((name) => name.trim()).filter(Boolean))].slice(0, 24);
+  if (!products.length || products.some((name) => name.length > 160)) return { error: "Choose a product to promote." };
+  const r = await confirmCampaignBrief(brand.id, campaignId, { ...v, products });
   if ("ok" in r) fresh(slug);
   return r;
 }

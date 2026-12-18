@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Select } from "@/components/select";
@@ -15,12 +16,11 @@ const OFFERS: [Offer, string, string][] = [
 ];
 const WEEKS = [2, 4, 6, 8];
 
-/** Name, product, budget and offer for a campaign that already exists. */
-export function CampaignSetup({ slug, id, products, name: initialName, product: initialProduct, goal: initialGoal, budget: initialBudget, weeks: initialWeeks, offer: initialOffer, fee: initialFee, live }: {
-  slug: string; id: string; products: string[]; name: string; product: string; goal: string; budget: number | null; weeks: number; offer: Offer | ""; fee: number | null; live: boolean;
+/** Goal, budget and offer. The products were already chosen on the campaign brief. */
+export function CampaignSetup({ slug, id, chosen, name: initialName, goal: initialGoal, budget: initialBudget, weeks: initialWeeks, offer: initialOffer, fee: initialFee, live }: {
+  slug: string; id: string; chosen: string[]; name: string; goal: string; budget: number | null; weeks: number; offer: Offer | ""; fee: number | null; live: boolean;
 }) {
   const router = useRouter();
-  const [product, setProduct] = useState(initialProduct);
   const [goal, setGoal] = useState<Goal>((["videos", "views", "gmv", "profit"] as string[]).includes(initialGoal) ? initialGoal as Goal : "videos");
   const [budget, setBudget] = useState(initialBudget ? String(initialBudget) : "");
   const [weeks, setWeeks] = useState(initialWeeks || 4);
@@ -29,13 +29,11 @@ export function CampaignSetup({ slug, id, products, name: initialName, product: 
   const [fee, setFee] = useState(initialFee ? String(initialFee) : "150");
   const [busy, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
-  const productName = product.trim();
-  const choices = [...new Set([product, ...products].map((s) => s.trim()).filter(Boolean))];
   const budgetN = Number(budget.replace(/[^0-9.]/g, ""));
   const feeN = offer === "gifted" ? null : Number(fee.replace(/[^0-9.]/g, "")) || null;
   const save = () => start(async () => {
     setErr(null);
-    const saved = await saveCampaignSetupAction(slug, id, { name: name.trim() || "New campaign", product: productName, goal, budget: budgetN > 0 ? budgetN : null, weeks, offer, fee: feeN });
+    const saved = await saveCampaignSetupAction(slug, id, { name: name.trim() || "New campaign", product: "", goal, budget: budgetN > 0 ? budgetN : null, weeks, offer, fee: feeN });
     if (saved.error) setErr(saved.error);
     else router.refresh();
   });
@@ -45,14 +43,16 @@ export function CampaignSetup({ slug, id, products, name: initialName, product: 
         <span className="sm w5">Campaign</span>
         {live && <span className="pill green">Live</span>}
       </div>
+      <div className="col g6">
+        <span className="label">Products</span>
+        {chosen.length ? chosen.map((product) => (
+          <span key={product} className="row g8" style={{ minHeight: 32 }}><Icon name="box" size={14} color="#8B8883" /><span className="sm">{product}</span></span>
+        )) : <span className="sm i3">None yet. <Link className="lnk" href={`/brands/${slug}/creators/campaigns/${id}?tab=campaign`}>Choose them on the campaign brief.</Link></span>}
+      </div>
       <label className="col g6">
         <span className="label">Name</span>
         <div className="input"><input value={name} onChange={(e) => setName(e.target.value)} /></div>
       </label>
-      <div className="col g6">
-        <span className="label">Product</span>
-        <Select label="Product" width="100%" value={choices.includes(product) ? product : ""} placeholder="Choose a product" onChange={setProduct} items={[{ value: "", label: "Choose a product" }, ...choices.map((p) => ({ value: p, label: p, icon: "box" as const }))]} />
-      </div>
       <div className="col g6">
         <span className="label">Goal</span>
         <div className="seg" role="tablist" aria-label="Goal">

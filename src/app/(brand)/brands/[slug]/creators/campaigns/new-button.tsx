@@ -17,7 +17,7 @@ export function NewCampaignButton({ slug, label, dark = true, small = false }: {
     if ("error" in r) { setErr(r.error); return; }
     setOpen(false);
     setName("");
-    router.push(`/brands/${slug}/creators/campaigns/${r.id}?tab=brief`);
+    router.push(`/brands/${slug}/creators/campaigns/${r.id}?tab=overview`);
   });
   if (!open) {
     return (

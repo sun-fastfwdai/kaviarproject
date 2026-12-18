@@ -10,6 +10,7 @@ import { inviteLogin } from "./roster";
 import { post, type Posted } from "./email";
 import { emailReady } from "../mail/resend";
 import { onAssignedCampaign } from "./assigned";
+import { previewXlsx } from "../brand/sheet-preview";
 import { BOARDS, agreementLines, boardFor, stageOf, trackUrl, type Agreement, type BriefBody, type BriefTerms, type Handle, type RefAd, type SendEvent, type SendStatus, type ShipStatus, type Shipping, type Stage, type UploadNote, type UploadStatus } from "./types";
 
 const B = schema.creatorBoards, A = schema.creatorAds, BR = schema.creatorBriefs, S = schema.creatorSends, U = schema.creatorUploads, E = schema.creatorEmails, C = schema.creators;
@@ -74,19 +75,70 @@ export async function removeBoard(brandId: string, id: string) {
 
 // ------------------------------------------------------------------ briefs
 export type BriefRow = { id: string; title: string; product: string | null; ad: RefAd | null; stage: Stage; creators: number; working: number; review: number; approved: number; due: string | null; fee: number | null; ready: boolean; updatedAt: Date };
-/** Product names a campaign can be about: the Shopify catalog, the line sheet, then products already named on this brand's campaigns. */
-export async function campaignProducts(brandId: string): Promise<string[]> {
-  const [shop, sheet, named] = await Promise.all([
-    db.execute(sql`select title from shop_products where brand_id = ${brandId} and coalesce(status, 'ACTIVE') <> 'ARCHIVED' order by title limit 80`),
-    db.execute(sql`select name from brand_products where brand_id = ${brandId} order by name limit 80`),
-    db.execute(sql`select distinct trim(both from kb.product_info->>'name') as name from campaign_briefs kb join campaigns c on c.id = kb.campaign_id where c.brand_id = ${brandId} and coalesce(kb.product_info->>'name', '') <> ''`),
+export type CampaignProduct = { name: string; image: string | null };
+
+const sheetNames = new Map<string, string[]>();
+
+function namesInSheet(file: Buffer): string[] {
+  const book = previewXlsx(file);
+  if (!book) return [];
+  const names: string[] = [];
+  for (const sheet of book.sheets) {
+    const header = sheet.rows.findIndex((row) => row.some((cell) => /product\s*name/i.test(cell)));
+    if (header < 0) continue;
+    const col = sheet.rows[header].findIndex((cell) => /product\s*name/i.test(cell));
+    for (const row of sheet.rows.slice(header + 1)) {
+      const name = row[col]?.trim();
+      if (name) names.push(name);
+    }
+  }
+  return names;
+}
+
+/** Product names from a line sheet kept in Docs, when the catalog itself is empty. */
+async function namesFromDocs(brandId: string): Promise<string[]> {
+  const Assets = schema.brandAssets;
+  const docs = await db.select({ id: Assets.id }).from(Assets).where(and(eq(Assets.brandId, brandId), eq(Assets.kind, "doc"), sql`lower(${Assets.name}) like '%.xlsx'`)).orderBy(desc(Assets.createdAt)).limit(1);
+  const names: string[] = [];
+  for (const doc of docs) {
+    const cached = sheetNames.get(doc.id);
+    if (cached) { names.push(...cached); continue; }
+    const [file] = await db.select({ data: Assets.data }).from(Assets).where(eq(Assets.id, doc.id)).limit(1);
+    const found = file ? namesInSheet(Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data)) : [];
+    sheetNames.set(doc.id, found);
+    names.push(...found);
+  }
+  return names;
+}
+
+/** Products a campaign can promote: the Shopify catalog, the line sheet, Docs, then names already on a campaign. */
+export async function campaignProducts(brandId: string): Promise<CampaignProduct[]> {
+  const [shop, sheet, retail, named, docs] = await Promise.all([
+    db.execute(sql`select title as name, image_url as image from shop_products where brand_id = ${brandId} and coalesce(status, 'ACTIVE') <> 'ARCHIVED' order by title limit 80`),
+    db.execute(sql`select name, image from brand_products where brand_id = ${brandId} order by name limit 80`),
+    db.execute(sql`select name, image from online_retail_products where brand_id = ${brandId} order by position limit 80`),
+    db.execute(sql`select distinct trim(both from kb.product_info->>'name') as name from campaign_briefs kb join campaigns c on c.id = kb.campaign_id where c.brand_id = ${brandId} and coalesce(kb.product_info->>'name', '') <> ''
+      union select distinct trim(both from n) as name from campaign_briefs kb join campaigns c on c.id = kb.campaign_id cross join lateral jsonb_array_elements_text(coalesce(kb.product_info->'names', '[]'::jsonb)) n where c.brand_id = ${brandId}`),
+    namesFromDocs(brandId),
   ]);
-  const titles = [
-    ...(shop.rows as { title: string }[]).map((r) => r.title),
-    ...(sheet.rows as { name: string }[]).map((r) => r.name),
-    ...(named.rows as { name: string }[]).map((r) => r.name),
+  const rows = [
+    ...(shop.rows as { name: string; image: string | null }[]),
+    ...(sheet.rows as { name: string; image: string | null }[]),
+    ...(retail.rows as { name: string; image: string | null }[]),
+    ...docs.map((name) => ({ name, image: null })),
+    ...(named.rows as { name: string }[]).map((row) => ({ name: row.name, image: null })),
   ];
-  return [...new Set(titles.map((s) => s.trim()).filter(Boolean))].slice(0, 80);
+  const seen = new Set<string>();
+  const out: CampaignProduct[] = [];
+  for (const row of rows) {
+    const name = row.name?.trim();
+    const key = name?.toLowerCase();
+    if (!name || !key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name, image: row.image || null });
+    if (out.length >= 80) break;
+  }
+  return out;
 }
 
 export async function listBriefs(brandId: string): Promise<BriefRow[]> {

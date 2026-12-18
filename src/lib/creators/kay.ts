@@ -71,14 +71,18 @@ export async function saveKaySetup(brandId: string, campaignId: string, v: { nam
   const due = new Date();
   due.setUTCDate(due.getUTCDate() + v.weeks * 7);
   const offer = v.offer || null;
+  const [current] = await db.select({ productInfo: B.productInfo, intake: B.intake }).from(B).where(eq(B.campaignId, campaignId)).limit(1);
+  const kept = (current?.productInfo as { name?: string } | null)?.name ?? "";
+  const product = v.product.trim() || kept;
+  const prev = current?.intake && typeof current.intake === "object" ? current.intake as Record<string, unknown> : {};
   await db.update(C).set({ name: v.name.trim().slice(0, 80), ...(offer ? { playbook: playbookFor(offer) } : {}), updatedAt: new Date() }).where(eq(C.id, campaignId));
   await db.update(B).set({
     objective: v.goal,
     budget: v.budget,
-    productInfo: { name: v.product.trim().slice(0, 120) },
+    ...(v.product.trim() ? { productInfo: { name: v.product.trim().slice(0, 120) } } : {}),
     timeline: { due: due.toISOString().slice(0, 10), weeks: v.weeks },
     compensation: offer ? { fee: offer === "gifted" ? null : v.fee, offer } : {},
-    intake: { product: v.product, objective: v.goal, budget: v.budget, weeks: v.weeks, offer, fee: v.fee },
+    intake: { ...prev, product, objective: v.goal, budget: v.budget, weeks: v.weeks, offer, fee: v.fee },
     updatedAt: new Date(),
   }).where(eq(B.campaignId, campaignId));
   return true;
@@ -101,7 +105,7 @@ export async function launchKayCampaign(brandId: string, campaignId: string): Pr
   const product = (row.productInfo as { name?: string } | null)?.name?.trim() ?? "";
   const offer = (row.compensation as { offer?: string } | null)?.offer ?? "";
   if (!product || !(Number(row.budget) > 0) || !offer || !row.ready) return { error: "Save the campaign brief and confirm it to open the form." };
-  if (!(row.agreements ?? []).some((a) => !a.area && a.title.trim() && a.body.trim())) return { error: "Write the agreements creators sign before this opens." };
+  if (!(row.agreements ?? []).some((a) => !a.area && a.title.trim() && a.body.trim())) return { error: "Write the usage rights creators agree to before this opens." };
   if (!row.briefId) return { error: "Assign a creator brief, or make one." };
   const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(P).where(and(eq(P.campaignId, campaignId), sql`${P.approvalStatus} <> 'dropped'`));
   if (!n?.n) return { error: "Find at least one creator and assign them." };

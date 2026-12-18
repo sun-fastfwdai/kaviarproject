@@ -9,12 +9,12 @@ import { assignBriefAction, assignPoolCampaignAction, deleteCampaignAction, laun
 import { BriefForm } from "../brief-form";
 import { CampaignSetup } from "../setup";
 import { CampaignAgreements } from "../agreements";
-import { maskEmail, type AgreementArea, type AgreementSigner, type CampaignAgreement } from "@/lib/creators/types";
+import { maskEmail, type AgreementSigner, type CampaignAgreement } from "@/lib/creators/types";
 import { NewCampaignButton } from "../new-button";
 import { CampaignFunnel, stageKey, type StageKey } from "../funnel";
 import { CampaignPosts, type LivePost } from "./posts";
 
-export type CampaignTab = "brief" | "people" | "ops" | "content" | "performance";
+export type CampaignTab = "overview" | "people" | "ops" | "campaign" | "creator" | "content" | "performance";
 export type Lane = "outreach" | "contract" | "seed" | "review";
 export type PersonCard = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue"; waiting?: boolean;
@@ -24,7 +24,8 @@ export type DraftCard = { id: string; personId: string; name: string; handle: st
 export type WaitingReply = { id: string; name: string; handle: string; preview: string };
 export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
-const TABS: [CampaignTab, string][] = [["brief", "Brief"], ["people", "Creators & budget"], ["ops", "Ops"], ["content", "Content"], ["performance", "Performance"]];
+const TABS: [CampaignTab, string][] = [["overview", "Overview"], ["people", "Creators & budget"], ["campaign", "Campaign brief"], ["creator", "Creator brief"]];
+const AFTER_LAUNCH: [CampaignTab, string][] = [["ops", "Ops"], ["content", "Content"], ["performance", "Performance"]];
 const LANES: [Lane, string, string][] = [
   ["outreach", "Outreach", "Asked, not yet agreed"],
   ["contract", "Contract", "Agreed the fee and the usage"],
@@ -33,15 +34,15 @@ const LANES: [Lane, string, string][] = [
 ];
 
 export function CampaignBoard(p: {
-  slug: string; id: string; campaigns: { id: string; title: string; product: string | null }[]; tab: CampaignTab; title: string; status: string; statusTone: "" | "green" | "amber"; product: string | null; goal: string; angle: string; hooks: string[]; linked: { id: string; title: string } | null; briefs: { id: string; title: string; product: string | null }[];
+  slug: string; id: string; brand: string; campaigns: { id: string; title: string; product: string | null }[]; tab: CampaignTab; title: string; status: string; statusTone: "" | "green" | "amber"; product: string | null; goal: string; angle: string; hooks: string[]; linked: { id: string; title: string } | null; briefs: { id: string; title: string; product: string | null }[];
   due: string | null; feeLabel: string; budget: string; ships: boolean; usage: string; usageDays: number | null; briefHref: string;
   lanes: Record<Lane, PersonCard[]>; declined: number; approved: number; review: number;
   uploads: { id: string; creator: string; name: string; status: string }[];
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
   drafts: DraftCard[]; stage: StageKey; roster: PersonCard[];
-  form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId"> | null;
-  products: string[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
+  form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog"> | null;
+  products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
 }) {
   const router = useRouter();
@@ -58,32 +59,20 @@ export function CampaignBoard(p: {
   const agreementsDone = join.length > 0;
   const creatorBriefDone = Boolean(p.linked);
   const creatorsDone = people > 0;
-  const pack = (area: AgreementArea | null) => (
-    <div className="col g16" style={{ maxWidth: 720 }}>
-      <div className="col g8">
-        <span className="row g8"><span className="sm w5">Campaign brief</span>{briefDone && <span className="pill green" style={{ height: 20 }}>Confirmed</span>}</span>
-        {p.form && <BriefForm slug={p.slug} campaignId={p.id} products={p.products} {...p.form} />}
-      </div>
-      <div className="col g8">
-        <span className="row g8"><span className="sm w5">Creator brief</span>{creatorBriefDone ? <span className="pill green" style={{ height: 20 }}>Assigned</span> : <span className="xs i3">None yet</span>}</span>
-        <div className="card col g12" style={{ padding: 16, alignItems: "stretch" }}>
-          {p.briefs.length
-            ? <Select label="Brief" width="100%" disabled={busy} placeholder="Assign a brief" value={p.linked?.id ?? ""} onChange={assign} items={[...(p.linked ? [{ value: "", label: "No brief" }] : []), ...p.briefs.map((b) => ({ value: b.id, label: b.title, sub: b.product ?? undefined }))]} />
-            : <span className="sm i3">No creator briefs yet</span>}
-          <span className="row g8">
-            {p.linked && <Link className="btn sm" href={p.briefHref}>Open brief<Icon name="arrow-r" size={12} /></Link>}
-            <Link className="btn sm" href={base}>Make a brief<Icon name="arrow-r" size={12} /></Link>
-          </span>
-          {err && <div className="notice red" role="alert">{err}</div>}
-          {!!p.hooks.length && <div className="col g4">{p.hooks.map((h) => <span key={h} className="sm i2">{h}</span>)}</div>}
-        </div>
-      </div>
-      <div className="col g8">
-        <span className="sm w5">Agreements</span>
-        {area
-          ? <AreaAgreements slug={p.slug} id={p.id} area={area} agreements={p.agreements} agreed={p.agreed} assigned={p.assigned} signers={p.signers} />
-          : <CampaignAgreements slug={p.slug} id={p.id} items={join} agreed={p.agreed} people={p.assigned} signers={p.signers} />}
-      </div>
+  const ready = planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone;
+  const launched = p.status === "live" || p.status === "complete";
+  const tabs: [CampaignTab, string][] = launched ? [...TABS.slice(0, 2), ...AFTER_LAUNCH.slice(0, 1), ...TABS.slice(2), ...AFTER_LAUNCH.slice(1)] : TABS;
+  const creatorBrief = (
+    <div className="card col g12" style={{ padding: 16, maxWidth: 720, alignItems: "stretch" }}>
+      {p.briefs.length
+        ? <Select label="Brief" width="100%" disabled={busy} placeholder="Assign a brief" value={p.linked?.id ?? ""} onChange={assign} items={[...(p.linked ? [{ value: "", label: "No brief" }] : []), ...p.briefs.map((b) => ({ value: b.id, label: b.title, sub: b.product ?? undefined }))]} />
+        : <span className="sm i3">No creator briefs yet</span>}
+      <span className="row g8">
+        {p.linked && <Link className="btn sm" href={p.briefHref}>Open brief<Icon name="arrow-r" size={12} /></Link>}
+        <Link className="btn sm" href={base}>Make a brief<Icon name="arrow-r" size={12} /></Link>
+      </span>
+      {err && <div className="notice red" role="alert">{err}</div>}
+      {!!p.hooks.length && <div className="col g4">{p.hooks.map((h) => <span key={h} className="sm i2">{h}</span>)}</div>}
     </div>
   );
   return (
@@ -106,44 +95,48 @@ export function CampaignBoard(p: {
         </div>
 
         <div className="tabs" role="tablist">
-          {TABS.map(([k, label]) => (
+          {tabs.map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={p.tab === k} onClick={() => go(k)} className={`tab${p.tab === k ? " on" : ""}`}>{label}</button>
           ))}
         </div>
 
-        {p.tab === "brief" && (
-          <div className="col g16">
-            {pack(null)}
-            <div className="card" style={{ maxWidth: 720, alignItems: "stretch" }}>
-              <div className="row between g12" style={{ padding: "12px 14px" }}>
-                <span className="col g2"><span className="sm w5">Creators</span><span className="xs i3">{people ? `${people} on the list` : "None yet"}</span></span>
-                <button type="button" className="btn sm" onClick={() => go("people")}>Open list<Icon name="arrow-r" size={12} /></button>
+        {p.tab === "overview" && (
+          <div className="card" style={{ maxWidth: 720, alignItems: "stretch" }}>
+            {([
+              ["Creators & budget", planDone ? [goalLabel, p.weeks ? `${p.weeks} weeks` : "", p.budget].filter(Boolean).join(" · ") : "Goal, timeline, and budget are not set", "people"],
+              ["Campaign brief", [briefDone ? (p.form?.objective || "Confirmed") : "Not confirmed", agreementsDone ? `${p.agreed} of ${p.assigned} agreed to usage rights` : "Usage rights not saved"].join(" · "), "campaign"],
+              ["Creator brief", p.linked?.title ?? "Not assigned", "creator"],
+              ...(launched ? [["Content", `${p.uploads.length} files`, "content"], ["Performance", `${p.approved} approved`, "performance"]] as [string, string, CampaignTab][] : []),
+            ] as [string, string, CampaignTab][]).map(([label, detail, tab], i) => (
+              <div key={label} className="row between g12" style={{ padding: "12px 14px", borderTop: i ? "1px solid var(--line)" : undefined }}>
+                <span className="col g2 fill" style={{ minWidth: 0 }}><span className="sm w5">{label}</span><span className="xs i3 ell">{detail}</span></span>
+                <button type="button" className="btn quiet sm" onClick={() => go(tab)}>Open</button>
               </div>
-              <div className="row between g12" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)" }}>
-                <span className="xs i3">{p.status === "live" ? "Live" : (planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone) ? "Ready" : "Not ready"}</span>
-                <LaunchBar slug={p.slug} id={p.id} live={p.status === "live"} missing={[planDone ? "" : "plan", briefDone ? "" : "brief", agreementsDone ? "" : "agreements", creatorBriefDone ? "" : "creator brief", creatorsDone ? "" : "creators"].filter(Boolean)} />
-              </div>
+            ))}
+            <div className="row between g12" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)" }}>
+              <span className="xs i3">{p.status === "live" ? "Live" : ready ? "Ready" : "Not ready"}</span>
+              <LaunchBar slug={p.slug} id={p.id} live={p.status === "live"} missing={[planDone ? "" : "plan", briefDone ? "" : "brief", agreementsDone ? "" : "usage rights", creatorBriefDone ? "" : "creator brief", creatorsDone ? "" : "creators"].filter(Boolean)} />
             </div>
           </div>
         )}
 
         {p.tab === "people" && (
           <div className="col g16">
-            <CampaignSetup slug={p.slug} id={p.id} products={p.products} name={p.title} product={p.product ?? ""} goal={p.goal} budget={Number(p.budget.replace(/[^0-9.]/g, "")) || null} weeks={p.weeks} offer={p.offer} fee={p.fee} live={p.status === "live"} />
+            <CampaignSetup slug={p.slug} id={p.id} chosen={p.form?.products ?? []} name={p.title} goal={p.goal} budget={Number(p.budget.replace(/[^0-9.]/g, "")) || null} weeks={p.weeks} offer={p.offer} fee={p.fee} live={p.status === "live"} />
             <div className="col g8" style={{ maxWidth: 720 }}>
               <div className="col g4">
                 <span className="sm w5">Creator list</span>
-                <span className="xs i3">Pick creators for {goalLabel || "this goal"}{p.weeks ? `, ${p.weeks} weeks` : ""}{Number(p.budget.replace(/[^0-9.]/g, "")) > 0 ? `, ${p.budget}` : ""}.</span>
+                <span className="xs i3">{launched ? "On this campaign." : `Pick creators for ${goalLabel || "this goal"}${p.weeks ? `, ${p.weeks} weeks` : ""}${Number(p.budget.replace(/[^0-9.]/g, "")) > 0 ? `, ${p.budget}` : ""}${(p.form?.products.length ?? 0) > 0 ? `. Promoting ${p.form?.products.join(", ")}.` : ". Choose products on the campaign brief first."}`}</span>
               </div>
-              <CreatorFind slug={p.slug} campaignId={p.id} />
+              {!launched && <CreatorFind slug={p.slug} campaignId={p.id} />}
               <div className="card col" style={{ overflow: "hidden" }}>
                 <div className="row between" style={{ padding: "12px 14px", borderBottom: "1px solid var(--line)" }}>
                   <span className="sm w5">{people} {people === 1 ? "creator" : "creators"} · {p.budget} booked</span>
                 </div>
-                {!people && <span className="sm i3" style={{ padding: 16 }}>No creators yet. Search above and add them to the list.</span>}
+                {!people && <span className="sm i3" style={{ padding: 16 }}>{launched ? "No creators on this campaign." : "No creators yet. Search above and add them to the list."}</span>}
                 {LANES.flatMap(([k]) => p.lanes[k]).map((c) => (
                   <div key={c.id} className="row g12" style={{ padding: "10px 14px", borderBottom: "1px solid var(--line)" }}>
-                    <span className="col fill" style={{ minWidth: 0 }}>{c.waiting ? <Link className="sm w5 ell" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stageKey(c, p.ships)}&reply=${c.id}`}>{c.name}</Link> : <span className="sm w5 ell">{c.name}</span>}<span className="xs i3 ell">{c.handle} · {c.followers}</span></span>
+                    <span className="col fill" style={{ minWidth: 0 }}>{c.waiting && launched ? <Link className="sm w5 ell" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stageKey(c, p.ships)}&reply=${c.id}`}>{c.name}</Link> : <span className="sm w5 ell">{c.name}</span>}<span className="xs i3 ell">{c.handle} · {c.followers}</span></span>
                     {join.length > 0 && c.id in p.agreedBy && <span className={`pill ${p.agreedBy[c.id] ? "green" : ""}`}>{p.agreedBy[c.id] ? "Agreed" : "Not agreed"}</span>}
                     <span className={`pill ${c.waiting ? "amber" : c.tone}`}>{c.waiting ? "Needs a reply" : c.status}</span>
                     <span className="sm tnum" style={{ width: 64, textAlign: "right" }}>{c.fee}</span>
@@ -151,20 +144,24 @@ export function CampaignBoard(p: {
                 ))}
               </div>
             </div>
-            {pack("people")}
           </div>
         )}
 
-        {p.tab === "ops" && (
-          <div className="col g16">
-            {pack("ops")}
-            <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} />
+        {p.tab === "ops" && launched && (
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} />
+        )}
+
+        {p.tab === "campaign" && (
+          <div className="col g16" style={{ maxWidth: 720 }}>
+            {p.form && <BriefForm slug={p.slug} campaignId={p.id} brand={p.brand} catalog={p.products} {...p.form} />}
+            <CampaignAgreements slug={p.slug} id={p.id} items={join} agreed={p.agreed} people={p.assigned} brand={p.brand} offer={p.offer} />
           </div>
         )}
 
-        {p.tab === "content" && (
+        {p.tab === "creator" && creatorBrief}
+
+        {p.tab === "content" && launched && (
           <div className="col g16">
-            {pack("content")}
             <CampaignPosts slug={p.slug} campaignId={p.id} posts={p.posts} />
             {p.uploads.length > 0 && (
               <div className="card col" style={{ overflow: "hidden" }}>
@@ -180,9 +177,8 @@ export function CampaignBoard(p: {
           </div>
         )}
 
-        {p.tab === "performance" && (
+        {p.tab === "performance" && launched && (
           <div className="col g16">
-            {pack("performance")}
             <div className="row g16" style={{ flexWrap: "wrap" }}>
               {[["Creators", String(people)], ["Approved", String(p.approved)], ["In review", String(p.review)], ["Usage", `${p.usage === "ads" ? "Ads" : "Organic"}${p.usageDays ? ` · ${p.usageDays} days` : ""}`]].map(([k, v]) => (
                 <span key={k} className="col g2" style={{ minWidth: 96 }}><span className="xs i3">{k}</span><span className="tnum" style={{ fontSize: 18, fontWeight: 600 }}>{v}</span></span>))}
@@ -193,10 +189,6 @@ export function CampaignBoard(p: {
       </div>
     </div>
   );
-}
-
-function AreaAgreements({ slug, id, area, agreements, agreed, assigned, signers }: { slug: string; id: string; area: AgreementArea; agreements: CampaignAgreement[]; agreed: number; assigned: number; signers: AgreementSigner[] }) {
-  return <CampaignAgreements slug={slug} id={id} area={area} items={agreements.filter((a) => a.area === area)} agreed={agreed} people={assigned} signers={signers} />;
 }
 
 function DeleteCampaign({ slug, id, name }: { slug: string; id: string; name: string }) {
