@@ -1,6 +1,10 @@
 "use server";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
+import { layout, sendMail } from "@/lib/mail/resend";
+
+/** A website call request is mailed to the team. */
+const CALL_TO = ["sun@kaviarproject.com", "jlee@kaviarproject.com", "kris@kaviarproject.com"];
 
 export type LeadState = { ok?: boolean; error?: string; values?: Record<string, string> } | undefined;
 
@@ -22,5 +26,20 @@ export async function submitLead(_: LeadState, form: FormData): Promise<LeadStat
     name: p.data.name, email: p.data.email, brand: p.data.brand,
     storeUrl: p.data.storeUrl || null, message: p.data.message || null,
   });
+  const sent = await sendMail({
+    to: CALL_TO,
+    subject: `Call request · ${p.data.brand}`,
+    ...layout({
+      lines: [
+        `${p.data.name} (${p.data.email}) asked for a call.`,
+        `Brand: ${p.data.brand}`,
+        p.data.storeUrl ? `Website: ${p.data.storeUrl}` : "",
+        p.data.message || "",
+      ].filter(Boolean),
+      foot: "Kaviar · Leads",
+    }),
+  });
+  if (sent && "error" in sent) return { error: "We saved your request, but the email didn’t send. Try again in a moment.", values };
+  if (!sent) return { error: "We saved your request, but email isn’t connected yet.", values };
   return { ok: true };
 }

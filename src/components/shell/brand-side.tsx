@@ -33,7 +33,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Brand", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "Creators", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/seo`, "Store", "store", STORE],
+    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Brand", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "Creators", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/offline-retail`, "Offline Retail", "bag"], [`${base}/customer-service`, "Customer Service", "mail"], [`${base}/seo`, "Store", "store", STORE],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -87,6 +87,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/creators/content`} label="Content Library" count={videos || undefined} />
         </NavGroup>
         <NavLink href={`${base}/online-retail`} icon={<Icon name="rows" />} label="Online Retail" />
+        <NavLink href={`${base}/offline-retail`} icon={<Icon name="bag" />} label="Offline Retail" />
+        <NavLink href={`${base}/customer-service`} icon={<Icon name="mail" />} label="Customer Service" />
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
           <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />
           <NavLink href={`${base}/inventory`} label="Inventory" />

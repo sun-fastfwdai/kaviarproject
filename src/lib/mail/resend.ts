@@ -8,7 +8,7 @@ const key = () => (process.env.RESEND_API_KEY ?? "").trim();
 const from = () => (process.env.RESEND_FROM ?? "").trim() || "Kaviar <onboarding@resend.dev>";
 export const emailReady = () => Boolean(key());
 
-export type Mail = { to: string; subject: string; text: string; html: string };
+export type Mail = { to: string | string[]; subject: string; text: string; html: string };
 /** Null when email isn't connected. Otherwise the provider's id for the message, or why it didn't go. */
 export async function sendMail(m: Mail): Promise<{ id: string } | { error: string } | null> {
   if (!emailReady()) return null;
@@ -16,7 +16,7 @@ export async function sendMail(m: Mail): Promise<{ id: string } | { error: strin
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: `Bearer ${key()}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: from(), to: [m.to], subject: m.subject, text: m.text, html: m.html }),
+      body: JSON.stringify({ from: from(), to: Array.isArray(m.to) ? m.to : [m.to], subject: m.subject, text: m.text, html: m.html }),
       signal: AbortSignal.timeout(15_000),
     });
     const j = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
