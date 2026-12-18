@@ -33,7 +33,7 @@ export default async function NewTestPage({ params }: PageProps<"/brands/[slug]/
     const named = (list: { id: string; name: string }[] | undefined, want?: string) => list?.find((x) => x.id === want)?.name ?? (want ? null : list?.[0]?.name ?? null);
     return (
       <>
-        <Bar crumbs={[{ label: brand.name, href: base }, { label: "Campaigns", href: `${base}/campaigns` }, { label: plan.title, href: `${base}/campaigns/${encodeURIComponent(plan.key)}` }, { label: "Set-up sheet" }]} />
+        <Bar crumbs={[{ label: brand.name, href: base }, { label: "Ad Campaigns", href: `${base}/campaigns` }, { label: plan.title, href: `${base}/campaigns/${encodeURIComponent(plan.key)}` }, { label: "Set-up sheet" }]} />
         <div className="col g4" style={{ padding: "18px 24px 0" }}><h1 className="h1">Set-up sheet · {plan.title}</h1></div>
         <PlanSheet base={base} brand={brand.name} p={plan} ads={ads} link={link} tags={META_URL_PARAMS} page={named(ready?.pages, plan.meta?.page)} pixel={named(ready?.pixels, plan.meta?.pixel)} country={country} />
       </>

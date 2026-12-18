@@ -32,7 +32,7 @@ export default async function PerformancePage({ params, searchParams }: PageProp
   const me = await requireMember();
   const brand = await getBrand(slug);
   const conns = await getConnections(brand.id);
-  const crumbs = [{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: "Running ads" }];
+  const crumbs = [{ label: brand.name, href: `/brands/${slug}` }, { label: "Ad Campaigns", href: `/brands/${slug}/campaigns` }, { label: "Running ads" }];
   if (!conns.shopify) return (<><Bar crumbs={crumbs} /><div className="scroll" style={{ padding: 24 }}><NeedsSource slug={slug} provider="shopify" what="sales next to ad spend" /></div></>);
 
   const tz = brand.timezone, cur = brand.currency;
@@ -145,7 +145,7 @@ export default async function PerformancePage({ params, searchParams }: PageProp
 
             <div className="card fill" style={{ overflow: "hidden" }}>
               <div className="row between" style={{ padding: "14px 16px 10px" }}>
-                <span className="h3">Campaigns</span>
+                <span className="h3">Ad Campaigns</span>
                 <Link className="lnk xs i2 row g4" href={`/brands/${slug}/meta?days=${days}`}>All Meta data<Icon name="arrow-r" size={12} /></Link>
               </div>
               <div className="tr hd dense" style={{ padding: "0 16px", borderTop: "1px solid var(--line)" }}>

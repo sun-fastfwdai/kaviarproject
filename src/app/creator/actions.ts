@@ -25,24 +25,25 @@ export async function creatorLogin(_: CreatorState, form: FormData): Promise<Cre
   redirect("/creator");
 }
 
-export type CreatorJoin = { at: number; error: string; name: string; email: string; instagram: string; tiktok: string } | undefined;
+export type CreatorJoin = { at: number; error: string; name: string; email: string; instagram: string; tiktok: string; address: string } | undefined;
 const Join = z.object({
   name: z.string().trim().min(1, "Add your name").max(80), email: z.string().trim().toLowerCase().email("Enter a valid email").max(200),
   instagram: z.string().trim().max(120), tiktok: z.string().trim().max(120), password: z.string().min(10, "Use at least 10 characters"),
+  address: z.string().trim().min(1, "Add your shipping address").max(400),
 });
 /** "@name", "name" or the profile's address, as just the name. */
 const handleOf = (s: string) => s.replace(/^https?:\/\//i, "").replace(/^(www\.|m\.)?(instagram|tiktok)\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "").toLowerCase();
 
 /** A creator signs up by themselves. Someone the team already has keeps that record and signs in to it instead: a form can't take it over. */
 export async function joinCreator(_: CreatorJoin, form: FormData): Promise<CreatorJoin> {
-  const raw = (k: string) => String(form.get(k) ?? ""), keep = { at: Date.now(), name: raw("name"), email: raw("email"), instagram: raw("instagram"), tiktok: raw("tiktok") };
+  const raw = (k: string) => String(form.get(k) ?? ""), keep = { at: Date.now(), name: raw("name"), email: raw("email"), instagram: raw("instagram"), tiktok: raw("tiktok"), address: raw("address") };
   if (raw("company_site")) return { ...keep, error: "Check the form." }; // filled only by bots
   const p = Join.safeParse({ ...keep, password: raw("password") });
   if (!p.success) return { ...keep, error: p.error.issues[0]?.message ?? "Check the form." };
   const handles = (["instagram", "tiktok"] as const).map((platform) => ({ platform, handle: handleOf(p.data[platform]), followers: null })).filter((h) => /^[a-z0-9._]{2,40}$/.test(h.handle));
   if (!handles.length) return { ...keep, error: "Add your Instagram or TikTok" };
   const now = new Date();
-  const [made] = await db.insert(C).values({ name: p.data.name, email: p.data.email, handles, passwordHash: await hashPassword(p.data.password), appliedAt: now, seenAt: now }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
+  const [made] = await db.insert(C).values({ name: p.data.name, email: p.data.email, handles, address: p.data.address, passwordHash: await hashPassword(p.data.password), appliedAt: now, seenAt: now }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
   if (!made) return { ...keep, error: "You’re already on our list. Sign in instead." };
   await createCreatorSession(made.id);
   redirect("/creator");

@@ -49,7 +49,7 @@ export const POOL_SOURCES = ["crawl", "affiliate", "roster"] as const;
 export type PoolSource = (typeof POOL_SOURCES)[number];
 
 const slots = globalThis as unknown as { __ownPool?: Pool };
-/** Kay's collected TikTok accounts. Set only in local `.env.local`; dev and production keep the roster. */
+/** Kay's collected TikTok accounts. Without OWN_POOL_DATABASE_URL the pool is only the roster. */
 function ownPool(): Pool | null {
   const url = process.env.OWN_POOL_DATABASE_URL?.trim();
   if (!url) return null;

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { readInstagram, readTikTok, type PostSnapshot } from "../tikhub/read-post";
@@ -41,14 +41,14 @@ export async function readLivePost(url: string): Promise<PostSnapshot> {
  * Read the given posts on this brand's campaign and store what TikHub returned.
  * Posts that are not on the campaign are skipped. One failure does not stop the rest.
  */
-export async function refreshPosts(brandId: string, campaignId: string, postIds: string[]): Promise<Record<string, PostSnapshot>> {
+async function refreshOwned(brandId: string, postIds: string[], campaignId?: string): Promise<Record<string, PostSnapshot>> {
   const ids = [...new Set(postIds)].slice(0, 8);
   if (!ids.length) return {};
   if (!env.tikhubKey()) throw new Error("TikHub isn’t configured.");
   const rows = await db.select({ id: Post.id, url: Post.postUrl }).from(Post)
     .innerJoin(Person, eq(Person.id, Post.campaignInfluencerId))
     .innerJoin(Campaign, eq(Campaign.id, Person.campaignId))
-    .where(and(eq(Campaign.brandId, brandId), eq(Campaign.id, campaignId), inArray(Post.id, ids)));
+    .where(and(eq(Campaign.brandId, brandId), campaignId ? eq(Campaign.id, campaignId) : sql`true`, inArray(Post.id, ids)));
   const out: Record<string, PostSnapshot> = {};
   await Promise.all(rows.map(async (row) => {
     const snap = row.url ? await readLivePost(row.url) : failed("No post link.");
@@ -56,4 +56,14 @@ export async function refreshPosts(brandId: string, campaignId: string, postIds:
     out[row.id] = snap;
   }));
   return out;
+}
+
+/** Read the given posts on this brand's campaign and store what TikHub returned. One failure does not stop the rest. */
+export async function refreshPosts(brandId: string, campaignId: string, postIds: string[]): Promise<Record<string, PostSnapshot>> {
+  return refreshOwned(brandId, postIds, campaignId);
+}
+
+/** The same read, across every campaign of the brand. */
+export async function refreshBrandPosts(brandId: string, postIds: string[]): Promise<Record<string, PostSnapshot>> {
+  return refreshOwned(brandId, postIds);
 }

@@ -4,23 +4,22 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import type { BrandCampaignView, BrandCreator } from "@/lib/creators/brand-view";
-import { SHIP, STAGES, followersShort, type UploadStatus } from "@/lib/creators/types";
+import { VideoLibrary, type LivePost } from "@/app/(brand)/brands/[slug]/creators/campaigns/[id]/posts";
+import { refreshPortalPosts } from "../../actions";
+import { SHIP, STAGES, followersShort } from "@/lib/creators/types";
 
 type Tab = "creators" | "content" | "ads";
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: iso.length === 10 ? "UTC" : undefined });
 const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 /** Where a creator is, in the brand's words. */
 const WHERE: Record<BrandCreator["status"], [string, string]> = { sent: ["Invited", ""], opened: ["Viewed", "blue"], accepted: ["Filming", "blue"], changes: ["Revising", "amber"], submitted: ["In review", "amber"], approved: ["Approved", "green"], declined: ["Declined", ""] };
-const VIDEO: Record<UploadStatus, [string, string]> = { review: ["In review", "amber"], changes: ["Revising", ""], approved: ["Approved", "green"] };
 type Playing = { src: string; title: string; sub: string; mime: string; download?: string; href?: string; cover?: string | null };
-const viewsOf = (n: number) => `${new Intl.NumberFormat("en-US").format(n)} views`;
 
-export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCampaignView; tab: Tab }) {
+export function CampaignView({ slug, c, posts, tab: tab0 }: { slug: string; c: BrandCampaignView; posts: LivePost[]; tab: Tab }) {
   const [tab, setTab] = useState<Tab>(tab0);
   const [play, setPlay] = useState<Playing | null>(null);
   const st = STAGES.find((s) => s.key === c.stage)!;
-  const tiles: [string, number][] = [["Invited", c.invited], ["Accepted", c.accepted], ["Videos", c.videos], ["Approved", c.approved], ["Ads", c.ads]];
-  const tabs: [Tab, string, number][] = [["creators", "Creators", c.creators.length], ["content", "Content", c.content.length], ["ads", "Ads", c.published.length]];
+  const tabs: [Tab, string][] = [["content", "Content"], ["creators", "Creators"], ["ads", "Ads"]];
   const cols = `minmax(220px, 1fr) 110px${c.ships ? " 120px" : ""} 130px`;
   return (
     <div className="scroll">
@@ -32,15 +31,9 @@ export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCam
             <span className="row g6 sm" style={{ color: st.color, fontWeight: 500 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: st.dot }} />{st.label}</span>
           </div>
         </div>
-        <div className="card" style={{ overflow: "hidden" }}>
-          <div className="pt-tiles" style={{ borderBottom: 0 }}>
-            {tiles.map(([label, value]) => <div key={label} className="pt-tile still"><span className="xs i3">{label}</span><span className="pt-tile-v tnum">{value}</span></div>)}
-          </div>
-        </div>
-
         <div className="col g14" style={{ gap: 14 }}>
           <div className="seg" role="tablist" aria-label="Campaign" style={{ alignSelf: "flex-start" }}>
-            {tabs.map(([k, l, n]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`o${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}<span className="tnum" style={{ color: "var(--ink-3)" }}>{n}</span></button>)}
+            {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`o${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}</button>)}
           </div>
 
           {tab === "creators" && (
@@ -63,24 +56,7 @@ export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCam
               </div></div>
             </div>)}
 
-          {tab === "content" && (!c.content.length ? <Empty text="No videos yet" /> : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 14 }}>
-              {c.content.map((v) => {
-                const live = Boolean(v.href);
-                const [label, tone] = live ? ["Posted", "green"] : VIDEO[v.status];
-                const src = v.src || (live ? "" : `/api/creator/file/${v.id}`);
-                return (
-                <button key={v.id} type="button" onClick={() => setPlay({ src, title: v.creator, sub: [v.label, v.views != null ? viewsOf(v.views) : label].filter(Boolean).join(" · "), mime: v.mime, href: v.href ?? undefined, cover: v.cover })} className="col g8 hv-card" style={{ textAlign: "left", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}>
-                  <div style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 10, overflow: "hidden", background: "#111" }}>
-                    {src && v.mime.startsWith("video/") ? <video src={live ? src : `${src}#t=0.5`} poster={v.cover ?? undefined} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      // eslint-disable-next-line @next/next/no-img-element -- the post's cover, from the platform
-                      : v.cover ? <img src={v.cover} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      : <span className="row center" style={{ height: "100%" }}><Icon name="file" size={22} color="#8B8883" /></span>}
-                    <span className={`pill ${tone}`} style={{ position: "absolute", left: 8, top: 8, height: 20, fontSize: 11 }}>{label}</span>
-                  </div>
-                  <div className="col g2" style={{ padding: "0 4px 4px", minWidth: 0 }}><span className="sm w5 i1 ell">{v.creator}</span><span className="xs i3 ell">{v.label}{v.views != null ? ` · ${viewsOf(v.views)}` : ` · ${day(v.at)}`}</span></div>
-                </button>); })}
-            </div>))}
+          {tab === "content" && <VideoLibrary posts={posts} onRefresh={(ids) => refreshPortalPosts(slug, ids)} />}
 
           {tab === "ads" && (!c.published.length ? <Empty text="No ads yet" /> : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 14 }}>

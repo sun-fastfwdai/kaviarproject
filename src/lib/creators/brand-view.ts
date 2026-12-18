@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { listUgcAds, ugcCounts, type UgcAd } from "./ugc";
 import { snapshotOf } from "../tikhub/read-post";
+import { uniqueVideos } from "./post-url";
 import { stageOf, type Handle, type SendStatus, type ShipStatus, type Stage, type UploadStatus } from "./types";
 
 /**
@@ -53,7 +54,7 @@ async function liveRoster(campaignId: string): Promise<{ creators: BrandCreator[
   const posted = new Set(rows.filter((r) => r.url).map((r) => r.ci));
   return {
     creators: people.map((p) => ({ id: p.id, name: p.name || p.handle, handle: p.handle, platform: p.platform, followers: p.followers, status: creatorStatus(p.approval, posted.has(p.id)), shipping: null, signed: false })),
-    posts: rows.filter((r) => r.url).map((r) => {
+    posts: uniqueVideos(rows.filter((r): r is typeof r & { url: string } => Boolean(r.url)), (r) => r.url).map((r) => {
       const who = people.find((p) => p.id === r.ci);
       const snap = snapshotOf(r.snapshot);
       return {
@@ -63,6 +64,27 @@ async function liveRoster(campaignId: string): Promise<{ creators: BrandCreator[
       };
     }).sort((a, b) => (b.views ?? -1) - (a.views ?? -1)),
   };
+}
+
+export type BrandLivePost = {
+  id: string; creator: string; handle: string; url: string; campaignId: string; campaign: string; stat: ReturnType<typeof snapshotOf>;
+};
+
+/** Every live post on the brand, across its campaigns. */
+export async function brandLiveVideos(brandId: string): Promise<BrandLivePost[]> {
+  const Camp = schema.kayCampaigns;
+  const rows = await db.select({
+    id: Post.id, url: Post.postUrl, snapshot: Post.engagementSnapshot,
+    name: Inf.name, handle: Inf.handle, campaignId: Camp.id, campaign: Camp.name,
+  }).from(Post)
+    .innerJoin(Person, eq(Person.id, Post.campaignInfluencerId))
+    .innerJoin(Inf, eq(Inf.id, Person.influencerId))
+    .innerJoin(Camp, eq(Camp.id, Person.campaignId))
+    .where(and(eq(Camp.brandId, brandId), sql`${Post.postUrl} is not null`, sql`${Person.approvalStatus} <> 'dropped'`));
+  return uniqueVideos(rows.filter((r): r is typeof r & { url: string } => Boolean(r.url)), (r) => r.url, (r) => r.campaignId).map((r) => ({
+    id: r.id, creator: r.name || r.handle, handle: `@${r.handle.replace(/^@/, "")}`, url: r.url,
+    campaignId: r.campaignId, campaign: r.campaign, stat: snapshotOf(r.snapshot),
+  }));
 }
 
 export type BrandCampaign = { id: string; title: string; product: string | null; image: string | null; tone: string | null; due: string | null; stage: Stage; invited: number; accepted: number; videos: number; approved: number; ads: number };

@@ -17,6 +17,10 @@ export function CreatorJoinForm({ lang }: { lang: Lang }) {
         <Field label="TikTok"><input name="tiktok" defaultValue={state?.tiktok} placeholder="@" autoCapitalize="none" /></Field>
       </div>
       <Field label={t.email}><input name="email" type="email" autoComplete="email" defaultValue={state?.email} placeholder="you@email.com" required /></Field>
+      <label className="col g6">
+        <span className="label">{t.apply.address}</span>
+        <textarea name="address" className="input" rows={3} required maxLength={400} autoComplete="street-address" defaultValue={state?.address} placeholder={t.addressHint} />
+      </label>
       <PasswordField lang={lang} fresh />
       <Problem lang={lang} text={state?.error} at={state?.at} />
       <Submit busy={pending} label={t.joinFree} doing={t.creating} />

@@ -9,7 +9,7 @@ import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { CampaignsView, type Row } from "./view";
 
-export const metadata = { title: "Campaigns" };
+export const metadata = { title: "Ad Campaigns" };
 
 /**
  * Campaigns, the way an ad platform lists them: one row a campaign — Kaviar's own and anything else on the ad account — with its delivery,
@@ -49,7 +49,7 @@ export default async function CampaignsPage({ params, searchParams }: PageProps<
   });
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: base }, { label: "Campaigns" }]} />
+      <Bar crumbs={[{ label: brand.name, href: base }, { label: "Ad Campaigns" }]} />
       <CampaignsView slug={slug} currency={brand.currency ?? "USD"} days={days} rows={rows} hasMeta={Boolean(conns.meta)} />
     </>
   );

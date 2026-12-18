@@ -64,7 +64,7 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
   const history = await runs(brand.id, 20);
   const err = typeof sp.error === "string" ? ERRORS[sp.error] ?? sp.error : null;
   const last = (p: string) => history.find((r) => r.provider === p && r.status === "success")?.finishedAt ?? null;
-  const shopifyReady = env.shopifyConfigured(), metaReady = env.metaConfigured();
+  const shopifyReady = env.shopifyConfigured(), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
   const scopes = shopifyReady ? env.shopify().scopes : SHOPIFY_SCOPES;
   const live = (c: ConnectionView | null) => Boolean(c && ["connected", "sample"].includes(c.status));
   const waiting = [conns.shopify, conns.meta].filter((c) => !c || ["needs_reauth", "choose_account", "disconnected"].includes(c.status)).length;
@@ -94,7 +94,7 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
               <p className="lead">What the store connects to, and who has to act. Kaviar never edits orders or products, and changes ads only where you approve or allow it in Autopilot; themes it installs stay drafts until a person publishes.</p>
             </div>
             <div className="row">
-              <div className="kpi"><span className="v">{rows.filter((r) => live(r.conn)).length}</span><span className="xs i3">Connected</span></div>
+              <div className="kpi"><span className="v">{rows.filter((r) => live(r.conn)).length + (live(conns.tiktok) ? 1 : 0)}</span><span className="xs i3">Connected</span></div>
               <div className="kpi"><span className={`v ${waiting ? "c-amber" : ""}`}>{waiting}</span><span className="xs i3">Waiting on you</span></div>
             </div>
           </div>
@@ -117,7 +117,7 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
               <div className="td" style={{ flex: 1.4 }}>App</div><div className="td" style={{ flex: 2 }}>What Kaviar reads</div>
               <div className="td" style={{ flex: 1.4 }}>Status</div><div className="td" style={{ flex: 1.2 }}>Who acts</div><div className="td" style={{ width: 230 }} />
             </div>
-            <div className="row" style={{ height: 30, padding: "0 16px", background: "var(--tray)", borderBottom: "1px solid var(--line)" }}><span className="xs w5 i2">Required for growth</span><span className="xs i3" style={{ marginLeft: 6 }}>2</span></div>
+            <div className="row" style={{ height: 30, padding: "0 16px", background: "var(--tray)", borderBottom: "1px solid var(--line)" }}><span className="xs w5 i2">Required for growth</span><span className="xs i3" style={{ marginLeft: 6 }}>3</span></div>
             {rows.map((r) => {
               const [tone, text] = statusOf(r.conn);
               const c = r.conn;
@@ -137,8 +137,25 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
                 </div>
               );
             })}
-            {[conns.shopify, conns.meta].some((c) => c?.lastError) && (
-              <div className="notice amber" style={{ margin: 12 }}><Icon name="warning" size={14} /><span>{conns.shopify?.lastError ?? conns.meta?.lastError}</span></div>
+            {(() => {
+              const c = conns.tiktok;
+              const [tone, text] = statusOf(c);
+              return (
+                <div className="tr compact" style={{ padding: "0 16px" }}>
+                  <div className="td" style={{ flex: 1.4 }}><Icon name="bag" size={16} /><span className="sm w5 i1">TikTok Shop</span></div>
+                  <div className="td sm" style={{ flex: 2 }}>Seller account, orders and products</div>
+                  <div className="td" style={{ flex: 1.4 }}><span className={`st sm ${tone === "amber" ? "c-amber" : ""}`}><span className={`dot ${tone}`} />{text}</span></div>
+                  <div className="td sm" style={{ flex: 1.2 }}>Seller login</div>
+                  <div className="td" style={{ width: 230, justifyContent: "flex-end" }}>
+                    {live(c) ? <span className="xs c-green">{c?.displayName ?? "Connected"}</span> :
+                     tiktokReady ? <a className="btn sm dark" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&from=admin&region=US`}>Connect TikTok Shop</a> :
+                     <span className="xs i3">App keys not set</span>}
+                  </div>
+                </div>
+              );
+            })()}
+            {[conns.shopify, conns.meta, conns.tiktok].some((c) => c?.lastError) && (
+              <div className="notice amber" style={{ margin: 12 }}><Icon name="warning" size={14} /><span>{conns.shopify?.lastError ?? conns.meta?.lastError ?? conns.tiktok?.lastError}</span></div>
             )}
           </div>
           <StoreApps slug={slug} brand={brand.name} shop={conns.shopify?.externalId ?? null} state={brand.integrations ?? {}} />

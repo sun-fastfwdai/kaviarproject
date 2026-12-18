@@ -101,7 +101,7 @@ export function AssetsView({ slug, brand, assets, initial, moving = 0, insta }: 
 
       <section className="scroll col" style={{ padding: "20px 24px", gap: 14 }}>
         <div className="col g4">
-          <h1 className="h1">Brand assets</h1>
+          <h1 className="h1">Brand Assets</h1>
           <p className="sm i3">{assets.length} files for {brand} — your Shopify product pictures, uploads, photos and clips from Shoots, and ad cards</p>
         </div>
         <div className="row g8">

@@ -20,8 +20,8 @@ type Kind = "shopify" | "meta" | "choose" | "disconnect-shopify" | "disconnect-m
 const Check = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1F8A5B" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginTop: 2, flexShrink: 0 }}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
 
 /** One button that opens the right modal (Connect / Reconnect / Choose account / Disconnect). */
-export function ConnectAction({ kind, label, slug, dark, shop, scopes, accounts, ready, reconnect }: {
-  kind: Kind; label: string; slug: string; dark?: boolean; shop?: string | null; scopes?: string[]; accounts?: Account[]; ready: boolean; reconnect?: boolean;
+export function ConnectAction({ kind, label, slug, dark, shop, scopes, accounts, ready, reconnect, portal }: {
+  kind: Kind; label: string; slug: string; dark?: boolean; shop?: string | null; scopes?: string[]; accounts?: Account[]; ready: boolean; reconnect?: boolean; portal?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -30,8 +30,8 @@ export function ConnectAction({ kind, label, slug, dark, shop, scopes, accounts,
       <button type="button" className={`btn sm${dark ? " dark" : ""}`} onClick={() => setOpen(true)} style={kind.startsWith("disconnect") ? { color: "var(--ink-3)" } : undefined}>
         {/reconnect/i.test(label) && <Icon name="refresh" size={13} color={dark ? "#fff" : undefined} />}{label.replace(/^↻\s*/, "")}
       </button>
-      {open && kind === "shopify" && <ShopifyModal slug={slug} shop={shop} reconnect={reconnect ?? /reconnect/i.test(label)} scopes={scopes ?? []} ready={ready} onClose={close} />}
-      {open && kind === "meta" && <MetaModal slug={slug} ready={ready} onClose={close} />}
+      {open && kind === "shopify" && <ShopifyModal slug={slug} shop={shop} reconnect={reconnect ?? /reconnect/i.test(label)} scopes={scopes ?? []} ready={ready} portal={portal} onClose={close} />}
+      {open && kind === "meta" && <MetaModal slug={slug} ready={ready} portal={portal} onClose={close} />}
       {open && kind === "choose" && <ChooseModal slug={slug} accounts={accounts ?? []} onClose={close} />}
       {open && kind.startsWith("disconnect") && <DisconnectModal slug={slug} provider={kind === "disconnect-shopify" ? "shopify" : "meta"} onClose={close} />}
     </>
@@ -42,7 +42,7 @@ function NotReady({ provider }: { provider: string }) {
   return <div className="notice amber"><span>{provider} isn’t set up for Kaviar yet. Once an owner adds the Kaviar {provider} app, connecting works from here.</span></div>;
 }
 
-function ShopifyModal({ slug, shop, reconnect, scopes, ready, onClose }: { slug: string; shop?: string | null; reconnect: boolean; scopes: string[]; ready: boolean; onClose: () => void }) {
+function ShopifyModal({ slug, shop, reconnect, scopes, ready, portal, onClose }: { slug: string; shop?: string | null; reconnect: boolean; scopes: string[]; ready: boolean; portal?: boolean; onClose: () => void }) {
   const [v, setV] = useState((shop ?? "").replace(/\.myshopify\.com$/, ""));
   // The store's own domain (percentscience.com), its Shopify name (brand-name / brand-name.myshopify.com),
   // or the admin link copied from the browser (admin.shopify.com/store/brand-name).
@@ -57,6 +57,7 @@ function ShopifyModal({ slug, shop, reconnect, scopes, ready, onClose }: { slug:
         <button form="shopify-connect" className="btn dark" disabled={!ready || name.length < 2}>Continue to Shopify →</button></>}>
       <form id="shopify-connect" action="/api/shopify/install" method="get" className="col g14">
         <input type="hidden" name="brand" value={slug} />
+        {portal && <input type="hidden" name="portal" value="1" />}
         <input type="hidden" name="shop" value={shopValue} />
         <label className="col g6">
           <span className="label">Store domain</span>
@@ -79,11 +80,11 @@ function ShopifyModal({ slug, shop, reconnect, scopes, ready, onClose }: { slug:
   );
 }
 
-function MetaModal({ slug, ready, onClose }: { slug: string; ready: boolean; onClose: () => void }) {
+function MetaModal({ slug, ready, portal, onClose }: { slug: string; ready: boolean; portal?: boolean; onClose: () => void }) {
   return (
     <Modal icon={<MetaLogo size={18} />} title="Connect Meta Ads" sub="Log in with Facebook as someone who can see the brand’s ad account" onClose={onClose}
       footer={<><span className="xs i3 fill">Reads your ads · changes only what you approve</span><button type="button" className="btn" onClick={onClose}>Cancel</button>
-        {ready ? <a className="btn dark" href={`/api/meta/connect?brand=${slug}`}>Continue with Facebook →</a> : <button className="btn dark" disabled>Continue with Facebook →</button>}</>}>
+        {ready ? <a className="btn dark" href={`/api/meta/connect?brand=${slug}${portal ? "&portal=1" : ""}`}>Continue with Facebook →</a> : <button className="btn dark" disabled>Continue with Facebook →</button>}</>}>
       <div className="col g8">
         {["Campaigns, ads and their thumbnails", "Daily spend, impressions, clicks and purchases per ad", "Refreshed every hour; the last 7 days are re-read as Meta updates them"].map((t) => (
           <div key={t} className="row top g8"><Check /><span className="sm i2">{t}</span></div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseReviews } from "../src/lib/growth/reviews-rules";
+import { channelOf, parseReviews, sourceName } from "../src/lib/growth/reviews-rules";
 
 describe("parseReviews", () => {
   it("reads schema.org reviews and names the app", () => {
@@ -12,5 +12,16 @@ describe("parseReviews", () => {
   });
   it("finds nothing on a page without reviews", () => {
     expect(parseReviews("<html><body>No reviews</body></html>")).toEqual({ reviews: [], app: null });
+  });
+});
+
+describe("channelOf", () => {
+  it("sorts a review by where it was said", () => {
+    expect(channelOf("Your store · Judge.me")).toBe("store");
+    expect(channelOf("Amazon", "https://www.amazon.com/dp/abc")).toBe("amazon");
+    expect(channelOf("TikTok", "https://www.tiktok.com/@a/video/1")).toBe("tiktok");
+    expect(channelOf("Instagram", "https://www.instagram.com/p/abc")).toBe("social");
+    expect(channelOf("Trustpilot", "https://www.trustpilot.com/review/brand.com")).toBe("web");
+    expect(sourceName("https://www.amazon.com/gp/customer-reviews/x")).toBe("Amazon");
   });
 });

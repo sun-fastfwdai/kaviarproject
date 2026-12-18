@@ -24,6 +24,7 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
   if (drop?.status === "approved") redirect(`/portal/${slug}/online-retail`);
   const conns = await getConnections(brand.id);
   const shopify = conns.shopify?.status === "connected";
+  const tiktok = conns.tiktok?.status === "connected";
   const c = await counts(brand.id);
   const noCost = await missingCosts(brand.id, shopify && c.shopVariants > 0);
   const socials = brand.portal?.socials ?? [];
@@ -35,15 +36,16 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
     scan, voice: voiceOf(brand.onboarding?.profile),
   };
   const retail = drop?.program === "online-retailer";
-  const step = Math.min(retail ? 4 : 6, Math.max(1, Number(q.step) || 1));
-  const all = step === (retail ? 3 : 2) ? await listProducts(brand.id) : [];
+  const step = Math.min(retail ? 5 : 7, Math.max(1, Number(q.step) || 1));
+  const all = !retail && step === 3 ? await listProducts(brand.id) : [];
   const sheet = retail ? await dropshipProducts(brand.id) : [];
   return (
     <>
       <RefreshWhile on={scanRunning(scan) || socials.some((x) => x.status === "reading")} />
       {brand.website && !scan && <ScanOnce slug={slug} />}
       <SetupWizard {...ctx} step={step} products={{ total: all.length, top: all.slice(0, 5) }} list={steps(brand, c)} category={brand.category} shopifyScopes={env.shopifyConfigured() ? env.shopify().scopes : ["read_orders", "read_products", "read_inventory"]}
-        notice={q.connected === "shopify" ? "connected" : typeof q.error === "string" ? "error" : null} drop={drop} sheet={sheet} />
+        notice={q.connected === "shopify" ? "shopify" : q.connected === "tiktok" ? "tiktok" : typeof q.error === "string" ? "error" : null} error={typeof q.error === "string" ? q.error : null}
+        tiktok={{ connected: tiktok, name: conns.tiktok?.displayName ?? null, ready: env.tiktokShopConfigured() }} drop={drop} sheet={sheet} />
     </>
   );
 }

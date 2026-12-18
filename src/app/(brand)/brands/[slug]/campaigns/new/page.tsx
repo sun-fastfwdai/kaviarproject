@@ -24,7 +24,7 @@ export default async function NewCampaignPage({ params }: PageProps<"/brands/[sl
   const page = (key: string) => `${base}/campaigns/${encodeURIComponent(key)}`;
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: base }, { label: "Campaigns", href: `${base}/campaigns` }, { label: "New campaign" }]} />
+      <Bar crumbs={[{ label: brand.name, href: base }, { label: "Ad Campaigns", href: `${base}/campaigns` }, { label: "New campaign" }]} />
       <NewCampaign slug={slug} brand={brand.name} currency={brand.currency ?? "USD"} minBudget={plans.minBudget} styles={gallery.styles} stylePrice={gallery.price}
         products={plans.options.products.map((x) => ({ title: x.title, price: money(x.price, plans.currency), stock: x.stock, image: x.image }))}
         audiences={plans.options.audiences} characters={people.map((c) => ({ id: c.id, name: c.name }))}

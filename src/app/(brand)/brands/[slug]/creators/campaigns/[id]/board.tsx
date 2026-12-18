@@ -170,7 +170,7 @@ export function CampaignBoard(p: {
               {[["Creators", String(people)], ["Approved", String(p.approved)], ["In review", String(p.review)], ["Usage", `${p.usage === "ads" ? "Ads" : "Organic"}${p.usageDays ? ` · ${p.usageDays} days` : ""}`]].map(([k, v]) => (
                 <span key={k} className="col g2" style={{ minWidth: 96 }}><span className="xs i3">{k}</span><span className="tnum" style={{ fontSize: 18, fontWeight: 600 }}>{v}</span></span>))}
             </div>
-            <CampaignPosts slug={p.slug} campaignId={p.id} posts={p.posts} ranked />
+            <CampaignPosts slug={p.slug} campaignId={p.id} posts={p.posts} />
           </div>
         )}
       </div>

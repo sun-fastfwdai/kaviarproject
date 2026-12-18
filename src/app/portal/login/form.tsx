@@ -11,7 +11,7 @@ export function PortalLoginForm({ lang, googleError }: { lang: Lang; googleError
   return (
     <form action={action} className="col g16">
       <h1 className="h2">{t.signIn}</h1>
-      <Field label={t.email}><input name="email" type="email" autoComplete="email" defaultValue={state?.email} placeholder="you@brand.com" required autoFocus /></Field>
+      <Field label={lang === "ko" ? "사용자 이름" : "Username"}><input name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={state?.email} placeholder={lang === "ko" ? "사용자 이름" : "yourname"} required autoFocus /></Field>
       <PasswordField lang={lang} />
       <Problem lang={lang} text={state?.error ?? googleError} at={state?.at ?? "google"}>{state?.other === "agency" && <Link className="lnk w5" href="/agency/login">{t.agencyDoor}</Link>}</Problem>
       <Submit busy={pending} label={t.signIn} doing={t.signingIn} />

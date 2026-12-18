@@ -28,7 +28,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function OneTime({ c }: { c: { name: string; email: string; password: string; signIn?: string } }) {
   return (
     <div className="col g10">
-      <div className="notice green"><span><b className="w5">{c.name}</b> can now sign in with <b className="w5">{c.email}</b>.</span></div>
+      <div className="notice green"><span><b className="w5">{c.name}</b> can now sign in as <b className="w5">{c.email}</b>.</span></div>
       <Field label="One-time password">
         <div className="row g8"><div className="input fill" style={{ background: "var(--tray)" }}><span className="mono i1">{c.password}</span></div><CopyButton text={c.password} /></div>
       </Field>
@@ -77,7 +77,7 @@ function InviteModal({ me, brands, onClose }: { me: { initials: string; role: st
         <input type="hidden" name="brand" value={scoped(role) ? brand : ""} />
         <div className="row g12">
           <div className="fill"><Field label="Name"><div className="input"><input name="name" placeholder="Jina" required autoFocus /></div></Field></div>
-          <div className="fill"><Field label="Email"><div className="input"><input name="email" type="email" placeholder="jina@kaviar.ai" required /></div></Field></div>
+          <div className="fill"><Field label={role === "brand" ? "Username" : "Email"}><div className="input"><input name="email" type={role === "brand" ? "text" : "email"} autoComplete={role === "brand" ? "off" : "email"} autoCapitalize="none" spellCheck={false} placeholder={role === "brand" ? "theraume" : "jina@kaviar.ai"} required /></div></Field></div>
         </div>
         <Field label="Role">
           <div className="col g8">

@@ -1,15 +1,17 @@
 import type { SearchItem } from "./search";
 
-const PAGES: [string, string][] = [["Overview", ""], ["Brand · Brand kit", "/brand"], ["Brand · Brand assets", "/assets"], ["Today", "/today"], ["Campaigns", "/campaigns"], ["Campaigns · New campaign", "/campaigns/new"],
-  ["Campaigns · Running ads", "/performance"], ["Campaigns · Meta Ads data", "/meta"], ["Campaigns · Audience test", "/audience"], ["Campaigns · Run ads", "/run"],
+const PAGES: [string, string][] = [["Overview", ""], ["Today", "/today"], ["Brand · Brand", "/brand"], ["Brand · Brand Assets", "/assets"], ["Brand · Customer Reviews", "/reviews"], ["Ad Campaigns", "/campaigns"], ["Ad Campaigns · New campaign", "/campaigns/new"],
+  ["Ad Campaigns · Running ads", "/performance"], ["Ad Campaigns · Meta Ads data", "/meta"], ["Ad Campaigns · Audience test", "/audience"], ["Ad Campaigns · Run ads", "/run"],
   ["Creators · Creative Studio", "/creators"], ["Creators · Discover", "/creators"], ["Creators · Boards", "/creators/boards"], ["Creators · Briefs", "/creators/briefs"], ["Creators · Creator Campaigns", "/creators/campaigns"], ["Creators · Creator Pool", "/creators/roster"], ["Creators · Content Library", "/creators/content"],
   ["Store · Health: SEO, AI search, speed", "/seo"], ["Store · Inventory", "/inventory"], ["Store · Orders & products", "/shopify"],
   ["Market · Competitors", "/competitors"], ["Market · Market research", "/research"],
   ["Settings · Integrations", "/integrations"], ["Settings · Data sync", "/sync"]];
 
-export function searchItems(brands: { slug: string; name: string; category: string | null }[], current?: { slug: string; name: string; storeBuilder?: boolean }, team = false): SearchItem[] {
+export function searchItems(brands: { slug: string; name: string; category: string | null }[], current?: { slug: string; name: string; storeBuilder?: boolean; onlineRetail?: boolean }, team = false): SearchItem[] {
   const out: SearchItem[] = [];
-  if (current) for (const [label, path] of [...PAGES, ...(current.storeBuilder ? [["Store builder", "/store"] as [string, string]] : [])]) out.push({ group: current.name, label, href: `/brands/${current.slug}${path}` });
+  const extra: [string, string][] = current?.storeBuilder ? [["Store builder", "/store"]] : [];
+  const pages = PAGES.flatMap((row) => (row[1] === "/assets" && current?.onlineRetail ? [row, ["Line sheet", "/retail/linesheet"] as [string, string]] : [row]));
+  if (current) for (const [label, path] of [...pages, ...extra]) out.push({ group: current.name, label, href: `/brands/${current.slug}${path}` });
   for (const b of brands) out.push({ group: "Brands", label: b.name, sub: b.category ?? undefined, href: `/brands/${b.slug}` });
   // Every brand's pages too, so “running” finds “Jmella · Campaigns · Running ads” from anywhere.
   for (const b of brands) if (b.slug !== current?.slug) for (const [label, path] of PAGES.slice(1)) out.push({ group: "Pages", label: `${b.name} · ${label}`, href: `/brands/${b.slug}${path}` });

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { after } from "next/server";
 import { getNotes, refreshNotes } from "@/lib/ai/notes";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { brandThumb, getBrand, getConnections } from "@/lib/queries/brands";
 import { campaigns, daily, summary, utmHealth } from "@/lib/queries/growth";
@@ -16,18 +16,19 @@ import { AgentFace } from "@/components/agent";
 import { ChartLegend, SalesChart } from "@/components/sales-chart";
 import { ConnPill } from "@/components/ui";
 import { SyncButton } from "@/components/sync-button";
+import { ConnectAction } from "./integrations/connect-ui";
+import { env } from "@/lib/env";
 
 export const metadata = { title: "Overview" };
 
-const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 type Agent = "analyst" | "catalog" | "builder" | "qa";
 
-function Step({ done, label, hint, href, cta }: { done: boolean; label: string; hint: string; href: string; cta: string }) {
+function Step({ done, label, hint, href, cta, action }: { done: boolean; label: string; hint: string; href?: string; cta?: string; action?: React.ReactNode }) {
   return (
     <div className="row g12" style={{ padding: "10px 0", borderTop: "1px solid var(--line)" }}>
       <Icon name={done ? "check-circle" : "circle"} size={18} weight={done ? "fill" : "regular"} color={done ? "#1F8A5B" : "#B5B2AC"} />
       <div className="col fill"><span className={`sm w5 ${done ? "i3" : "i1"}`}>{label}</span><span className="xs i3">{hint}</span></div>
-      {!done && <Link className="btn sm" href={href}>{cta}</Link>}
+      {!done && (action ?? (href && cta ? <Link className="btn sm" href={href}>{cta}</Link> : null))}
     </div>
   );
 }
@@ -44,17 +45,17 @@ function Panel({ title, link, children }: { title: string; link?: [string, strin
   );
 }
 
-export default async function OverviewPage({ params }: PageProps<"/brands/[slug]">) {
+export default async function OverviewPage({ params, searchParams }: PageProps<"/brands/[slug]">) {
   const { slug } = await params;
+  const q = await searchParams;
   const brand = await getBrand(slug);
   const conns = await getConnections(brand.id);
   const notes = await getNotes(brand.id);
   after(() => refreshNotes(brand.id, ["overview"]));
   const tz = brand.timezone, cur = brand.currency, base = `/brands/${slug}`;
-  const [s, d, history, health, camps, sig, hooks, team, thumb, owner] = await Promise.all([
+  const [s, d, history, health, camps, sig, hooks, thumb, owner] = await Promise.all([
     summary(brand.id, tz, 30), daily(brand.id, tz, 30), runs(brand.id, 6), utmHealth(brand.id, tz, 30), campaigns(brand.id, tz, 30),
     conns.shopify ? signalData(brand.id, tz) : Promise.resolve(null), webhookCount(brand.id),
-    db.select({ id: schema.members.id, name: schema.members.name, role: schema.members.role }).from(schema.members).orderBy(asc(schema.members.createdAt)),
     brand.imageUrl ?? brandThumb(brand.id),
     brand.createdBy ? db.select({ name: schema.members.name }).from(schema.members).where(eq(schema.members.id, brand.createdBy)).then((r) => r[0]?.name ?? null) : Promise.resolve(null),
   ]);
@@ -69,9 +70,16 @@ export default async function OverviewPage({ params }: PageProps<"/brands/[slug]
   // Brands imported from their website don't have a Shopify store yet — Kaviar creates and fills one.
   const ob = brand.onboarding ?? {};
   const moving = !conns.shopify && (ob.source === "website" || (ob.scan?.ok && ob.scan.platform !== "Shopify") || Boolean(ob.catalog));
+  const shopifyReady = env.shopifyConfigured(), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
+  const shopifyScopes = shopifyReady ? env.shopify().scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
+  const connectShopify = <ConnectAction kind="shopify" label="Connect" slug={slug} shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} />;
+  const connectMeta = <ConnectAction kind="meta" label="Connect" slug={slug} ready={metaReady} />;
+  const connectTikTok = tiktokReady
+    ? <a className="btn sm" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&from=admin&region=US`}>Connect</a>
+    : <span className="xs i3">App keys not set</span>;
   const steps = moving
-    ? [false, Boolean(ob.catalog?.products.length), false, live(conns.meta)]
-    : [live(conns.shopify), synced, live(conns.meta)]; // tagging ads is Kaviar's job, not a step for the brand
+    ? [false, Boolean(ob.catalog?.products.length), false, live(conns.meta), live(conns.tiktok)]
+    : [live(conns.shopify), synced, live(conns.meta), live(conns.tiktok)]; // tagging ads is Kaviar's job, not a step for the brand
   const hasSales = live(conns.shopify);
   const best = camps.filter((c) => c.spend > 0).map((c) => ({ ...c, v: c.verifiedRevenue / c.spend })).sort((a, b) => b.v - a.v);
 
@@ -111,6 +119,7 @@ export default async function OverviewPage({ params }: PageProps<"/brands/[slug]
                 <h1 className="h1">{brand.name}</h1>
                 <span className="row g4"><ShopifyLogo size={13} /><ConnPill status={conns.shopify?.status} /></span>
                 <span className="row g4"><MetaLogo size={13} /><ConnPill status={conns.meta?.status} /></span>
+                <span className="row g4"><Icon name="bag" size={13} /><ConnPill status={conns.tiktok?.status} /></span>
               </div>
               <span className="sm i3 ell">{sub || "Brand"}</span>
             </div>
@@ -136,6 +145,8 @@ export default async function OverviewPage({ params }: PageProps<"/brands/[slug]
             </Link>
           )}
 
+          {q.connected === "tiktok" && <div className="notice green">TikTok Shop connected</div>}
+          {typeof q.error === "string" && <div className="notice red">That connection didn’t finish. Try again.</div>}
           {steps.some((x) => !x) && (
             <div className="card" style={{ padding: "14px 18px 6px" }}>
               <div className="row between" style={{ paddingBottom: 8 }}><span className="h3">Get this brand ready</span><span className="xs i3">{steps.filter(Boolean).length} of {steps.length} done</span></div>
@@ -143,11 +154,13 @@ export default async function OverviewPage({ params }: PageProps<"/brands/[slug]
                 <Step done={steps[0]} label="Create the brand’s Shopify store" hint={`${brand.name} sells on ${ob.scan?.platform ?? "its own website"} today — Kaviar sets up the new store`} href={`${base}/launch`} cta="Launch on Shopify" />
                 <Step done={steps[1]} label="Move the catalog" hint="Cleo reads the old site and builds Shopify’s product import file" href={`${base}/launch`} cta="Open" />
                 {brand.features?.storeBuilder && <Step done={steps[2]} label="Build the storefront" hint="Remy writes the homepage, story and FAQ; Otto checks it" href={`${base}/store`} cta="Store builder" />}
-                <Step done={steps[3]} label="Connect the Meta ad account" hint="Spend, campaigns and ads, read-only" href={`${base}/integrations`} cta="Connect" />
+                <Step done={steps[3]} label="Connect the Meta ad account" hint="Spend, campaigns and ads, read-only" action={connectMeta} />
+                <Step done={steps[4]} label="Connect TikTok Shop" hint="Seller account, orders and products" action={connectTikTok} />
               </> : <>
-              <Step done={steps[0]} label="Connect the Shopify store" hint="Read-only access to orders, products and customers" href={`${base}/integrations`} cta="Connect" />
+              <Step done={steps[0]} label="Connect the Shopify store" hint="Read-only access to orders, products and customers" action={connectShopify} />
               <Step done={steps[1]} label="First Shopify sync" hint="Kaviar pulls order history in the background" href={`${base}/sync`} cta="Open Data sync" />
-              <Step done={steps[2]} label="Connect the Meta ad account" hint="Spend, campaigns and ads — and changes you approve" href={`${base}/integrations`} cta="Connect" />
+              <Step done={steps[2]} label="Connect the Meta ad account" hint="Spend, campaigns and ads — and changes you approve" action={connectMeta} />
+              <Step done={steps[3]} label="Connect TikTok Shop" hint="Seller account, orders and products" action={connectTikTok} />
               </>}
             </div>
           )}
@@ -199,32 +212,20 @@ export default async function OverviewPage({ params }: PageProps<"/brands/[slug]
 
         <aside className="col" style={{ width: 320, flexShrink: 0, borderLeft: "1px solid var(--line)", background: "var(--tray)", padding: "18px 16px", gap: 12, overflowY: "auto" }}>
           <Panel title="Connections" link={["Data sync", `${base}/sync`]}>
-            {(["shopify", "meta"] as const).map((p, i) => {
+            {(["shopify", "meta", "tiktok"] as const).map((p, i) => {
               const c = conns[p];
               const last = history.find((r) => r.provider === p && r.status === "success")?.finishedAt;
               const tone = !c ? "" : c.status === "connected" || c.status === "sample" ? "green" : c.status === "needs_reauth" || c.status === "choose_account" ? "amber" : "";
+              const name = p === "shopify" ? "Shopify" : p === "meta" ? "Meta Ads" : "TikTok Shop";
               return (
                 <Link key={p} href={`${base}/integrations`} className="row g10 hv" style={{ padding: "8px 6px", margin: "0 -6px", borderRadius: 8, borderTop: i ? "1px solid var(--line)" : 0 }}>
-                  <span style={{ width: 28, height: 28, borderRadius: 8, border: "1px solid var(--line)", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><SourceLogo provider={p} size={15} /></span>
-                  <div className="col fill" style={{ minWidth: 0 }}><span className="sm w5 i1">{p === "shopify" ? "Shopify" : "Meta Ads"}</span><span className="xs i3 ell">{c?.externalId ?? "not connected"}</span></div>
+                  <span style={{ width: 28, height: 28, borderRadius: 8, border: "1px solid var(--line)", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>{p === "tiktok" ? <Icon name="bag" size={15} /> : <SourceLogo provider={p} size={15} />}</span>
+                  <div className="col fill" style={{ minWidth: 0 }}><span className="sm w5 i1">{name}</span><span className="xs i3 ell">{c?.externalId ?? "not connected"}</span></div>
                   <span className="row g6 xs i2"><span className={`dot ${tone}`} />{!c ? "connect" : c.status === "needs_reauth" ? "reconnect" : c.status === "choose_account" ? "choose account" : last ? `synced ${ago(last)}` : "waiting"}</span>
                 </Link>
               );
             })}
             {hooks.n > 0 && <span className="xs i3" style={{ paddingTop: 6 }}>{hooks.n} Shopify webhooks in the last 24 h</span>}
-          </Panel>
-
-          <Panel title="On this brand" link={["Team", "/team"]}>
-            {team.slice(0, 5).map((m, i) => (
-              <div key={m.id} className="row g10" style={{ padding: "6px 0" }}>
-                <div className={`av l ${["k", "j", "u", "d"][i % 4]}`}>{initials(m.name)}</div>
-                <div className="col"><span className="sm w5 i1">{m.name}</span><span className="xs i3">{m.role === "owner" ? "Owner" : "Operator"}</span></div>
-              </div>
-            ))}
-            <div className="row g8" style={{ paddingTop: 8, borderTop: "1px solid var(--line)", marginTop: 4 }}>
-              <div className="row g2">{(["builder", "catalog", "qa", "analyst"] as Agent[]).map((k) => <AgentFace key={k} kind={k} size={18} />)}</div>
-              <span className="xs i3">Remy, Cleo, Otto & Iris</span>
-            </div>
           </Panel>
 
           <Panel title="Recent" link={["Data sync", `${base}/sync`]}>

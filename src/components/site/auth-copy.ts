@@ -8,7 +8,7 @@ const en = {
   newHere: "New here?", haveOne: "Have an account?", brandDoor: "Brand sign-in", agencyDoor: "Agency sign-in",
   brandJoin: "Create your brand account", join: "Join", agencyJoin: "Create your agency account", expired: "This invite has expired", add: "Add", addBrand: "Add brand", adding: "Adding", later: "Not now", yourBrands: "Your brands",
   codeAsk: "Email me a code", sending: "Sending", usePassword: "Use a password", codeTitle: "Enter your code", sentTo: "Sent to", code: "6-digit code", codeAgain: "Send a new code",
-  creatorJoin: "Join as a creator", handle: "Instagram or TikTok", country: "Country", joinFree: "Join free",
+  creatorJoin: "Join as a creator", handle: "Instagram or TikTok", country: "Country", addressHint: "Street, city, postal code, country", joinFree: "Join free",
   who: { brands: "Your brand’s dashboard", agencies: "Your clients", creators: "Your briefs and videos" },
   apply: { send: "Send application", sending: "Sending", sent: "Application sent", sentText: "If you are picked, we email you and send the product.", phone: "Phone", payment: "How you’d like to be paid", paymentHint: "PayPal, bank or other", address: "Where to send the product", timeline: "Can you make the dates?", yes: "Yes", no: "No", note: "Anything about the dates", agree: "I agree to these terms", more: "Join Kaviar", failed: "Couldn’t send the form." },
 };
@@ -20,7 +20,7 @@ const ko: AuthCopy = {
   newHere: "처음이신가요?", haveOne: "이미 계정이 있나요?", brandDoor: "브랜드 로그인", agencyDoor: "에이전시 로그인",
   brandJoin: "브랜드 계정 만들기", join: "참여하기:", agencyJoin: "에이전시 계정 만들기", expired: "만료된 초대입니다", add: "추가:", addBrand: "브랜드 추가", adding: "추가 중", later: "나중에", yourBrands: "내 브랜드",
   codeAsk: "이메일로 코드 받기", sending: "보내는 중", usePassword: "비밀번호로 로그인", codeTitle: "코드를 입력하세요", sentTo: "보낸 주소:", code: "6자리 코드", codeAgain: "코드 다시 받기",
-  creatorJoin: "크리에이터로 가입하기", handle: "Instagram 또는 TikTok", country: "국가", joinFree: "무료로 가입",
+  creatorJoin: "크리에이터로 가입하기", handle: "Instagram 또는 TikTok", country: "국가", addressHint: "도로명, 도시, 우편번호, 국가", joinFree: "무료로 가입",
   who: { brands: "브랜드 대시보드", agencies: "내 고객사", creators: "브리프와 영상" },
   apply: { send: "지원서 보내기", sending: "보내는 중", sent: "지원이 완료되었습니다", sentText: "선정되면 이메일로 알리고 제품을 보내 드립니다.", phone: "전화번호", payment: "보수 받을 방법", paymentHint: "PayPal, 은행 계좌 등", address: "제품 받을 주소", timeline: "일정이 가능한가요?", yes: "네", no: "아니요", note: "일정 관련 메모", agree: "위 조건에 동의합니다", more: "Kaviar 가입하기", failed: "지원서를 보내지 못했습니다." },
 };
@@ -29,7 +29,13 @@ export const AUTH: Record<Lang, AuthCopy> = { en, ko };
 /** What the server says when something is wrong, in Korean. Anything not here shows as it came. */
 const SAID: Record<string, string> = {
   "Enter your email and password.": "이메일과 비밀번호를 입력하세요.",
+  "Enter your username and password.": "사용자 이름과 비밀번호를 입력하세요.",
   "That email and password don’t match.": "이메일 또는 비밀번호가 맞지 않습니다.",
+  "That username and password don’t match.": "사용자 이름 또는 비밀번호가 맞지 않습니다.",
+  "Use a username, not an email.": "이메일이 아니라 사용자 이름을 입력하세요.",
+  "Use a username: letters, numbers, dots or dashes.": "사용자 이름은 영문, 숫자, 점, 대시만 쓸 수 있습니다.",
+  "That username is already used.": "이미 쓰이는 사용자 이름입니다.",
+  "Add a username": "사용자 이름을 입력하세요.",
   "This account signs in with Google.": "Google로 로그인하는 계정입니다.",
   "This is an agency account.": "에이전시 계정입니다.",
   "This is a brand account.": "브랜드 계정입니다.",
@@ -48,6 +54,7 @@ const SAID: Record<string, string> = {
   "Enter the 6-digit code.": "6자리 코드를 입력하세요.",
   "That code isn’t right, or it has run out.": "코드가 틀렸거나 만료되었습니다.",
   "Add your Instagram or TikTok": "Instagram 또는 TikTok 계정을 입력하세요.",
+  "Add your shipping address": "배송 주소를 입력하세요.",
   "You’re already on our list. Sign in instead.": "이미 등록된 이메일입니다. 로그인하세요.",
   "There’s no account for this Google email yet. Create one first.": "이 Google 이메일로 가입된 계정이 없습니다. 먼저 가입하세요.",
   "Agree to the terms to send the form.": "조건에 동의해야 보낼 수 있습니다.",

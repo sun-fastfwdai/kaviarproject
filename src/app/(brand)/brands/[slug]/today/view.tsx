@@ -91,7 +91,7 @@ export function TodayView({ slug, t, day, hello }: { slug: string; t: Today; day
             <Link key={x.label} href={x.href} title={x.hint}
               style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}>
               <span className="tnum" style={{ fontSize: 15, fontWeight: 600, color: x.tone === "warn" ? "var(--amber)" : "var(--ink)" }}>{x.value}</span>
-              <span className="xs i3">{x.label === "Campaigns" ? "campaigns" : x.unit ?? x.label.toLowerCase()}</span>
+              <span className="xs i3">{x.label === "Ad Campaigns" ? "ad campaigns" : x.unit ?? x.label.toLowerCase()}</span>
               {x.sub && <span className="xs" style={{ color: x.tone === "warn" ? "var(--amber)" : "var(--ink-4)" }}>· {x.sub}</span>}
             </Link>))}
         </div>}

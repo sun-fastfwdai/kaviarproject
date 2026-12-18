@@ -3,9 +3,11 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import type { DropshipProfile } from "@/lib/db/schema";
-import { fillProduct, submitDropship } from "@/app/portal/[slug]/actions";
+import { addProductImages, fillProduct, submitDropship } from "@/app/portal/[slug]/actions";
 import { ProfileStep } from "@/app/portal/setup/[slug]/retailer";
-import { missingRetail, retailValue, type DropshipProduct } from "@/lib/portal/dropship";
+import { imageList, missingRetail, retailValue, type DropshipProduct } from "@/lib/portal/dropship";
+import { EXTRA_MAX, EXTRA_MIN } from "@/lib/portal/image-standard";
+import { thumbOf } from "@/lib/portal/items";
 
 /** The live workbook. It is updated in place, so the download is always the current sheet, not a copy checked into the app. */
 const STANDARD_LINESHEET = "https://docs.google.com/spreadsheets/d/1fBKpuaQEQtDrbcqXz3ooMl-URtbwn1I6vuAspmMTsO4/export?format=xlsx&gid=1125712056";
@@ -143,7 +145,44 @@ function ProductRows({ slug, products, onDone, onReplace }: { slug: string; prod
   );
 }
 
+function ExtraImages({ slug, product, onSaved }: { slug: string; product: DropshipProduct; onSaved: () => void }) {
+  const pics = imageList(product.sheet?.images);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const upload = (list: FileList | null) => {
+    if (!list?.length) return;
+    const fd = new FormData();
+    for (const f of list) fd.append("file", f);
+    setErr(null);
+    start(async () => {
+      const r = await addProductImages(slug, product.id, fd);
+      if (r.error) setErr(r.error);
+      else onSaved();
+    });
+  };
+  return (
+    <div className="col g8">
+      <span className="label">Additional images</span>
+      <div className="row g8" style={{ flexWrap: "wrap", alignItems: "center" }}>
+        {pics.map((src) => (
+          <span key={src} style={{ width: 48, height: 48, borderRadius: 8, border: "1px solid var(--line)", overflow: "hidden", background: "var(--tray)", flexShrink: 0 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={thumbOf(src, 96)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          </span>
+        ))}
+        <label className="btn sm" style={{ cursor: busy ? "default" : "pointer" }}>
+          <input type="file" accept="image/jpeg,image/png" multiple hidden disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+          {busy ? <><span className="spin" style={{ width: 12, height: 12 }} />Uploading</> : <><Icon name="upload" size={13} />{pics.length ? "Add pictures" : "Upload pictures"}</>}
+        </label>
+      </div>
+      <span className="xs i3">JPG or PNG, sRGB, 300 ppi, at least 3,000 × 4,500. {EXTRA_MIN}–{EXTRA_MAX} per product. A file that misses this is not added.</span>
+      {err && <div className="notice red">{err}</div>}
+    </div>
+  );
+}
+
 function ProductEditor({ slug, product, missing, onSaved }: { slug: string; product: DropshipProduct; missing: { key: string; label: string }[]; onSaved: () => void }) {
+  const fields = missing.filter((f) => f.key !== "images");
   const [values, setValues] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
@@ -153,19 +192,23 @@ function ProductEditor({ slug, product, missing, onSaved }: { slug: string; prod
     if (r.error) setErr(r.error);
     else { setValues({}); onSaved(); }
   });
-  if (!missing.length) return <div style={{ padding: "0 16px 12px" }}><span className="xs i3">Nothing missing on this product.</span></div>;
+  const wide = new Set(["description", "ingredients", "howTo", "keyIngredients"]);
   return (
-    <div className="col g10" style={{ padding: "4px 16px 14px 60px" }}>
-      <div className="row g10" style={{ flexWrap: "wrap" }}>
-        {missing.map((f) => (
-          <label key={f.key} className="col g4" style={{ width: 200, flexGrow: 1 }}>
-            <span className="label">{f.label}</span>
-            <input className="input" value={values[f.key] ?? ""} placeholder="Add" onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
-          </label>
-        ))}
-      </div>
+    <div className="col g10" style={{ padding: "12px 16px 16px", width: "100%" }}>
+      {missing.length === 0 && <span className="xs i3">Nothing missing on this product.</span>}
+      {fields.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, width: "100%" }}>
+          {fields.map((f) => (
+            <label key={f.key} className="col g4" style={{ gridColumn: wide.has(f.key) ? "1 / -1" : undefined, minWidth: 0 }}>
+              <span className="label">{f.label}</span>
+              <input className="input" value={values[f.key] ?? ""} placeholder="Add" onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
+            </label>
+          ))}
+        </div>
+      )}
+      <ExtraImages slug={slug} product={product} onSaved={onSaved} />
       {err && <div className="notice red">{err}</div>}
-      <button className="btn dark sm" style={{ alignSelf: "flex-start" }} disabled={busy || !Object.values(values).some((v) => v.trim())} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+      {fields.length > 0 && <button className="btn dark sm" style={{ alignSelf: "flex-start" }} disabled={busy || !Object.values(values).some((v) => v.trim())} onClick={save}>{busy ? "Saving…" : "Save"}</button>}
     </div>
   );
 }
