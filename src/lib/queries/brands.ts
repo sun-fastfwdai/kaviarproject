@@ -10,7 +10,7 @@ export type Brand = typeof schema.brands.$inferSelect;
 
 /** Safe connection view: never includes tokens. */
 export type ConnectionView = {
-  id: string; provider: "shopify" | "meta"; status: string; externalId: string | null; displayName: string | null;
+  id: string; provider: "shopify" | "meta" | "tiktok" | "google"; status: string; externalId: string | null; displayName: string | null;
   scopes: string[]; details: Record<string, unknown>; lastError: string | null; connectedAt: Date | null;
   accessExpiresAt: Date | null; refreshExpiresAt: Date | null; connectedByName: string | null;
 };
@@ -29,7 +29,7 @@ export const getConnections = cache(async (brandId: string) => {
            c.refresh_expires_at as "refreshExpiresAt", m.name as "connectedByName"
     from connections c left join members m on m.id = c.connected_by
     where c.brand_id = ${brandId}`);
-  return { shopify: list.find((c) => c.provider === "shopify") ?? null, meta: list.find((c) => c.provider === "meta") ?? null };
+  return { shopify: list.find((c) => c.provider === "shopify") ?? null, meta: list.find((c) => c.provider === "meta") ?? null, tiktok: list.find((c) => c.provider === "tiktok") ?? null };
 });
 
 export type BrandRow = Brand & {

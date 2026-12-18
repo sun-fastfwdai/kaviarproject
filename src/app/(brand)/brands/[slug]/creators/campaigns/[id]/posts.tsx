@@ -2,21 +2,42 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { Select } from "@/components/select";
 import { refreshPostsAction } from "../../actions";
 import type { PostSnapshot } from "@/lib/tikhub/read-post";
 
-export type LivePost = { id: string; postId: string | null; creator: string; handle: string; url: string | null; stat: PostSnapshot | null };
+export type LivePost = { id: string; postId: string | null; creator: string; handle: string; url: string | null; campaign?: string; stat: PostSnapshot | null };
+type SortKey = "views" | "likes" | "comments" | "shares" | "newest" | "creator";
+const SORTS: { value: SortKey; label: string }[] = [
+  { value: "views", label: "Most views" }, { value: "likes", label: "Most likes" }, { value: "comments", label: "Most comments" },
+  { value: "shares", label: "Most shares" }, { value: "newest", label: "Newest" }, { value: "creator", label: "Creator" },
+];
 
 const count = (n: number | null) => (n == null ? "—" : new Intl.NumberFormat("en-US").format(n));
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 const sum = (rows: LivePost[], key: "views" | "likes" | "comments" | "shares") => rows.reduce((n, row) => n + (row.stat?.[key] ?? 0), 0);
 
+const platformOf = (url: string | null) => !url ? "" : /instagram\.com/i.test(url) ? "instagram" : /tiktok\.com/i.test(url) ? "tiktok" : "other";
+const metric = (row: LivePost, key: "views" | "likes" | "comments" | "shares") => row.stat?.[key] ?? -1;
+
 /** The campaign's live videos, and the counts TikHub last read. Refresh reads them again, a few at a time. */
-export function CampaignPosts({ slug, campaignId, posts, ranked }: { slug: string; campaignId: string; posts: LivePost[]; ranked?: boolean }) {
+export function CampaignPosts({ slug, campaignId, posts }: { slug: string; campaignId: string; posts: LivePost[] }) {
+  return <VideoLibrary posts={posts} showQuiet onRefresh={(ids) => refreshPostsAction(slug, campaignId, ids)} />;
+}
+
+/** A grid of live videos: totals, refresh, and sort and filter. `onRefresh` reads the current counts. */
+export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
+  posts: LivePost[]; showQuiet?: boolean; showCampaign?: boolean;
+  onRefresh: (ids: string[]) => Promise<{ stats: Record<string, PostSnapshot>; error?: string }>;
+}) {
   const router = useRouter();
   const [rows, setRows] = useState(posts);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<SortKey>("views");
+  const [platform, setPlatform] = useState("");
+  const [campaign, setCampaign] = useState("");
   const started = useRef(false);
   useEffect(() => { setRows(posts); }, [posts]);
 
@@ -26,7 +47,7 @@ export function CampaignPosts({ slug, campaignId, posts, ranked }: { slug: strin
     setNote(null);
     try {
       for (let i = 0; i < ids.length; i += 4) {
-        const r = await refreshPostsAction(slug, campaignId, ids.slice(i, i + 4));
+        const r = await onRefresh(ids.slice(i, i + 4));
         if (r.error && !Object.keys(r.stats).length) { setNote(r.error); break; }
         if (r.error) setNote(r.error);
         setRows((cur) => cur.map((row) => (row.postId && r.stats[row.postId] ? { ...row, stat: r.stats[row.postId] } : row)));
@@ -48,9 +69,20 @@ export function CampaignPosts({ slug, campaignId, posts, ranked }: { slug: strin
   }, []);
 
   const live = rows.filter((row) => row.url);
-  const ordered = ranked ? [...rows].sort((a, b) => (b.stat?.views ?? -1) - (a.stat?.views ?? -1)) : rows;
-  const posted = ordered.filter((row) => row.url);
-  const quiet = ordered.filter((row) => !row.url);
+  const needle = q.trim().toLowerCase();
+  const match = (row: LivePost) => {
+    if (platform && platformOf(row.url) !== platform) return false;
+    if (campaign && row.campaign !== campaign) return false;
+    if (!needle) return true;
+    return [row.creator, row.handle, row.campaign, row.stat?.caption].some((v) => (v ?? "").toLowerCase().includes(needle));
+  };
+  const posted = live.filter(match).sort((a, b) => {
+    if (sort === "creator") return a.creator.localeCompare(b.creator);
+    if (sort === "newest") return (b.stat?.postedAt ?? "").localeCompare(a.stat?.postedAt ?? "");
+    return metric(b, sort) - metric(a, sort);
+  });
+  const quiet = showQuiet ? rows.filter((row) => !row.url && match(row)) : [];
+  const campaigns = [...new Set(live.map((row) => row.campaign).filter((v): v is string => Boolean(v)))].sort();
   const latest = rows.map((row) => row.stat?.fetchedAt).filter((v): v is string => Boolean(v)).sort().at(-1);
   return (
     <div className="col g16">
@@ -65,8 +97,15 @@ export function CampaignPosts({ slug, campaignId, posts, ranked }: { slug: strin
           <button type="button" className="btn sm" disabled={busy || !live.length} onClick={() => void run(live.map((row) => row.postId as string))}>{busy ? "Refreshing…" : "Refresh"}</button>
         </span>
       </div>
+      <div className="row g8" style={{ flexWrap: "wrap", alignItems: "center" }}>
+        <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Creator, handle, caption" aria-label="Filter videos" /></label>
+        <Select label="Sort" variant="chip" size="sm" value={sort} onChange={(v) => setSort(v as SortKey)} items={SORTS} />
+        <Select label="Platform" variant="chip" size="sm" value={platform} onChange={setPlatform} items={[{ value: "", label: "All platforms" }, { value: "tiktok", label: "TikTok" }, { value: "instagram", label: "Instagram" }]} />
+        {showCampaign && campaigns.length > 1 && <Select label="Campaign" variant="chip" size="sm" value={campaign} onChange={setCampaign} items={[{ value: "", label: "All campaigns" }, ...campaigns.map((name) => ({ value: name, label: name }))]} />}
+        {(needle || platform || campaign) && <span className="xs i3">{posted.length} of {live.length}</span>}
+      </div>
       {note && <div className="notice red" role="alert">{note}</div>}
-      {!posted.length && !quiet.length && <div className="card" style={{ padding: 16 }}><span className="sm i3">No creators yet</span></div>}
+      {!posted.length && !quiet.length && <div className="card" style={{ padding: 16 }}><span className="sm i3">{live.length ? "No videos match" : showQuiet ? "No creators yet" : "No videos yet"}</span></div>}
       {!!posted.length && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
           {posted.map((post) => <PostCard key={post.id} post={post} busy={busy} />)}
@@ -97,7 +136,7 @@ function PostCard({ post, busy }: { post: LivePost; busy: boolean }) {
       <Clip post={post} />
       <div className="col g4" style={{ padding: "0 2px", minWidth: 0 }}>
         <div className="row between g8">
-          <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.creator}</span><span className="xs i3 ell">{post.handle}</span></span>
+          <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.creator}</span><span className="xs i3 ell">{post.handle}{post.campaign ? ` · ${post.campaign}` : ""}</span></span>
           {post.url && <a className="btn quiet ic" href={post.url} target="_blank" rel="noreferrer" aria-label={`Open ${post.creator}’s post`}><Icon name="external" size={13} /></a>}
         </div>
         {stat?.caption && <span className="xs i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{stat.caption}</span>}

@@ -26,7 +26,7 @@ function Empty() {
 
 async function Briefs() {
   const me = await requireCreator(), campaigns = await myCampaigns(me.id);
-  const briefs = campaigns.filter((c) => c.brief).length;
+  const briefs = campaigns.filter((c) => c.open && c.brief).length;
   const tiles: [string, number, IconName][] = [
     ["Campaigns", campaigns.length, "megaphone"], ["Briefs", briefs, "file"],
   ];
@@ -45,9 +45,10 @@ async function Briefs() {
         <Link key={c.id} href={`/creator/campaigns/${c.id}`} className="cr-card row between g12 hv-card" style={{ padding: "16px 18px", alignItems: "center" }}>
           <span className="col g2" style={{ minWidth: 0 }}>
             <span className="cr-h2 ell">{c.title}</span>
-            <span className="xs i3 ell">{c.brand}{c.product ? ` · ${c.product}` : ""}</span>
-            <span className="sm i2 ell">{c.brief ? c.brief.title : "No brief assigned yet"}</span>
+            <span className="xs i3 ell">{c.brand}{c.open && c.product ? ` · ${c.product}` : ""}</span>
+            <span className="sm i2 ell">{c.open ? (c.brief ? c.brief.title : "No brief assigned yet") : "Agreement needed"}</span>
           </span>
+          {!c.open && <span className="pill" style={{ height: 22 }}>Agreement</span>}
           <Icon name="chev-r" size={14} color="#B5B2AC" />
         </Link>
       ))}

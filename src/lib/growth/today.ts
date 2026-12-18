@@ -197,7 +197,7 @@ export async function today(brand: { id: string; currency: string | null; timezo
   const yd = byDay.at(-2), wk = byDay.at(-9);
   const pulse = yd && (yd.orders || wk?.orders) ? { sales: usd(yd.revenue), orders: yd.orders, delta: wk ? pctDelta(yd.revenue, wk.revenue) ?? null : null } : null;
   const waitingPlans = (plans?.list ?? []).filter((x) => x.stage !== "suggested" && x.stage !== "live").length, newPlans = (plans?.list ?? []).filter((x) => x.stage === "suggested").length;
-  if (conns.meta || plans?.list.length) status.push({ label: "Campaigns", icon: "megaphone", href: `${base}/campaigns`, hint: "Each plan has a reason, a budget and its own steps",
+  if (conns.meta || plans?.list.length) status.push({ label: "Ad Campaigns", icon: "megaphone", href: `${base}/campaigns`, hint: "Each plan has a reason, a budget and its own steps",
     value: String(plans?.list.length ?? 0), unit: (plans?.list.length ?? 0) === 1 ? "plan" : "plans",
     sub: [watched.campaigns ? `${watched.campaigns} live` : null, waitingPlans ? `${waitingPlans} under way` : null, newPlans ? `${newPlans} suggested` : null, changes.length ? `${changes.length} to decide` : null].filter(Boolean).join(" · ") || "No reason to advertise today" });
   if (sum && sum.customerOrders > 0) status.push({ label: "Customers", icon: "users", value: `${Math.round((sum.returningOrders / sum.customerOrders) * 100)}%`, unit: "returning", sub: `${sum.newCustomers.toLocaleString("en-US")} new`, href: `${base}/shopify?tab=customers`, hint: "Share of orders from people who had bought before" });

@@ -48,7 +48,7 @@ const en = {
   offers: [
     { id: "test", name: "Market validation", short: "Creators test it first", text: "We send creators a brief and your product. They film it and post it, and AI turns the best video into more ads.", card: { title: "Three videos · Example", state: "Testing", rows: [["Unboxing", "Trying"], ["Before and after", "Best so far"], ["Morning routine", "Trying"]] } },
     { id: "growth", name: "Growth strategy", short: "Spend where it pays", text: "See where the next dollar should go before you spend it.", card: { title: "Next week · Example", state: "Predicted", rows: [["Best video", "Spend more"], ["Old photo ad", "Stop"]], bars: true } },
-    { id: "online", name: "Online retail", short: "12,000 online retailers", text: "12,000 online retailers can sell it. You ship when it sells.", card: { title: "Online retail", state: "Network", num: [12000, "online retailers"], chips: ["Listed", "Sold", "You ship"] } },
+    { id: "online", name: "Online retail", short: "1,500 online retailers", text: "1,500 online retailers can sell it. You ship when it sells.", card: { title: "Online retail", state: "Network", num: [1500, "online retailers"], chips: ["Listed", "Sold", "You ship"] } },
     { id: "offline", name: "Offline retail", short: "Onto real shelves", text: "We put your product in front of store buyers.", card: { title: "Store buyer · Example", state: "Talking", chips: ["Sample", "Meeting", "On the shelf"], rows: [["Shelf test", "6 stores"]] } },
     { id: "brand", name: "Build your brand", short: "From idea to launch", text: "Bring an idea. We help design it, make it and launch it.", card: { title: "New product · Example", state: "Making it", rows: [["Design", "Done"], ["Sample", "Approved"], ["Launch", "Next"]] } },
   ] as Case[],
@@ -102,7 +102,7 @@ const ko: Copy = {
   offers: [
     { id: "test", name: "시장 검증", short: "크리에이터가 먼저 테스트", text: "크리에이터에게 브리프와 제품을 보냅니다. 직접 촬영해 올리고, 가장 좋은 영상은 AI가 여러 광고로 만듭니다.", card: { title: "영상 3개 · 예시", state: "테스트 중", rows: [["언박싱", "테스트"], ["전후 비교", "가장 좋음"], ["아침 루틴", "테스트"]] } },
     { id: "growth", name: "성장 전략", short: "되는 곳에만 지출", text: "쓰기 전에, 다음 예산이 어디로 가야 하는지 보여 드립니다.", card: { title: "다음 주 · 예시", state: "예측", rows: [["가장 좋은 영상", "더 지출"], ["오래된 사진 광고", "중단"]], bars: true } },
-    { id: "online", name: "온라인 유통", short: "온라인 리테일러 12,000곳", text: "온라인 리테일러 12,000곳에서 판매합니다. 팔리면 그때 보내세요.", card: { title: "온라인 유통", state: "네트워크", num: [12000, "온라인 리테일러"], chips: ["등록", "판매", "발송"] } },
+    { id: "online", name: "온라인 유통", short: "온라인 리테일러 1,500곳", text: "온라인 리테일러 1,500곳에서 판매합니다. 팔리면 그때 보내세요.", card: { title: "온라인 유통", state: "네트워크", num: [1500, "온라인 리테일러"], chips: ["등록", "판매", "발송"] } },
     { id: "offline", name: "오프라인 유통", short: "실제 매장 진열", text: "매장 바이어에게 제품을 직접 소개합니다.", card: { title: "매장 바이어 · 예시", state: "논의 중", chips: ["샘플", "미팅", "진열"], rows: [["매장 테스트", "6곳"]] } },
     { id: "brand", name: "브랜드 만들기", short: "아이디어부터 출시까지", text: "아이디어만 있으면 됩니다. 디자인, 생산, 출시를 함께합니다.", card: { title: "새 제품 · 예시", state: "생산 중", rows: [["디자인", "완료"], ["샘플", "승인"], ["출시", "다음"]] } },
   ],

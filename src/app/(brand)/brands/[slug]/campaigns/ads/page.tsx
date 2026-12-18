@@ -18,7 +18,7 @@ export default async function AdsPage({ params }: PageProps<"/brands/[slug]/camp
   const ads = await listAds(brand.id, plans);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: base }, { label: "Campaigns", href: `${base}/campaigns` }, { label: "Ads" }]} />
+      <Bar crumbs={[{ label: brand.name, href: base }, { label: "Ad Campaigns", href: `${base}/campaigns` }, { label: "Ads" }]} />
       <AdsView slug={slug} currency={brand.currency ?? "USD"} ads={ads} homes={homesOf(plans)} minBudget={plans.minBudget}
         products={plans.options.products.map((p) => ({ title: p.title, image: p.image }))} audiences={plans.options.audiences.map((a) => ({ key: a.key, label: a.label }))} />
     </>

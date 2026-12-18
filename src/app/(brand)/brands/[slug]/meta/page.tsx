@@ -16,7 +16,7 @@ export default async function MetaPage({ params, searchParams }: PageProps<"/bra
   const days = parseRange((await searchParams).days);
   const brand = await getBrand(slug);
   const conns = await getConnections(brand.id);
-  const crumbs = [{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns" }, { label: "Meta Ads" }];
+  const crumbs = [{ label: brand.name, href: `/brands/${slug}` }, { label: "Ad Campaigns" }, { label: "Meta Ads" }];
   const conn = conns.meta;
   if (!conn || conn.status === "choose_account") return (<><Bar crumbs={crumbs} /><div className="scroll" style={{ padding: 24 }}><NeedsSource slug={slug} provider="meta" what="campaigns and spend" /></div></>);
 
@@ -55,7 +55,7 @@ export default async function MetaPage({ params, searchParams }: PageProps<"/bra
 
           <div className="card" style={{ overflow: "hidden" }}>
             <div className="row between" style={{ padding: "14px 16px 10px" }}>
-              <span className="h3">Campaigns <span className="i3 sm" style={{ fontWeight: 400 }}>{camps.length}</span></span>
+              <span className="h3">Ad Campaigns <span className="i3 sm" style={{ fontWeight: 400 }}>{camps.length}</span></span>
               <span className="row g6 xs i3"><Icon name="info" size={12} />Meta’s own figures, next to Shopify orders that carry the campaign’s UTM</span>
             </div>
             <div className="tr hd dense" style={{ padding: "0 16px", borderTop: "1px solid var(--line)", gap: 10 }}>

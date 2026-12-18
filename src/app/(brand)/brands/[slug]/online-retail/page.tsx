@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { requireTeam } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { Bar } from "@/components/shell/parts";
-import { eventLabel, missingRetail, profileGaps, retailValue, RETAIL_FIELDS, type DropshipProduct } from "@/lib/portal/dropship";
+import { eventLabel, imageList, missingRetail, profileGaps, retailValue, RETAIL_FIELDS, type DropshipProduct } from "@/lib/portal/dropship";
+import { thumbOf } from "@/lib/portal/items";
 import { dropshipProducts } from "@/lib/portal/dropship-data";
 import { Approve, Progress, SetupChecklist } from "./approve";
 
@@ -36,7 +37,17 @@ function ProductDetail({ product }: { product: DropshipProduct }) {
           );
         })}
       </div>
-      {long.map((f) => (
+      {long.map((f) => f.key === "images" ? (
+        <div key={f.key} className="col g6">
+          <span className="xs i3">{f.label}</span>
+          <div className="row g8" style={{ flexWrap: "wrap" }}>
+            {imageList(retailValue(product, f.key)).map((src) => (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img key={src} src={thumbOf(src, 96)} alt="" width={56} height={56} style={{ borderRadius: 8, objectFit: "cover", border: "1px solid var(--line)" }} />
+            ))}
+          </div>
+        </div>
+      ) : (
         <div key={f.key} className="col g2">
           <span className="xs i3">{f.label}</span>
           <span className="sm" style={{ whiteSpace: "pre-wrap" }}>{retailValue(product, f.key)}</span>

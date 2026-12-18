@@ -128,7 +128,7 @@ export function ProfileStep({ slug, brand, website, profile, logos, onDone, show
       go(async () => { const r = await saveDropshipProfile(slug, v); if (r.error) setErr(r.error); else onDone(); });
     }}>
       <div className="col g8">
-        <span className="eyebrow">Step 2 · Brand profile</span>
+        <span className="eyebrow">Step 3 · Brand profile</span>
         <h1 className="h1">Tell retailers who {brand} is</h1>
         <p className="lead">This profile is shared with the Kaviar team and used to prepare retailer submissions.</p>
       </div>
@@ -161,7 +161,7 @@ export function RetailerReview({ slug, brand, website, drop, products, submitted
   return (
     <form className="col g20" onSubmit={(e) => { e.preventDefault(); setErr(null); go(async () => { const r = await submitDropship(slug); if (r.error) setErr(r.error); else router.refresh(); }); }}>
       <div className="col g8">
-        <span className="eyebrow">Step 4 · Review</span>
+        <span className="eyebrow">Step 5 · Review</span>
         <h1 className="h1">{submitted ? "With Kaviar for review" : "Submit for review"}</h1>
         <p className="lead">{submitted ? "Kaviar has this. It can’t be changed until the review is finished." : "Kaviar checks this before any retailer sees the products."}</p>
       </div>

@@ -51,7 +51,7 @@ export default async function CreateAdsPage({ params, searchParams }: PageProps<
   const audience = p.c.kind === "warm" ? "Your buyers" : p.c.kind === "lookalike" ? "People like your buyers" : p.reason === "own" ? p.c.why : "New people";
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: p.title, href: page }, { label: "Create ads" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Ad Campaigns", href: `/brands/${slug}/campaigns` }, { label: p.title, href: page }, { label: "Create ads" }]} />
       <CreateAds slug={slug} planKey={p.key} title={p.title} product={p.c.product} price={p.c.price} image={p.image} back={page} ai={aiReady()} audience={audience} currency={brand.currency ?? "USD"}
         rivals={inputs.rivals} pictures={inputs.pictures} saved={inputs.saved} kind={kind} addPerson={addPerson} note={inputs.note} each={prices?.photos.ads ?? null}
         identity={identity ? { filled: [identity.what, identity.tone, identity.category, identity.audiences.length, identity.colors.length].filter(Boolean).length, colors: identity.colors.map((c) => c.hex), words: identity.use.slice(0, 8), avoid: identity.avoid.slice(0, 8), audiences: identity.audiences.slice(0, 5) } : null}

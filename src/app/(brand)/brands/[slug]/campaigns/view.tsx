@@ -57,7 +57,7 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
       <div className="col g16">
         <div className="row between g12" style={{ flexWrap: "wrap" }}>
           <div className="col g2">
-            <h1 className="h2" style={{ fontWeight: 600 }}>Campaigns</h1>
+            <h1 className="h2" style={{ fontWeight: 600 }}>Ad Campaigns</h1>
             {(() => {
               // The account at a glance: a number and its label each, divided by thin lines — not a sentence.
               const running = rows.filter((r) => r.status === "active").length, waiting = rows.reduce((k, r) => k + (r.status === "review" ? r.review : 0), 0);

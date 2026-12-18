@@ -3,11 +3,11 @@ import { revalidatePath } from "next/cache";
 import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
-import { requireMember } from "@/lib/auth";
+import { requireMember, SESSION_COOKIE } from "@/lib/auth";
 import { teamDoor } from "@/lib/door";
 import { hashPassword, randomToken, sha256, verifyPassword } from "@/lib/crypto";
+import { usernameOf } from "@/lib/username";
 import { cookies } from "next/headers";
-import { SESSION_COOKIE } from "@/lib/auth";
 
 export type TeamState = { error?: string; created?: { name: string; email: string; password: string; signIn?: string }; ok?: string; at?: number } | undefined;
 
@@ -27,7 +27,7 @@ const signInOf = (role: string) => {
 
 const Add = z.object({
   name: z.string().trim().min(1, "Add their name").max(80),
-  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  email: z.string().trim().toLowerCase().min(1).max(80),
   role: z.enum(["operator", "owner", "brand", "agency"]),
   brand: z.string().uuid().optional().or(z.literal("")),
 });
@@ -43,15 +43,17 @@ export async function addMember(_: TeamState, form: FormData): Promise<TeamState
   await requireOwner();
   const p = Add.safeParse(Object.fromEntries(form));
   if (!p.success) return { error: p.error.issues[0]?.message, at: Date.now() };
-  const [exists] = await db.select({ id: schema.members.id }).from(schema.members).where(eq(schema.members.email, p.data.email)).limit(1);
-  if (exists) return { error: "Someone with that email is already on the team.", at: Date.now() };
+  const login = p.data.role === "brand" ? usernameOf(p.data.email) : z.string().email().safeParse(p.data.email).data ?? null;
+  if (!login) return { error: p.data.role === "brand" ? (p.data.email.includes("@") ? "Use a username, not an email." : "Use a username: letters, numbers, dots or dashes.") : "Enter a valid email", at: Date.now() };
+  const [exists] = await db.select({ id: schema.members.id }).from(schema.members).where(eq(schema.members.email, login)).limit(1);
+  if (exists) return { error: p.data.role === "brand" ? "That username is already used." : "Someone with that email is already on the team.", at: Date.now() };
   const brand = await brandFor(p.data.role, p.data.brand);
   if (brand === "missing") return { error: "Pick the brand this login is for.", at: Date.now() };
   const password = tempPassword();
-  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: p.data.email, role: p.data.role, passwordHash: await hashPassword(password) }).returning({ id: schema.members.id });
+  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: login, role: p.data.role, passwordHash: await hashPassword(password) }).returning({ id: schema.members.id });
   if (brand) await db.insert(schema.memberBrands).values({ memberId: m.id, brandId: brand.id });
   revalidatePath("/team");
-  return { created: { name: p.data.name, email: p.data.email, password, signIn: signInOf(p.data.role) }, at: Date.now() };
+  return { created: { name: p.data.name, email: login, password, signIn: signInOf(p.data.role) }, at: Date.now() };
 }
 
 /** New one-time password for a teammate; signs them out everywhere. */

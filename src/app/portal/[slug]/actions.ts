@@ -11,9 +11,10 @@ import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { deleteAssets, readAssets, saveAsset } from "@/lib/assets/storage";
 import { imageSize } from "@/lib/assets/image";
+import { additionalImageProblem, EXTRA_MAX } from "@/lib/portal/image-standard";
 import { fetchGoogleSheet, FIELDS, itemsOf, MAX_ROWS, missingStandard, readCatalog, readLineSheet, rowsMissingStandard, STANDARD_MISS, type Item, type Mapping, type Table } from "@/lib/portal/linesheet";
 import { editProduct, removeProduct, saveCosts, saveItems, saveOnlineRetailLinesheet, setProductImage } from "@/lib/portal/products";
-import { blankDropship, canSubmit, withEvent } from "@/lib/portal/dropship";
+import { blankDropship, canSubmit, imageList, withEvent } from "@/lib/portal/dropship";
 import { dropshipProducts, writeDropship } from "@/lib/portal/dropship-data";
 import { readWebsite } from "@/lib/portal/website";
 import type { AssetKind } from "@/lib/db/schema";
@@ -21,6 +22,8 @@ import { detect, type Social } from "@/lib/portal/socials";
 import { readSocial } from "@/lib/portal/social-read";
 import { draftVoice, runScan, scanRunning, setScanPart, startScan, VOICE_KEYS, type Voice } from "@/lib/portal/scan";
 import { toUrl } from "@/lib/ai/site";
+import { refreshBrandPosts } from "@/lib/creators/performance";
+import type { PostSnapshot } from "@/lib/tikhub/read-post";
 import type { Field, Profile } from "@/lib/onboarding/types";
 
 const MAX_FILE = 4 * 1024 * 1024;
@@ -490,6 +493,38 @@ export async function saveProduct(slug: string, ref: string, v: z.input<typeof P
   return {};
 }
 
+/** Adds pictures to a product's additional images. A file that misses the KAVIAR image standard is refused, and nothing from that upload is kept. */
+export async function addProductImages(slug: string, id: string, form: FormData): Promise<{ images?: string; error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  if (brand.portal?.dropship?.status === "submitted" || brand.portal?.dropship?.status === "approved") return { error: "This is in review and can’t be changed" };
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: "That product isn’t there" };
+  const [row] = await db.select().from(schema.onlineRetailProducts).where(and(eq(schema.onlineRetailProducts.id, id), eq(schema.onlineRetailProducts.brandId, brand.id))).limit(1);
+  if (!row) return { error: "That product isn’t there" };
+  const files = form.getAll("file").filter((f): f is File => f instanceof File && f.size > 0);
+  if (!files.length) return { error: "Pick a picture" };
+  const have = imageList(row.sheet?.images);
+  if (have.length + files.length > EXTRA_MAX) return { error: `A product can have ${EXTRA_MAX} additional images. This would make ${have.length + files.length}.` };
+  if (files.some((f) => f.size > MAX_FILE)) return { error: "Pictures up to 4 MB" };
+  const ready: { name: string; type: string; data: Buffer }[] = [];
+  for (const f of files) {
+    const data = Buffer.from(await f.arrayBuffer());
+    const problem = additionalImageProblem(data);
+    if (problem) return { error: `${f.name}: ${problem}` };
+    ready.push({ name: f.name, type: data[0] === 0xff ? "image/jpeg" : "image/png", data });
+  }
+  const urls = [...have];
+  for (const f of ready) {
+    const [a] = await saveAsset({ brandId: brand.id, kind: "imagery", name: f.name.slice(0, 120), mime: f.type, size: f.data.length, data: f.data, meta: { ...imageSize(f.data), from: "entered" }, createdBy: me.id });
+    urls.push(`/api/assets/${a.id}`);
+  }
+  const images = urls.join("\n");
+  if (images.length > 4000) return { error: "Too many pictures" };
+  await db.update(schema.onlineRetailProducts).set({ sheet: { ...(row.sheet ?? {}), images }, updatedBy: me.id, updatedAt: new Date() }).where(eq(schema.onlineRetailProducts.id, row.id));
+  done(slug);
+  revalidatePath(`/brands/${slug}/online-retail`);
+  return { images };
+}
+
 export async function productPicture(slug: string, ref: string, form: FormData): Promise<{ image?: string; error?: string }> {
   const { me, brand } = await brandFor(slug);
   const f = form.get("file");
@@ -502,6 +537,20 @@ export async function productPicture(slug: string, ref: string, form: FormData):
   if (!(await setProductImage(brand.id, ref, image))) return { error: "This product isn’t there anymore" };
   done(slug);
   return { image };
+}
+
+/** Read the current counts for live creator videos on this brand. A handful at a time. */
+export async function refreshPortalPosts(slug: string, postIds: string[]): Promise<{ stats: Record<string, PostSnapshot>; error?: string }> {
+  const { brand } = await brandFor(slug);
+  const ids = postIds.filter((id) => z.string().uuid().safeParse(id).success).slice(0, 8);
+  if (!ids.length) return { stats: {}, error: "Those posts aren’t on this brand." };
+  try {
+    const stats = await refreshBrandPosts(brand.id, ids);
+    done(slug);
+    return { stats };
+  } catch (e) {
+    return { stats: {}, error: e instanceof Error ? e.message : "Couldn’t refresh these videos." };
+  }
 }
 
 export async function deleteProduct(slug: string, ref: string): Promise<{ error?: string }> {

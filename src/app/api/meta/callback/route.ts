@@ -10,9 +10,16 @@ import { finishOAuth } from "@/lib/oauth-state";
 
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
-  const st = await finishOAuth<{ brandId: string; slug: string; memberId: string }>("kv_meta_oauth", q.get("state"));
+  const st = await finishOAuth<{ brandId: string; slug: string; memberId: string; portal?: boolean }>("kv_meta_oauth", q.get("state"));
   if (!st) return NextResponse.redirect(new URL("/brands", req.url));
-  const back = (path: string) => NextResponse.redirect(new URL(`/brands/${st.slug}/${path}`, req.url));
+  const back = (path: string) => {
+    const connected = path.includes("connected=meta");
+    const error = path.match(/error=([^&]+)/)?.[1];
+    const dest = st.portal
+      ? path === "integrations" ? `/brands/${st.slug}/integrations` : `/portal/${st.slug}?${connected ? "connected=meta" : `error=${error ?? "denied"}`}`
+      : `/brands/${st.slug}/${path}`;
+    return NextResponse.redirect(new URL(dest, req.url));
+  };
   if (q.get("error") || !q.get("code")) return back("integrations?error=denied");
 
   let token: string, expiresAt: Date | null, accounts, granted: string[];

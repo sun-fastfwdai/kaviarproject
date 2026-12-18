@@ -41,7 +41,7 @@ export async function makeAds(slug: string, key: string, stay = false, asked = f
   const brand = await getBrand(slug);
   const [plans, tests] = await Promise.all([getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }), readyTests(brand.id).catch(() => [])]);
   const p = plans.list.find((x) => x.key === key);
-  if (!p) return { error: "That plan’s reason no longer holds — open Campaigns for today’s plans." };
+  if (!p) return { error: "That plan’s reason no longer holds — open Ad Campaigns for today’s plans." };
   // From the studio the brand asks for the ads itself: they are written straight away, and the budget waits for its own yes before anything runs.
   if (p.stage === "suggested" && !asked) return { error: "Approve the plan first — ads are made once you’ve said yes to it." };
   const c = p.c, t = tests.find((x) => x.key === c.signal), brief = await planBrief(brand.id, key);

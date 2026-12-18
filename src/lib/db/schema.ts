@@ -111,7 +111,7 @@ export type Dropship = {
   approvedBy?: string;
   events: DropshipEvent[];
 };
-export type Provider = "shopify" | "meta" | "google"; // google: Search Console, read-only
+export type Provider = "shopify" | "meta" | "google" | "tiktok"; // google: Search Console, read-only. tiktok: TikTok Shop.
 export type ConnectionStatus = "connected" | "choose_account" | "needs_reauth" | "disconnected" | "sample";
 
 export const connections = pgTable(

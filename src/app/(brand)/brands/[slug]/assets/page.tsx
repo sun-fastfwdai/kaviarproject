@@ -9,7 +9,7 @@ import { AssetsView, type AssetRow } from "./view";
 import { read } from "@/lib/seo/run";
 import { IG_KEY, readInstagram, type IgFeed } from "@/lib/meta/instagram";
 
-export const metadata = { title: "Shopify Assets" };
+export const metadata = { title: "Brand Assets" };
 export const maxDuration = 300;
 
 /** Board 07a · every file the brand has: uploads, AI photos from Shoots, ad cards, store photos, clips and full ads. */
@@ -47,7 +47,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/b
   })));
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Shopify Brand", href: `/brands/${slug}/brand` }, { label: "Shopify Assets" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Brand", href: `/brands/${slug}/brand` }, { label: "Brand Assets" }]} />
       <AssetsView slug={slug} brand={brand.name} assets={assets} moving={pending} initial={typeof sp.open === "string" ? sp.open : null}
         insta={ig ? { username: ig.account?.username ?? null, followers: ig.account?.followers ?? null, picture: ig.account?.picture ?? null, problem: ig.problem ?? null, insights: ig.insights, audience: ig.audience, at: ig.at } : null} />
     </>

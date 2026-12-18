@@ -38,8 +38,13 @@ export const RETAIL_FIELDS: { key: string; label: string }[] = [
   { key: "weight", label: "Shipping weight (g)" },
   { key: "shipSpeed", label: "Ship speed" },
   { key: "image", label: "Main image URL" },
-  { key: "images", label: "Additional image URLs" },
+  { key: "images", label: "Additional images" },
 ];
+
+/** Pictures saved on a product, from a linesheet cell or from uploads. Commas, spaces and new lines all separate them. */
+export function imageList(value: string | null | undefined): string[] {
+  return [...new Set((value ?? "").split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
+}
 
 export function retailValue(p: DropshipProduct, key: string): string {
   const sheet = p.sheet ?? {};

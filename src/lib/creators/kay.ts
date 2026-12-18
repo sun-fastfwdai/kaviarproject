@@ -7,6 +7,7 @@ import { playbookFor, type OfferKind } from "./form";
 import { deriveCreatorOps, type ActionKind, type Funnel, type StatusDetail } from "./status";
 import { SEND, type BriefBody, type BriefTerms, type Handle, type SendStatus } from "./types";
 import { snapshotOf, type PostSnapshot } from "../tikhub/read-post";
+import { uniqueVideos } from "./post-url";
 
 const C = schema.kayCampaigns;
 const B = schema.kayCampaignBriefs;
@@ -225,7 +226,7 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
     brief: studio?.brief ?? null,
     uploads: studio?.uploads ?? [],
     posts: people.flatMap((p): KayBoard["posts"] => {
-      const mine = posts.filter((post) => post.ci === p.id && post.url);
+      const mine = uniqueVideos(posts.filter((post) => post.ci === p.id && post.url), (post) => post.url);
       const who = { creator: p.name || p.handle, handle: `@${p.handle}` };
       if (!mine.length) return [{ id: p.id, postId: null, ...who, url: null, stat: null }];
       return mine.map((post) => ({ id: post.id, postId: post.id, ...who, url: post.url, stat: snapshotOf(post.snapshot) }));

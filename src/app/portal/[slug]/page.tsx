@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { requireMember } from "@/lib/auth";
 import { getBrand, getConnections } from "@/lib/queries/brands";
@@ -11,6 +11,8 @@ import { scanRunning, voiceOf } from "@/lib/portal/scan";
 import { ScanOnce } from "./refresh";
 import { RefreshWhile } from "./refresh";
 import { Audience } from "./audience";
+import { ConnectAction } from "@/app/(brand)/brands/[slug]/integrations/connect-ui";
+import { env } from "@/lib/env";
 import { readInstagram } from "@/lib/meta/instagram";
 import "../portal.css";
 
@@ -26,7 +28,9 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   // A brand that just signed up goes through its setup steps first (it can skip to Today any time).
   if (me.brands && brand.portal?.signup && !brand.portal.onboarded) redirect(`/portal/setup/${slug}`);
   const conns = await getConnections(brand.id);
-  const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected";
+  const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected", tiktok = conns.tiktok?.status === "connected";
+  const shopifyReady = env.shopifyConfigured(), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
+  const shopifyScopes = shopifyReady ? env.shopify().scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
   const [c, month, ig] = await Promise.all([counts(brand.id), thisMonth(brand.id, brand.timezone, shopify, meta), meta ? readInstagram(brand.id).catch(() => null) : null]);
   const socials = brand.portal?.socials ?? [];
   const noCost = await missingCosts(brand.id, shopify && c.shopVariants > 0);
@@ -62,7 +66,23 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
         <RefreshWhile on={reading} />
         {brand.website && !scan && <ScanOnce slug={slug} />}
         {q.connected === "shopify" && <div className="notice green">Shopify connected · products are coming in</div>}
-        {typeof q.error === "string" && <div className="notice red">Shopify didn’t connect. Try again.</div>}
+        {q.connected === "meta" && <div className="notice green">Meta Ads connected</div>}
+        {q.connected === "tiktok" && <div className="notice green">TikTok Shop connected</div>}
+        {typeof q.error === "string" && <div className="notice red">That connection didn’t finish. Try again.</div>}
+
+        <div className="card col g12" style={{ padding: 16 }}>
+          <span className="h3">Connections</span>
+          {([
+            ["Shopify", shopify, <ConnectAction key="s" kind="shopify" label={shopify ? "Reconnect" : "Connect"} slug={slug} dark={!shopify} portal shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} reconnect={shopify} />],
+            ["Meta Ads", meta, <ConnectAction key="m" kind="meta" label={meta ? "Reconnect" : "Connect"} slug={slug} dark={!meta} portal ready={metaReady} reconnect={meta} />],
+            ["TikTok Shop", tiktok, tiktok ? <span key="t" className="sm c-green">Connected</span> : tiktokReady ? <a key="t" className="btn sm dark" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&region=US`}>Connect</a> : <span key="t" className="xs i3">App keys not set</span>],
+          ] as [string, boolean, ReactNode][]).map(([name, on, action]) => (
+            <div key={name} className="row between g12" style={{ minHeight: 36 }}>
+              <span className="row g8 sm"><span className={`dot ${on ? "green" : ""}`} />{name}</span>
+              {action}
+            </div>
+          ))}
+        </div>
 
         {month ? <>
           <div className="col g10">

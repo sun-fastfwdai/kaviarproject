@@ -44,6 +44,13 @@ export const env = {
     backfillDays: Number(read("META_BACKFILL_DAYS") ?? 90),
   }),
   shopifyConfigured: () => Boolean(read("SHOPIFY_API_KEY") && read("SHOPIFY_API_SECRET")),
+  tiktokShop: () => ({
+    appKey: need("TIKTOK_SHOP_APP_KEY"),
+    appSecret: need("TIKTOK_SHOP_APP_SECRET"),
+    serviceId: need("TIKTOK_SHOP_SERVICE_ID"),
+    redirectUri: read("TIKTOK_SHOP_OAUTH_REDIRECT_URI") ?? `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/tiktok/shop/callback`,
+  }),
+  tiktokShopConfigured: () => Boolean(read("TIKTOK_SHOP_APP_KEY") && read("TIKTOK_SHOP_APP_SECRET") && read("TIKTOK_SHOP_SERVICE_ID")),
   aiConfigured: () => Boolean(read("ANTHROPIC_API_KEY")),
   // Higgsfield Cloud API key: "<key id>:<key secret>" (or the two halves in HIGGSFIELD_API_KEY_ID / _SECRET).
   higgsfield: () => read("HIGGSFIELD_API") ?? (read("HIGGSFIELD_API_KEY_ID") && read("HIGGSFIELD_API_KEY_SECRET") ? `${read("HIGGSFIELD_API_KEY_ID")}:${read("HIGGSFIELD_API_KEY_SECRET")}` : null),

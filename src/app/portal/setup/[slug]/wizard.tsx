@@ -20,14 +20,14 @@ import { askIris, checkSite, chooseDropship, finishSetup, importFound, keepPhoto
 import { ProfileStep, RetailerIntro, RetailerReview } from "./retailer";
 
 type Source = "shopify" | "website" | "retailer";
-type Props = PortalCtx & { step: number; products: { total: number; top: ProductRow[] }; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "connected" | "error" | null; drop: Dropship | null; sheet: DropshipProduct[] };
+type Props = PortalCtx & { step: number; products: { total: number; top: ProductRow[] }; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "shopify" | "tiktok" | "error" | null; error: string | null; drop: Dropship | null; sheet: DropshipProduct[]; tiktok: { connected: boolean; name: string | null; ready: boolean } };
 
 const STORE_STEPS: [string, string][] = [
-  ["Source", "Shopify or website"], ["Line sheet", "Products, costs and prices"], ["Brand basics", "Name, category, currency"], ["Brand assets", "Logo, brand book, photos"],
+  ["Source", "Shopify or website"], ["TikTok Shop", "Connect the seller account"], ["Line sheet", "Products, costs and prices"], ["Brand basics", "Name, category, currency"], ["Brand assets", "Logo, brand book, photos"],
   ["Brand voice", "Iris studies the brand"], ["Review", "Confirm and start"],
 ];
 const RETAIL_STEPS: [string, string][] = [
-  ["Source", "Online Retail"], ["Brand profile", "Who the brand is"], ["Linesheet", "Products retailers need"], ["Review", "Submit for approval"],
+  ["Source", "Online Retail"], ["TikTok Shop", "Connect the seller account"], ["Brand profile", "Who the brand is"], ["Linesheet", "Products retailers need"], ["Review", "Submit for approval"],
 ];
 const SCOPE_TEXT: Record<string, [string, string]> = {
   read_orders: ["Read orders", "Sales and where each order came from. Never edits orders."],
@@ -80,8 +80,8 @@ export function SetupWizard(p: Props) {
   const has = (k: Step["key"]) => Boolean(p.list.find((s) => s.key === k)?.done);
   const profileDone = Boolean(p.drop?.profile?.legalName && p.drop.profile.contactEmail && p.drop.profile.description && p.drop.profile.categories.length);
   const doneSteps = retail
-    ? [true, profileDone, p.sheet.length > 0, p.drop?.status === "submitted"]
-    : [Boolean(p.shopify.connected || scan?.products.imported || (scan && scan.products.status !== "running")), has("products") && has("costs"), Boolean(p.category || scan?.info.category), has("materials"), has("voice"), false];
+    ? [true, p.tiktok.connected, profileDone, p.sheet.length > 0, p.drop?.status === "submitted"]
+    : [Boolean(p.shopify.connected || scan?.products.imported || (scan && scan.products.status !== "running")), p.tiktok.connected, has("products") && has("costs"), Boolean(p.category || scan?.info.category), has("materials"), has("voice"), false];
 
   return (
     <div className="sheet" style={{ margin: 0 }}>
@@ -137,16 +137,17 @@ export function SetupWizard(p: Props) {
         <section className="scroll" style={{ background: "var(--sheet)" }}>
           <div className="col g20" style={{ maxWidth: 940, margin: "0 auto", padding: "32px 40px" }}>
             {step === 1 && <SourceStep {...p} host={host} />}
+            {step === 2 && <TikTokShopStep {...p} />}
             {retail ? <>
-              {step === 2 && <ProfileStep slug={slug} brand={p.brand} website={p.website} profile={p.drop?.profile} logos={p.files.logos} onDone={() => go(3)} />}
-              {step === 3 && <SheetStep {...p} retail />}
-              {step === 4 && p.drop && <RetailerReview slug={slug} brand={p.brand} website={p.website} drop={p.drop} products={p.sheet} submitted={p.drop.status === "submitted"} profileHref={`/portal/setup/${slug}?step=2`} linesheetHref={`/portal/setup/${slug}?step=3`} />}
+              {step === 3 && <ProfileStep slug={slug} brand={p.brand} website={p.website} profile={p.drop?.profile} logos={p.files.logos} onDone={() => go(4)} />}
+              {step === 4 && <SheetStep {...p} retail />}
+              {step === 5 && p.drop && <RetailerReview slug={slug} brand={p.brand} website={p.website} drop={p.drop} products={p.sheet} submitted={p.drop.status === "submitted"} profileHref={`/portal/setup/${slug}?step=3`} linesheetHref={`/portal/setup/${slug}?step=4`} />}
             </> : <>
-              {step === 2 && <SheetStep {...p} />}
-              {step === 3 && <BasicsStep {...p} onDone={() => go(4)} />}
-              {step === 4 && <AssetsStep {...p} host={host} />}
-              {step === 5 && <VoiceStep {...p} onDone={() => go(6)} />}
-              {step === 6 && <ReviewStep {...p} />}
+              {step === 3 && <SheetStep {...p} />}
+              {step === 4 && <BasicsStep {...p} onDone={() => go(5)} />}
+              {step === 5 && <AssetsStep {...p} host={host} />}
+              {step === 6 && <VoiceStep {...p} onDone={() => go(7)} />}
+              {step === 7 && <ReviewStep {...p} />}
             </>}
           </div>
         </section>
@@ -155,8 +156,8 @@ export function SetupWizard(p: Props) {
       <footer className="row g12" style={{ height: 64, flexShrink: 0, padding: "0 20px", borderTop: "1px solid var(--line)" }}>
         <Footer {...p} host={host} />
         {step > 1 && <Link className="btn" href={`/portal/setup/${slug}?step=${step - 1}`}><Icon name="arrow-l" size={13} />Back</Link>}
-        {retail && step === 2 ? <button className="btn dark" form="retail-profile">Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
-          : !retail && (step === 3 || step === 5) ? <button className="btn dark" form={`step-${step}`}>Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
+        {retail && step === 3 ? <button className="btn dark" form="retail-profile">Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
+          : !retail && (step === 4 || step === 6) ? <button className="btn dark" form={`step-${step}`}>Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
           : step < STEPS.length ? <button className="btn dark" onClick={() => go(step + 1)}>Continue<Icon name="arrow-r" size={13} color="#fff" /></button>
           : retail ? null
           : <button className="btn dark" disabled={leaving} onClick={finish}>{leaving ? "Opening…" : "Open Today"}<Icon name="arrow-r" size={13} color="#fff" /></button>}
@@ -165,14 +166,17 @@ export function SetupWizard(p: Props) {
   );
 }
 
-function Footer({ step, scan, host, shopify, products, noCost, drop }: Props & { host: string | null }) {
+function Footer({ step, scan, host, shopify, products, noCost, drop, tiktok }: Props & { host: string | null }) {
   const running = scan && [scan.info, scan.products, scan.photos, scan.voice].some((x) => x?.status === "running");
+  const shopLine = tiktok.connected ? `${tiktok.name ?? "TikTok Shop"} is connected.` : "Connect the TikTok Shop seller account, or continue and do it later.";
   if (drop?.program === "online-retailer") {
     if (step === 1) return <Says>Online Retail is where your catalog goes to stores. Kaviar reviews it before anything goes live.</Says>;
-    if (step === 2) return <Says>Retailers need the legal name, a contact, and what you sell.</Says>;
-    if (step === 3) return <Says>One row per product. Prices, images, case pack, MOQ, and lead time are what reviewers look for.</Says>;
+    if (step === 2) return <Says>{shopLine}</Says>;
+    if (step === 3) return <Says>Retailers need the legal name, a contact, and what you sell.</Says>;
+    if (step === 4) return <Says>One row per product. Prices, images, case pack, MOQ, and lead time are what reviewers look for.</Says>;
     return <Says>{drop.status === "submitted" ? "This is with Kaviar. You can still update it." : "Submit when the profile and at least one product are in."}</Says>;
   }
+  if (step === 2) return <Says>{shopLine}</Says>;
   if (step === 1) {
     if (shopify.connected) return <Says>Shopify is connected. Products, stock and orders keep coming in by themselves.</Says>;
     if (running) return <Says>I’m checking {host} — products, photos, voice and socials. It takes about a minute.</Says>;
@@ -180,12 +184,12 @@ function Footer({ step, scan, host, shopify, products, noCost, drop }: Props & {
     if (scan?.products.imported) return <Says>Your products are in. Next, the basics.</Says>;
     if (scan?.products.count) return <Says>I found {plural(scan.products.count, "product")} on {host}. Import them, or upload a line sheet with your costs.</Says>;
     if (scan?.products.brands?.length) return <Says>{host} lists brands, not products — next, your line sheet.</Says>;
-    return <Says>Pick where you sell. Your line sheet comes next.</Says>;
+    return <Says>Pick where you sell. TikTok Shop is next.</Says>;
   }
-  if (step === 2) return <Says>{products.total ? (noCost.length ? `${plural(noCost.length, "product")} still need a cost — profit needs it.` : "Products and costs are in.") : "Send me your line sheet — I map SKUs, costs and prices."}</Says>;
-  if (step === 3) return <Says>I filled these in from {host ?? "what you told me"}. Change anything that’s off.</Says>;
-  if (step === 4) return <Says>Logos and photos go into your ads. I brought in what I found — replace anything.</Says>;
-  if (step === 5) return <Says who="Iris" kind="analyst">I drafted this from your website, products and socials. Your words win — edit anything.</Says>;
+  if (step === 3) return <Says>{products.total ? (noCost.length ? `${plural(noCost.length, "product")} still need a cost — profit needs it.` : "Products and costs are in.") : "Send me your line sheet — I map SKUs, costs and prices."}</Says>;
+  if (step === 4) return <Says>I filled these in from {host ?? "what you told me"}. Change anything that’s off.</Says>;
+  if (step === 5) return <Says>Logos and photos go into your ads. I brought in what I found — replace anything.</Says>;
+  if (step === 6) return <Says who="Iris" kind="analyst">I drafted this from your website, products and socials. Your words win — edit anything.</Says>;
   return <Says>That’s the setup. Anything left stays on Today, one tap away.</Says>;
 }
 
@@ -213,7 +217,7 @@ function SourceStep(p: Props & { host: string | null }) {
         <h1 className="h1">Where does {p.brand} sell today?</h1>
         <p className="lead">{source === "retailer" ? "Sell through online retailers. Kaviar reviews the catalog first." : host ? `Cleo checked ${host} and picked the likely one.` : "Shopify, your website, or online retailers."}</p>
       </div>
-      {p.notice === "connected" && <div className="notice green">Shopify connected · products are coming in</div>}
+      {p.notice === "shopify" && <div className="notice green">Shopify connected · products are coming in</div>}
       {p.notice === "error" && <div className="notice red">Shopify didn’t connect. Try again.</div>}
       <div className="row g12 stretch" style={{ flexWrap: "wrap" }}>
         <Choice on={source === "shopify"} found={detected === "shopify" ? (p.shopify.connected ? "Connected" : "Detected") : null} onClick={() => pick("shopify")} icon={<ShopifyLogo size={20} />} title="Connect Shopify store"
@@ -272,6 +276,49 @@ function ShopifyPanel({ slug, shopify, scan, host }: Props & { host: string | nu
     <span className="xs i3">Your store’s website, or the name before .myshopify.com from Shopify admin → Settings → Domains.</span>
     <div className="row g8">{shop.trim() ? <a className="btn dark" href={url}><ShopifyLogo size={14} />Connect Shopify</a> : <button className="btn dark" disabled><ShopifyLogo size={14} />Connect Shopify</button>}</div>
   </>;
+}
+
+const TIKTOK_ERRORS: Record<string, string> = {
+  state: "That connection link expired. Try again from this page.",
+  denied: "TikTok Shop access was not granted.",
+  token: "TikTok Shop didn’t finish connecting. Try again.",
+  no_shop: "That TikTok login has no shop to connect.",
+  config: "TikTok Shop isn’t switched on for this Kaviar yet.",
+  shop: "That brand couldn’t be connected.",
+};
+
+/** Step 2 on every setup path: the seller connects TikTok Shop, then the rest of onboarding continues. */
+function TikTokShopStep({ slug, brand, tiktok, notice, error }: Props) {
+  const [region, setRegion] = useState("US");
+  const url = `/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&portal=setup&region=${region}`;
+  return (
+    <>
+      <div className="col g8">
+        <span className="eyebrow">Step 2 · TikTok Shop</span>
+        <h1 className="h1">Connect TikTok Shop</h1>
+        <p className="lead">If {brand} sells on TikTok Shop, connect the seller account. You can continue without it and connect later.</p>
+      </div>
+      {notice === "tiktok" && <div className="notice green">TikTok Shop connected</div>}
+      {notice === "error" && error && <div className="notice red">{TIKTOK_ERRORS[error] ?? "TikTok Shop didn’t connect. Try again."}</div>}
+      <div className="card col g12" style={{ padding: 18, maxWidth: 560 }}>
+        {tiktok.connected ? (
+          <div className="col g4" style={{ padding: "12px 14px", borderRadius: 10, background: "var(--green-bg)", border: "1px solid #D3EBDD" }}>
+            <span className="row g8 sm w5 c-green"><Icon name="check-circle" size={15} weight="fill" color="#1F8A5B" />Connected to {tiktok.name ?? "TikTok Shop"}</span>
+            <span className="xs i2" style={{ paddingLeft: 24 }}>The seller account stays on this brand.</span>
+          </div>
+        ) : <>
+          <label className="col g6">
+            <span className="label">Shop region</span>
+            <div className="seg" role="tablist" aria-label="Shop region">
+              {[["US", "United States"], ["GLOBAL", "Everywhere else"]].map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={region === k} className={`o${region === k ? " on" : ""}`} onClick={() => setRegion(k)}>{label}</button>)}
+            </div>
+          </label>
+          <span className="xs i3">You’ll approve Kaviar in TikTok Shop, then come back to this step.</span>
+          {tiktok.ready ? <a className="btn dark" href={url} style={{ alignSelf: "flex-start" }}>Connect TikTok Shop</a> : <span className="sm i3">TikTok Shop isn’t switched on for this Kaviar yet. Continue, and connect it when it is.</span>}
+        </>}
+      </div>
+    </>
+  );
 }
 
 /** The website on the left, empty; a line sheet on the right with pictures, names and prices — where the products come from instead. */
@@ -354,7 +401,7 @@ function WebsitePanel(p: Props & { host: string | null }) {
         <Empty art={<SiteToSheetArt host={host} />}
           title={pr.brands?.length ? `${host} lists ${plural(pr.brands.length, "brand")}, not products` : `No products on ${host}`}
           sub={pr.brands?.length ? <span className="row g6" style={{ flexWrap: "wrap", justifyContent: "center" }}>{pr.brands.slice(0, 8).map((b) => tag(b))}</span> : "Your line sheet brings them in — pictures, costs and prices."}>
-          <Link className="btn dark" href={`/portal/setup/${slug}?step=2`}>Next: line sheet<Icon name="arrow-r" size={13} color="#fff" /></Link>
+          <Link className="btn dark" href={`/portal/setup/${slug}?step=3`}>Next: line sheet<Icon name="arrow-r" size={13} color="#fff" /></Link>
         </Empty>
       )}
     {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
@@ -365,7 +412,7 @@ function SheetStep(p: Props & { retail?: boolean }) {
   const [sheet, setSheet] = useState(false);
   const [costs, setCosts] = useState(false);
   return <>
-    <div className="col g8"><span className="eyebrow">{p.retail ? "Step 3 · Linesheet" : "Step 2 · Line sheet"}</span><h1 className="h1">{p.retail ? "Products retailers need" : "Products, costs and prices"}</h1>
+    <div className="col g8"><span className="eyebrow">{p.retail ? "Step 4 · Linesheet" : "Step 3 · Line sheet"}</span><h1 className="h1">{p.retail ? "Products retailers need" : "Products, costs and prices"}</h1>
       {p.retail && <p className="lead">Download the template or upload the sheet you already use. Kaviar maps the columns before anything is saved.</p>}</div>
     <div className="card" style={{ flexDirection: "row", alignItems: "stretch" }}>
       <div className="col g12 fill" style={{ padding: 18, minWidth: 0 }}><SheetPanel {...p} onSheet={() => setSheet(true)} onCosts={() => setCosts(true)} /></div>
@@ -426,8 +473,8 @@ function BasicsStep(p: Props & { onDone: () => void }) {
     </label>
   );
   return (
-    <form id="step-3" className="col g20" onSubmit={(e) => { e.preventDefault(); setErr(null); start(async () => { const r = await saveBasics(p.slug, v); if (r.error) setErr(r.error); else p.onDone(); }); }}>
-      <div className="col g8"><span className="eyebrow">Step 3 · Brand basics</span><h1 className="h1">The basics</h1></div>
+    <form id="step-4" className="col g20" onSubmit={(e) => { e.preventDefault(); setErr(null); start(async () => { const r = await saveBasics(p.slug, v); if (r.error) setErr(r.error); else p.onDone(); }); }}>
+      <div className="col g8"><span className="eyebrow">Step 4 · Brand basics</span><h1 className="h1">The basics</h1></div>
       <div className="card col g14" style={{ padding: 20 }}>
         <div className="row g14 stretch"><div className="fill">{field("name", "Brand name")}</div><div className="fill">{field("category", "Category", "Skincare")}</div></div>
         <div className="row g14 stretch"><div className="fill">{field("website", "Website", "brand.com")}</div><div style={{ width: 200 }}>{field("currency", "Currency", "USD")}</div></div>
@@ -447,7 +494,7 @@ function AssetsStep(p: Props & { host: string | null }) {
   const [err, setErr] = useState<string | null>(null);
   const ph = p.scan?.photos;
   return <>
-    <div className="col g8"><span className="eyebrow">Step 4 · Brand assets</span><h1 className="h1">Logo, brand book and photos</h1></div>
+    <div className="col g8"><span className="eyebrow">Step 5 · Brand assets</span><h1 className="h1">Logo, brand book and photos</h1></div>
     {ph && ph.status === "running" && <div className="card" style={{ padding: 18 }}><Spin>Cleo is picking product photos from {p.host}…</Spin></div>}
     {ph && ph.urls.length > 0 && !ph.kept && (
       <div className="card col g12" style={{ padding: 18 }}>
@@ -503,8 +550,8 @@ function VoiceStep(p: Props & { onDone: () => void }) {
   if (p.voice && p.voice !== seen) { setSeen(p.voice); if (!Object.values(v).some(Boolean)) setV(p.voice); }
   const wait = drafting || (reading && !Object.values(v).some(Boolean));
   return (
-    <form id="step-5" className="col g20" onSubmit={(e) => { e.preventDefault(); setErr(null); start(async () => { const r = await saveVoice(p.slug, v); if (r.error) setErr(r.error); else p.onDone(); }); }}>
-      <div className="col g8"><span className="eyebrow">Step 5 · Brand voice</span><h1 className="h1">How {p.brand} speaks</h1></div>
+    <form id="step-6" className="col g20" onSubmit={(e) => { e.preventDefault(); setErr(null); start(async () => { const r = await saveVoice(p.slug, v); if (r.error) setErr(r.error); else p.onDone(); }); }}>
+      <div className="col g8"><span className="eyebrow">Step 6 · Brand voice</span><h1 className="h1">How {p.brand} speaks</h1></div>
       <div className="card col g14" style={{ padding: 20 }}>
         <div className="row g8 xs i3"><AgentFace kind="analyst" size={16} />
           <span className="fill">{wait ? "Iris is reading your website, products, socials and brand book…" : from ? `Drafted by Iris from your ${from.join(", ")} · edit anything` : p.voice ? "Iris’s draft · edit anything" : "Write it, or ask Iris"}</span>
@@ -527,9 +574,9 @@ function VoiceStep(p: Props & { onDone: () => void }) {
 // ---------------------------------------------------------------- 6 · Review
 
 function ReviewStep(p: Props) {
-  const stepOf: Partial<Record<Step["key"], number>> = { products: 2, costs: 2, voice: 5, materials: 4, socials: 4 };
+  const stepOf: Partial<Record<Step["key"], number>> = { products: 3, costs: 3, voice: 6, materials: 5, socials: 5 };
   return <>
-    <div className="col g8"><span className="eyebrow">Step 6 · Review</span><h1 className="h1">{p.brand} is ready</h1>
+    <div className="col g8"><span className="eyebrow">Step 7 · Review</span><h1 className="h1">{p.brand} is ready</h1>
       <p className="lead">{p.list.filter((s) => s.done).length} of {p.list.length} done. The rest stays on Today.</p></div>
     <div className="card">
       {p.list.map((s) => (

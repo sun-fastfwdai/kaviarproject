@@ -19,7 +19,7 @@ export default async function PlanPage({ params }: PageProps<"/brands/[slug]/cam
   const site = (conns.shopify?.details as { primaryHost?: string } | undefined)?.primaryHost?.replace(/^www\./, "") ?? null;
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Campaigns", href: `/brands/${slug}/campaigns` }, { label: plan.title }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Ad Campaigns", href: `/brands/${slug}/campaigns` }, { label: plan.title }]} />
       <PlanView slug={slug} currency={plans.currency} plan={plan} ads={x.ads} results={x.results} adStats={x.adStats} made={x.made} changes={x.pilot.changes} variants={x.variants} ct={{ ready: ctReady(), editor: Boolean(ctReady() && ctToken()) }} brand={brand.name} site={site} />
     </>
   );

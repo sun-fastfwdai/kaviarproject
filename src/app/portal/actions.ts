@@ -7,19 +7,20 @@ import { hashPassword, sha256, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession, getMember } from "@/lib/auth";
 import { toUrl } from "@/lib/ai/site";
 import { newBrand } from "@/lib/portal/new-brand";
+import { usernameOf } from "@/lib/username";
 
 export type PortalState = { error?: string; ok?: boolean; email?: string; name?: string; brand?: string; website?: string; other?: "agency"; at?: number } | undefined;
 
-const Login = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) });
+const Login = z.object({ email: z.string().trim().toLowerCase().min(1).max(80), password: z.string().min(1) });
 
-/** The brand portal's own sign-in: brand accounts only. */
+/** The brand portal's own sign-in: brand accounts only. The field is a username; older accounts can still type the email they were given. */
 export async function portalLogin(_: PortalState, form: FormData): Promise<PortalState> {
   const p = Login.safeParse(Object.fromEntries(form));
-  if (!p.success) return { at: Date.now(), error: "Enter your email and password.", email: String(form.get("email") ?? "") };
+  if (!p.success) return { at: Date.now(), error: "Enter your username and password.", email: String(form.get("email") ?? "") };
   const [m] = await db.select().from(schema.members).where(eq(schema.members.email, p.data.email)).limit(1);
-  if (!m || !m.passwordHash || !(await verifyPassword(p.data.password, m.passwordHash))) return { at: Date.now(), error: m && !m.passwordHash ? "This account signs in with Google." : "That email and password don’t match.", email: p.data.email };
+  if (!m || !m.passwordHash || !(await verifyPassword(p.data.password, m.passwordHash))) return { at: Date.now(), error: m && !m.passwordHash ? "This account signs in with Google." : "That username and password don’t match.", email: p.data.email };
   if (m.role === "agency") return { at: Date.now(), error: "This is an agency account.", email: p.data.email, other: "agency" };
-  if (m.role !== "brand") return { at: Date.now(), error: "That email and password don’t match.", email: p.data.email };
+  if (m.role !== "brand") return { at: Date.now(), error: "That username and password don’t match.", email: p.data.email };
   await createSession(m.id);
   redirect("/portal");
 }
@@ -74,27 +75,37 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
 
 const BrandLogin = z.object({
   slug: z.string().trim().min(1),
-  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  username: z.string().trim().min(1, "Add a username").max(80),
   password: z.string().min(10, "Use at least 10 characters"),
 });
 
-/** The team sets the email and password this brand uses on the brand portal. */
+/** The team sets the username and password this brand uses on the brand portal. The username is what they type to sign in. */
 export async function setBrandLogin(_: PortalState, form: FormData): Promise<PortalState> {
   const me = await getMember();
   if (!me || me.brands) return { at: Date.now(), error: "Only the Kaviar team can set a brand login." };
   const p = BrandLogin.safeParse(Object.fromEntries(form));
-  if (!p.success) return { at: Date.now(), error: p.error.issues[0]?.message ?? "Check the form.", email: String(form.get("email") ?? "") };
+  const typed = String(form.get("username") ?? "").trim().toLowerCase();
+  if (!p.success) return { at: Date.now(), error: p.error.issues[0]?.message ?? "Check the form.", email: typed };
   const [brand] = await db.select({ id: schema.brands.id, name: schema.brands.name }).from(schema.brands).where(eq(schema.brands.slug, p.data.slug)).limit(1);
-  if (!brand) return { at: Date.now(), error: "That brand is gone.", email: p.data.email };
+  if (!brand) return { at: Date.now(), error: "That brand is gone.", email: typed };
+  const [current] = await db.select({ id: schema.members.id, email: schema.members.email }).from(schema.memberBrands)
+    .innerJoin(schema.members, eq(schema.members.id, schema.memberBrands.memberId))
+    .where(and(eq(schema.memberBrands.brandId, brand.id), eq(schema.members.role, "brand"))).limit(1);
+  const username = usernameOf(typed);
+  const keep = current && typed === current.email.toLowerCase();
+  if (!username && !keep) return { at: Date.now(), error: typed.includes("@") ? "Use a username, not an email." : "Use a username: letters, numbers, dots or dashes.", email: typed };
+  const login = username ?? current!.email;
   const passwordHash = await hashPassword(p.data.password);
-  const [existing] = await db.select({ id: schema.members.id, role: schema.members.role }).from(schema.members).where(eq(schema.members.email, p.data.email)).limit(1);
-  if (existing && existing.role !== "brand") return { at: Date.now(), error: "That email already belongs to a team or agency account.", email: p.data.email };
-  const memberId = existing
-    ? existing.id
-    : (await db.insert(schema.members).values({ email: p.data.email, name: brand.name, role: "brand", passwordHash }).returning({ id: schema.members.id }))[0].id;
-  if (existing) await db.update(schema.members).set({ passwordHash }).where(eq(schema.members.id, existing.id));
+  const [taken] = await db.select({ id: schema.members.id, role: schema.members.role }).from(schema.members).where(eq(schema.members.email, login)).limit(1);
+  if (taken && (!current || taken.id !== current.id)) return { at: Date.now(), error: "That username is already used.", email: typed };
+  const memberId = taken
+    ? taken.id
+    : current
+      ? current.id
+      : (await db.insert(schema.members).values({ email: login, name: brand.name, role: "brand", passwordHash }).returning({ id: schema.members.id }))[0].id;
+  if (taken || current) await db.update(schema.members).set({ email: login, passwordHash }).where(eq(schema.members.id, memberId));
   await db.insert(schema.memberBrands).values({ memberId, brandId: brand.id }).onConflictDoNothing();
-  return { at: Date.now(), ok: true, email: p.data.email };
+  return { at: Date.now(), ok: true, email: login };
 }
 
 export async function portalSignOut() {
