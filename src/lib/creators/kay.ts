@@ -224,7 +224,7 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
     }),
     brief: studio?.brief ?? null,
     uploads: studio?.uploads ?? [],
-    posts: people.flatMap((p) => {
+    posts: people.flatMap((p): KayBoard["posts"] => {
       const mine = posts.filter((post) => post.ci === p.id && post.url);
       const who = { creator: p.name || p.handle, handle: `@${p.handle}` };
       if (!mine.length) return [{ id: p.id, postId: null, ...who, url: null, stat: null }];
