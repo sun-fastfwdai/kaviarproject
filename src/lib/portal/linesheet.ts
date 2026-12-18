@@ -275,7 +275,8 @@ export function bestTab(tabs: Tab[]): Tab | null {
 /** Reads any line sheet into a table and a first mapping. In a workbook, the product tab is found; `tab` picks another. */
 export async function readLineSheet(name: string, mime: string, buf: Buffer, opts: { currency: string; tab?: string | null }): Promise<SheetRead> {
   const ext = name.toLowerCase().split(".").pop() ?? "";
-  let grid: Grid | null = null, headerKnown = false, tab: string | null = null, tabs: string[] = [];
+  const headerKnown = false;
+  let grid: Grid | null = null, tab: string | null = null, tabs: string[] = [];
   try {
     if (ext === "pdf" || mime === "application/pdf" || IMAGE.test(mime) || /^(png|jpe?g|webp|gif|json)$/.test(ext)) return { error: STANDARD_MISS };
     else if (ext === "xlsx" || mime.includes("spreadsheetml") || buf.subarray(0, 2).toString() === "PK") {

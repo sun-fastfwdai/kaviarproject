@@ -39,7 +39,9 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
   const [platform, setPlatform] = useState("");
   const [campaign, setCampaign] = useState("");
   const started = useRef(false);
-  useEffect(() => { setRows(posts); }, [posts]);
+  // New posts from the server replace the rows (set during render, not in an effect).
+  const [given, setGiven] = useState(posts);
+  if (posts !== given) { setGiven(posts); setRows(posts); }
 
   const run = async (ids: string[]) => {
     if (!ids.length) return;
@@ -63,7 +65,7 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
     const missing = posts.filter((p) => p.postId && p.url && !p.stat).map((p) => p.postId as string);
     if (!missing.length) return;
     started.current = true;
-    void run(missing);
+    void Promise.resolve().then(() => run(missing));
     // The first paint starts the read for posts that have never been fetched.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
