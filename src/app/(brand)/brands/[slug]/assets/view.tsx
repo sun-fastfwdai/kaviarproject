@@ -38,12 +38,12 @@ const GENDER: Record<string, string> = { F: "Women", M: "Men", U: "Unknown" };
 const top = (s: Split | undefined, name = (x: string) => x) => (s?.length ? `${name(s[0].key)} ${pc(s[0].share)}` : null);
 
 /** Who follows the brand and who engaged this month, in one line each: the biggest group of each kind. */
-function Audience({ i, slug, busy, onRefresh }: { i: Insta; slug: string; busy: boolean; onRefresh: () => void }) {
+function Audience({ i, slug, busy, onRefresh, portal }: { i: Insta; slug: string; busy: boolean; onRefresh: () => void; portal: boolean }) {
   const line = (label: string, a: IgAudience["followers"] | undefined) => {
     const parts = [top(a?.gender, (x) => GENDER[x] ?? x), a?.age?.[0] ? `${a.age[0].key} ${pc(a.age[0].share)}` : null, top(a?.country), top(a?.city)].filter(Boolean);
     return parts.length ? <div className="row g8" style={{ flexWrap: "wrap" }}><span className="xs i3" style={{ width: 120 }}>{label}</span><span className="xs i1">{parts.join(" · ")}</span></div> : null;
   };
-  const fix = i.problem === "meta" ? { text: "Connect Meta to bring in the brand’s Instagram", href: `/brands/${slug}/integrations`, cta: "Connect Meta" }
+  const fix = i.problem === "meta" ? { text: "Connect Meta to bring in the brand’s Instagram", href: portal ? `/api/meta/connect?brand=${slug}&portal=1` : `/brands/${slug}/integrations`, cta: "Connect Meta" }
     : i.problem === "account" ? { text: "No Instagram account is linked to the brand’s Facebook Page or ad account", href: "https://business.facebook.com/settings", cta: "Link it in Meta" }
     : i.problem === "permission" ? { text: "Meta hasn’t let Kaviar read Instagram yet", href: `/api/meta/connect?brand=${slug}`, cta: "Reconnect Meta" } : null;
   return (
@@ -57,7 +57,7 @@ function Audience({ i, slug, busy, onRefresh }: { i: Insta; slug: string; busy: 
       {fix && <span className="xs c-amber">{fix.text}</span>}
       {line("Followers", i.audience?.followers)}
       {line("Engaged this month", i.audience?.engaged)}
-      {!fix && !i.insights && <span className="xs i3">Reach, saves and who follows come with Instagram’s insights — <a className="lnk" href={`/api/meta/connect?brand=${slug}`}>reconnect Meta</a> and allow them.</span>}
+      {!fix && !i.insights && <span className="xs i3">Reach, saves and who follows come with Instagram’s insights — <a className="lnk" href={`/api/meta/connect?brand=${slug}${portal ? "&portal=1" : ""}`}>reconnect Meta</a> and allow them.</span>}
     </div>
   );
 }
@@ -76,7 +76,7 @@ function Thumb({ a }: { a: AssetRow }) {
 }
 
 /** Board 07a · Brand assets: every file in one place — filter, preview, download. */
-export function AssetsView({ slug, brand, assets, initial, moving = 0, insta }: { slug: string; brand: string; assets: AssetRow[]; initial: string | null; moving?: number; insta?: Insta | null }) {
+export function AssetsView({ slug, brand, assets, initial, moving = 0, insta, portal = false }: { slug: string; brand: string; assets: AssetRow[]; initial: string | null; moving?: number; insta?: Insta | null; portal?: boolean }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -110,7 +110,7 @@ export function AssetsView({ slug, brand, assets, initial, moving = 0, insta }: 
           {moving > 0 && <span className="row g6 xs i3"><Icon name="spinner" size={12} className="spin" />Moving {moving} older file{moving === 1 ? "" : "s"} to storage</span>}
           <span className="xs i3">{shown.length} shown · newest first</span>
         </div>
-        {cat === "instagram" && insta && <Audience i={insta} slug={slug} busy={busy} onRefresh={() => start(async () => { const r = await refreshInstagram(slug); setNote(r.error ? { text: r.error, bad: true } : null); router.refresh(); })} />}
+        {cat === "instagram" && insta && <Audience i={insta} slug={slug} portal={portal} busy={busy} onRefresh={() => start(async () => { const r = await refreshInstagram(slug); setNote(r.error ? { text: r.error, bad: true } : null); router.refresh(); })} />}
         {note && <span className={`xs ${note.bad ? "c-amber" : "i2"}`}>{note.text}</span>}
         {shown.length ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 14 }}>

@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { loadBrandAssets } from "@/lib/assets/library";
+import { AssetsView } from "@/app/(brand)/brands/[slug]/assets/view";
 import Link from "next/link";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -18,7 +20,8 @@ import { SocialMark } from "../social-mark";
 import { thumbOf } from "@/lib/portal/items";
 import { EditProduct } from "../product-edit";
 
-export const metadata = { title: "Brand assets" };
+export const metadata = { title: "Brand Assets" };
+export const instant = false;
 
 const A = schema.brandAssets;
 const KIND: Record<string, [string, IconName]> = { logo: ["Logo", "palette"], guidelines: ["Brand book", "file"], deck: ["Deck", "file"], imagery: ["Photo", "image"], video: ["Video", "video"], linesheet: ["Line sheet", "rows"] };
@@ -154,6 +157,13 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
   );
 }
 
-export default function PortalAssets({ params, searchParams }: PageProps<"/portal/[slug]/assets">) {
-  return <Suspense fallback={<div className="scroll"><div className="col g16" style={{ padding: 32 }}><div className="skel" style={{ height: 40, width: 240 }} /><div className="skel" style={{ height: 320 }} /></div></div>}><Assets params={params} searchParams={searchParams} /></Suspense>;
+export default async function PortalAssets({ params, searchParams }: PageProps<"/portal/[slug]/assets">) {
+  const sp = await searchParams;
+  const tab = sp.tab;
+  if (tab === "products" || tab === "files" || tab === "socials") {
+    return <Suspense fallback={<div className="scroll"><div className="col g16" style={{ padding: 32 }}><div className="skel" style={{ height: 40, width: 240 }} /><div className="skel" style={{ height: 320 }} /></div></div>}><Assets params={params} searchParams={searchParams} /></Suspense>;
+  }
+  const { slug } = await params;
+  const loaded = await loadBrandAssets(slug);
+  return <AssetsView slug={slug} brand={loaded.name} assets={loaded.assets} moving={loaded.moving} initial={typeof sp.open === "string" ? sp.open : null} insta={loaded.insta} portal />;
 }

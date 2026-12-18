@@ -265,7 +265,7 @@ function ShopifyPanel({ slug, shopify, scan, host }: Props & { host: string | nu
   if (shopify.connected) return (
     <div className="col g4" style={{ padding: "12px 14px", borderRadius: 10, background: "var(--green-bg)", border: "1px solid #D3EBDD" }}>
       <span className="row g8 sm w5 c-green"><Icon name="check-circle" size={15} weight="fill" color="#1F8A5B" />Connected to {shopify.shop}</span>
-      <span className="xs i2" style={{ paddingLeft: 24 }}>{shopify.products ? `${plural(shopify.products, "product")} synced so far` : "Products are syncing now"} · <Link className="lnk" href={`/portal/${slug}/assets`}>See products</Link></span>
+      <span className="xs i2" style={{ paddingLeft: 24 }}>{shopify.products ? `${plural(shopify.products, "product")} synced so far` : "Products are syncing now"} · <Link className="lnk" href={`/portal/${slug}/assets?tab=products`}>See products</Link></span>
     </div>
   );
   return <>
@@ -382,7 +382,7 @@ function WebsitePanel(p: Props & { host: string | null }) {
   const pr = scan.products;
   return <>
     {pr.status === "running" ? <Empty art={<SiteToSheetArt host={host} />} title={`Reading ${host}`} sub={<span className="row g6"><Icon name="spinner" size={13} className="spin" />Cleo is looking for products, prices and photos</span>} />
-      : pr.imported ? <div className="notice green">{plural(pr.imported, "product")} imported from {host} · <Link className="lnk" href={`/portal/${slug}/assets`}>See products</Link></div>
+      : pr.imported ? <div className="notice green">{plural(pr.imported, "product")} imported from {host} · <Link className="lnk" href={`/portal/${slug}/assets?tab=products`}>See products</Link></div>
       : pr.count ? <>
         <span className="sm w5 i1">{plural(pr.count, "product")} found on {host}</span>
         <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
@@ -449,7 +449,7 @@ function SheetPanel(p: Props & { onSheet: () => void; onCosts: () => void }) {
           <EditProduct slug={slug} currency={p.currency} row={r} />
         </div>
       ))}
-      {products.total > products.top.length && <Link className="row g6 xs lnk" href={`/portal/${slug}/assets`} style={{ padding: "7px 12px", borderTop: "1px solid var(--line)" }}>See all {plural(products.total, "product")}<Icon name="arrow-r" size={11} /></Link>}
+      {products.total > products.top.length && <Link className="row g6 xs lnk" href={`/portal/${slug}/assets?tab=products`} style={{ padding: "7px 12px", borderTop: "1px solid var(--line)" }}>See all {plural(products.total, "product")}<Icon name="arrow-r" size={11} /></Link>}
     </div>
     <div className="row g8">
       <button className="btn dark" onClick={p.onSheet}><Icon name="upload" size={13} color="#fff" />Upload a line sheet</button>

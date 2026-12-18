@@ -11,6 +11,7 @@ export async function refreshCustomerReviews(slug: string): Promise<{ reviews: C
   try {
     const saved = await gatherReviews(brand.id);
     revalidatePath(`/brands/${slug}/reviews`);
+    revalidatePath(`/portal/${slug}/reviews`);
     return { reviews: saved.reviews, at: saved.at };
   } catch (e) {
     return { reviews: [], at: null, error: e instanceof Error ? e.message : "Couldn’t read reviews." };

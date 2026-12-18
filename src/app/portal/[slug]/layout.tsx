@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { requireMember } from "@/lib/auth";
 import { brandThumb, getBrand } from "@/lib/queries/brands";
 import { BrandThumb, SideSkeleton, Wordmark } from "@/components/shell/parts";
-import { NavFold, NavLink } from "@/components/shell/nav-link";
+import { NavFold, NavGroup, NavLink } from "@/components/shell/nav-link";
 import { ViewSwitch } from "@/components/shell/view-nav";
 import { Icon } from "@/components/icon";
 import { openOnlineOrderCount } from "@/lib/portal/dropship-data";
@@ -30,6 +30,11 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
       <nav className="nav">
         {me.role === "agency" && <NavLink href="/agency" exact icon={<Icon name="arrow-l" />} label="All brands" />}
         <NavLink href={base} exact icon={<Icon name="lightning" />} label="Today" />
+        <NavGroup href={`${base}/brand`} match={[`${base}/brand`, `${base}/assets`, `${base}/reviews`]} icon={<Icon name="swatches" />} label="Brand">
+          <NavLink href={`${base}/brand`} label="Brand" />
+          <NavLink href={`${base}/assets`} label="Brand Assets" />
+          <NavLink href={`${base}/reviews`} label="Customer Reviews" />
+        </NavGroup>
         <NavLink href={`${base}/creators`} icon={<Icon name="video" />} label="UGC" />
         {live && (
           <NavFold icon={<Icon name="user" />} label="My Brand" match={[`${base}/profile`, `${base}/linesheet`]}>
@@ -50,7 +55,6 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
           <NavLink href={`${base}/billing`} icon={<Icon name="receipt" />} label="Billing" />
           <NavLink href={`${base}/analytics`} icon={<Icon name="chart-bar" />} label="Analytics" />
         </>}
-        <NavLink href={`${base}/assets`} icon={<Icon name="swatches" />} label="Brand assets" />
         <NavLink href={`${base}/account`} icon={<Icon name="user" />} label="Account" />
       </nav>
       <div className="side-foot">

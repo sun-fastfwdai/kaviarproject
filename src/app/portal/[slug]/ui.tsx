@@ -63,7 +63,7 @@ export function Setup({ steps, ...ctx }: Ctx & { steps: Step[] }) {
       </> };
       return { status: `No products found on ${host} · Shopify, line sheet or website`, actions: null };
     }
-    if (s.key === "products" && s.done && scan.products.imported) return { status: <>{s.status} · <Link className="lnk" href={assets}>See products</Link></>, actions: null };
+    if (s.key === "products" && s.done && scan.products.imported) return { status: <>{s.status} · <Link className="lnk" href={`${assets}?tab=products`}>See products</Link></>, actions: null };
     if (s.key === "voice" && !s.done && scan.voice?.status === "running") return { status: spin(`Iris is reading ${host}`), actions: null };
     if (s.key === "materials" && !ctx.files.photos && scan.photos.urls.length && !scan.photos.kept) return { status: `${plural(scan.photos.urls.length, "product photo")} found on ${host}`, actions: <>
       <button className="btn sm" onClick={() => setOpen("materials")}>Upload</button>
@@ -316,7 +316,7 @@ function ShopifyConnect({ slug, shopify, onBack, onClose }: Ctx & { onBack?: () 
         <div className="col g10">
           <div className="row g8"><Icon name="check-circle" size={18} weight="fill" color="var(--green)" /><span className="sm w5 i1">{shopify.shop}</span></div>
           <span className="sm i2">{plural(shopify.products, "product")} · syncs by itself</span>
-          <Link href={`/portal/${slug}/assets`} className="lnk sm w5" onClick={onClose}>See products →</Link>
+          <Link href={`/portal/${slug}/assets?tab=products`} className="lnk sm w5" onClick={onClose}>See products →</Link>
         </div>
       ) : (
         <form className="col g8" onSubmit={(e) => { e.preventDefault(); go(); }}>
@@ -383,7 +383,7 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
 
   if (saved != null) return (
     <Modal icon={<Icon name="rows" size={17} />} title="Line sheet saved" onClose={onClose}
-      footer={<><span className="fill" /><Link href={`/portal/${slug}/assets`} className="btn" onClick={onClose}>See products</Link><button className="btn dark" onClick={onClose}>Done</button></>}>
+      footer={<><span className="fill" /><Link href={`/portal/${slug}/assets?tab=products`} className="btn" onClick={onClose}>See products</Link><button className="btn dark" onClick={onClose}>Done</button></>}>
       <div className="row g10"><Icon name="check-circle" size={22} weight="fill" color="var(--green)" /><span className="t w5 i1">{plural(saved, "product")}</span><span className="sm i3">{read?.file}</span></div>
     </Modal>
   );
@@ -489,7 +489,7 @@ function Website({ slug, currency, website, onBack, onClose }: Ctx & { onBack?: 
 
   if (saved != null) return (
     <Modal icon={<Icon name="globe" size={17} />} title="Products saved" onClose={onClose}
-      footer={<><span className="fill" /><Link href={`/portal/${slug}/assets`} className="btn" onClick={onClose}>See products</Link><button className="btn dark" onClick={onClose}>Done</button></>}>
+      footer={<><span className="fill" /><Link href={`/portal/${slug}/assets?tab=products`} className="btn" onClick={onClose}>See products</Link><button className="btn dark" onClick={onClose}>Done</button></>}>
       <div className="row g10"><Icon name="check-circle" size={22} weight="fill" color="var(--green)" /><span className="t w5 i1">{plural(saved, "product")}</span><span className="sm i3">{found?.site.replace(/^https?:\/\//, "")}</span></div>
     </Modal>
   );

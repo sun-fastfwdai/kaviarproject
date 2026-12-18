@@ -13,6 +13,7 @@ export async function readBrand(slug: string): Promise<{ identity?: Identity; er
   const brand = await getBrand(slug);
   const r = await readIdentity(brand.id);
   revalidatePath(`/brands/${slug}/brand`);
+  revalidatePath(`/portal/${slug}/brand`);
   return r;
 }
 /** The brand's own changes, kept as they are. */
@@ -21,6 +22,7 @@ export async function saveBrand(slug: string, v: Identity): Promise<{ identity?:
   const brand = await getBrand(slug);
   const identity = await saveIdentity(brand.id, v);
   revalidatePath(`/brands/${slug}/brand`);
+  revalidatePath(`/portal/${slug}/brand`);
   return { identity };
 }
 /** A logo for the brand kit, kept in Brand assets. */
