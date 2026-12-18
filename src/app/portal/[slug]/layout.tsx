@@ -30,10 +30,11 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
       <nav className="nav">
         {me.role === "agency" && <NavLink href="/agency" exact icon={<Icon name="arrow-l" />} label="All brands" />}
         <NavLink href={base} exact icon={<Icon name="lightning" />} label="Today" />
-        <NavGroup href={`${base}/brand`} match={[`${base}/brand`, `${base}/assets`, `${base}/reviews`]} icon={<Icon name="swatches" />} label="Brand">
+        <NavGroup href={`${base}/brand`} match={[`${base}/brand`, `${base}/assets`, `${base}/reviews`, `${base}/docs`]} icon={<Icon name="swatches" />} label="Brand">
           <NavLink href={`${base}/brand`} label="Brand" />
           <NavLink href={`${base}/assets`} label="Brand Assets" />
           <NavLink href={`${base}/reviews`} label="Customer Reviews" />
+          <NavLink href={`${base}/docs`} label="Docs" />
         </NavGroup>
         <NavLink href={`${base}/creators`} icon={<Icon name="video" />} label="UGC" />
         {live && (

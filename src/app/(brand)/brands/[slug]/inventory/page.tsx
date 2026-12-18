@@ -11,7 +11,7 @@ export const metadata = { title: "Inventory" };
 /** Store · Inventory: when each product runs out at the pace it is selling, what to reorder and by when, and where stock is sitting. */
 export default async function InventoryPage({ params, searchParams }: PageProps<"/brands/[slug]/inventory">) {
   const { slug } = await params, sp = await searchParams;
-  const brand = await getBrand(slug), crumbs = [{ label: brand.name, href: `/brands/${slug}` }, { label: "Store" }, { label: "Inventory" }];
+  const brand = await getBrand(slug), crumbs = [{ label: brand.name, href: `/brands/${slug}` }, { label: "Store", href: `/brands/${slug}` }, { label: "Shopify Store", href: `/brands/${slug}/seo` }, { label: "Inventory" }];
   const conns = await getConnections(brand.id);
   if (!conns.shopify) return (<><Bar crumbs={crumbs} /><div className="scroll" style={{ padding: 24 }}><NeedsSource slug={slug} provider="shopify" what="stock and what sells" /></div></>);
   const [stock, access, sa] = await Promise.all([getStock(brand.id, brand.timezone), storeAccess(brand.id), stockAccess(brand.id)]);

@@ -71,14 +71,19 @@ export function trackUrl(carrier: string | null, tracking: string | null): strin
 /** What a creator signed when they accepted: the terms as they stood that day, their typed name, and when. */
 export type Agreement = { name: string; at: string; lines: string[]; ip: string | null };
 
-/** Terms the team writes on a creator campaign. A creator agrees to every one before the campaign opens. */
-export type CampaignAgreement = { id: string; title: string; body: string };
-/** True when the creator has agreed to the agreements as they stand now. None written means nothing to agree to. */
+/** Where a shared agreement lives. Ones without an area are what a creator agrees to before the campaign opens. */
+export type AgreementArea = "people" | "ops" | "content" | "performance";
+/** Terms the team writes on a creator campaign. `at` is set only on the copy a creator signed. */
+export type CampaignAgreement = { id: string; title: string; body: string; area?: AgreementArea; at?: string };
+/** One assigned creator and the agreements they have signed, including an older wording. */
+export type AgreementSigner = { id: string; name: string; signed: { id: string; title: string; body: string; at: string | null; stale: boolean; by: string }[] };
+/** True when the creator has agreed to the campaign-opening agreements as they stand now. Shared agreements on a tab do not keep the campaign closed. */
 export function agreementsCovered(current: CampaignAgreement[], signed: { items: CampaignAgreement[] } | null): boolean {
-  if (!current.length) return true;
+  const gate = current.filter((item) => !item.area);
+  if (!gate.length) return true;
   if (!signed) return false;
-  const have = new Map(signed.items.map((item) => [item.id, item.body]));
-  return current.every((item) => have.get(item.id) === item.body);
+  const have = new Map(signed.items.filter((item) => !item.area).map((item) => [item.id, item.body]));
+  return gate.every((item) => have.get(item.id) === item.body);
 }
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** The agreement for a brief, built from its terms; the team's own extra terms come last. */

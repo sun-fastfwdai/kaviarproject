@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // Brand assets (decks, logos, photos) and theme files are uploaded through Server Actions; Vercel caps a request at 4.5 MB.
     serverActions: { bodySizeLimit: "4.4mb" },
+    // Docs go through /api/docs. The proxy otherwise keeps only the first 10 MB of a request and drops the rest.
+    proxyClientMaxBodySize: "52mb",
   },
   turbopack: {
     rules: {

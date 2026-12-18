@@ -57,6 +57,10 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/assets/[id]"
     const link = await signedLink(a.meta.stored, req.nextUrl.searchParams.has("download") ? named(ext) : undefined).catch((e: Error) => { console.error("asset link", id, e.message); return null; });
     if (link) return NextResponse.redirect(link, 302);
   }
-  if (a.size > LIMIT) return new NextResponse("This file is still being moved to storage — try again in a minute.", { status: 503, headers: { "Retry-After": "60" } });
-  return new NextResponse(new Uint8Array(await whole()), { headers: head(a.mime, named(ext)) });
+  // Vercel can't send more than 4.5 MB. A doc kept in the database on this machine (no storage keys) can, up to the Docs limit.
+  if (a.size > LIMIT && (process.env.VERCEL || a.size > 50 * 1024 * 1024)) return new NextResponse("This file is still being moved to storage — try again in a minute.", { status: 503, headers: { "Retry-After": "60" } });
+  // A PDF is shown in the Docs preview. The sandbox used for SVG would stop the browser from drawing it.
+  const headers = head(a.mime, named(ext));
+  if (a.mime === "application/pdf") headers["Content-Security-Policy"] = "frame-ancestors 'self'";
+  return new NextResponse(new Uint8Array(await whole()), { headers });
 }

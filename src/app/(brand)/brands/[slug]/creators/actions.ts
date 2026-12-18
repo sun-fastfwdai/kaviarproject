@@ -71,20 +71,26 @@ export async function refreshPostsAction(slug: string, campaignId: string, postI
 }
 
 const AgreementIn = z.object({ id: z.string().uuid(), title: z.string().trim().min(1, "Give each agreement a title").max(80), body: z.string().trim().min(1, "Write the terms of each agreement").max(4000) });
+const AREAS = ["people", "ops", "content", "performance"] as const;
 
-/** The agreements stored on this creator campaign. A creator agrees to all of them before the campaign opens. */
-export async function saveCampaignAgreementsAction(slug: string, id: string, items: CampaignAgreement[]): Promise<{ error?: string }> {
+/** The agreements stored on this creator campaign. No area means the ones a creator agrees to before it opens. */
+export async function saveCampaignAgreementsAction(slug: string, id: string, items: CampaignAgreement[], area?: "people" | "ops" | "content" | "performance" | null): Promise<{ error?: string }> {
   const { brand } = await ctx(slug);
+  const where = area && (AREAS as readonly string[]).includes(area) ? area : null;
   const p = z.array(AgreementIn).max(12).safeParse(items);
   if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the agreements." };
-  if (!(await saveCampaignAgreements(brand.id, id, p.data))) return { error: "That campaign isn’t on this brand." };
+  if (!(await saveCampaignAgreements(brand.id, id, where, p.data))) return { error: "That campaign isn’t on this brand." };
   fresh(slug);
+  revalidatePath("/creator", "layout");
   return {};
 }
 
-export async function deleteCampaignAction(slug: string, campaignId: string): Promise<{ error?: string }> {
+export async function deleteCampaignAction(slug: string, campaignId: string, typed: string): Promise<{ error?: string }> {
   const { brand } = await ctx(slug);
-  if (!z.string().uuid().safeParse(campaignId).success || !(await deleteKayCampaign(brand.id, campaignId))) return { error: "That campaign isn’t on this brand." };
+  if (!z.string().uuid().safeParse(campaignId).success || !z.string().max(80).safeParse(typed).success) return { error: "Type the campaign name to delete it." };
+  const result = await deleteKayCampaign(brand.id, campaignId, typed);
+  if (result === "name") return { error: "Type the campaign name exactly." };
+  if (result !== "ok") return { error: "That campaign isn’t on this brand." };
   fresh(slug);
   return {};
 }

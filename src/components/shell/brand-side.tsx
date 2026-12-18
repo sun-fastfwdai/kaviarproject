@@ -4,7 +4,7 @@ import { BrandSwitcher } from "./brand-switcher";
 import { SearchBox } from "./search";
 import { searchItems } from "./search-items";
 import { Icon } from "../icon";
-import { NavGroup, NavLink } from "./nav-link";
+import { NavGroup, NavLink, NavNest } from "./nav-link";
 import { waiting } from "@/lib/growth/flow";
 import { storeWaiting } from "@/lib/seo/run";
 import { reviewCount } from "@/lib/creators/data";
@@ -27,9 +27,10 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   // with Remy that opens the campaign's ads pipeline (this is where ads are made now). Store: its health and stock. Market: reference.
   const ADS = ["campaigns", "creative", "opportunities", "signals", "plan", "audience", "run", "performance", "optimize", "meta"].map((p) => `${base}/${p}`);
   const CREATORS = [`${base}/creators`];
-  const STORE = ["seo", "inventory", "shopify"].map((p) => `${base}/${p}`);
+  const SHOPIFY = ["seo", "inventory", "shopify"].map((p) => `${base}/${p}`);
+  const STORE = [...SHOPIFY, `${base}/tiktok`, `${base}/amazon`];
   const retailOn = brand.portal?.dropship?.status === "approved" && brand.portal.dropship.stage === "live";
-  const BRAND = ["brand", "assets", "reviews"].map((p) => `${base}/${p}`);
+  const BRAND = ["brand", "assets", "reviews", "docs"].map((p) => `${base}/${p}`);
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
@@ -70,6 +71,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/brand`} label="Brand" />
           <NavLink href={`${base}/assets`} label="Brand Assets" />
           <NavLink href={`${base}/reviews`} label="Customer Reviews" />
+          <NavLink href={`${base}/docs`} label="Docs" />
         </NavGroup>
         {retailOn && <NavLink href={`${base}/retail/linesheet`} icon={<Icon name="file" />} label="Line sheet" />}
         {/* A number always means "this many things are waiting for you" — never a step number. */}
@@ -91,9 +93,13 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         <NavLink href={`${base}/offline-retail`} icon={<Icon name="bag" />} label="Offline Retail" />
         <NavLink href={`${base}/customer-service`} icon={<Icon name="mail" />} label="Customer Service" />
         <NavGroup href={`${base}/seo`} match={STORE} icon={<Icon name="store" />} label="Store" count={store?.open || undefined}>
-          <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />
-          <NavLink href={`${base}/inventory`} label="Inventory" />
-          <NavLink href={`${base}/shopify`} label="Orders & products" />
+          <NavNest href={`${base}/seo`} label="Shopify Store" match={SHOPIFY}>
+            <NavLink href={`${base}/seo`} label="Health" count={store?.open || undefined} />
+            <NavLink href={`${base}/inventory`} label="Inventory" />
+            <NavLink href={`${base}/shopify`} label="Orders & products" />
+          </NavNest>
+          <NavLink href={`${base}/tiktok`} label="TikTok Shop" />
+          <NavLink href={`${base}/amazon`} label="Amazon Store" />
         </NavGroup>
         <NavGroup href={`${base}/competitors`} match={MARKET} icon={<Icon name="globe" />} label="Market">
           <NavLink href={`${base}/competitors`} label="Competitors" />

@@ -2,12 +2,13 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCreator } from "@/lib/creators/auth";
-import { campaignAgreements } from "@/lib/creators/agreements";
+import { campaignAgreements, sharedAgreements } from "@/lib/creators/agreements";
 import { myCampaign, myCampaigns } from "@/lib/creators/assigned";
 import { mySend } from "@/lib/creators/data";
 import { BriefScreen } from "../../briefs/[id]/view";
 import { Icon } from "@/components/icon";
 import { AgreeScreen } from "./agree";
+import { SharedAgreements } from "./shared";
 
 export const metadata = { title: "Campaign" };
 
@@ -20,7 +21,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const hit = (await myCampaigns(me.id)).find((c) => c.id === id);
   if (!hit) notFound();
   if (!hit.open) return <AgreeScreen campaignId={id} title={hit.title} brand={hit.brand} agreements={await campaignAgreements(id)} />;
-  const campaign = await myCampaign(me.id, id);
+  const [campaign, shared] = await Promise.all([myCampaign(me.id, id), sharedAgreements(me.id, id)]);
   if (!campaign) notFound();
   const send = campaign.brief?.sendId ? await mySend(me.id, campaign.brief.sendId) : null;
   const due = send?.terms.due;
@@ -45,6 +46,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         {campaign.goal && <div className="col g4" style={{ marginTop: 14 }}><span className="xs i3">Goal</span><span className="sm">{campaign.goal}</span></div>}
         {campaign.guidelines && <div className="col g4" style={{ marginTop: 14 }}><span className="xs i3">Guidelines</span><span className="sm" style={{ whiteSpace: "pre-wrap" }}>{campaign.guidelines}</span></div>}
       </div>
+      <SharedAgreements campaignId={id} items={shared} />
       {send ? (
         <BriefScreen daysLeft={left} back={null} send={{ ...send, uploads: send.uploads.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() })) }} />
       ) : (

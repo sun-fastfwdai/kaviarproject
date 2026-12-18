@@ -3,9 +3,9 @@ import { getBrand } from "@/lib/queries/brands";
 import { requireTeam } from "@/lib/auth";
 import { Bar } from "@/components/shell/parts";
 import { Icon } from "@/components/icon";
-import { linkedStudioBriefs, listKayCampaigns } from "@/lib/creators/kay";
-import { brandCampaigns } from "@/lib/creators/brand-view";
+import { listKayCampaigns } from "@/lib/creators/kay";
 import { NewCampaignButton } from "./new-button";
+import { DeleteCampaign } from "./delete-button";
 
 export const metadata = { title: "Creator Campaigns" };
 export const instant = false;
@@ -17,9 +17,8 @@ export default async function CampaignsPage({ params }: PageProps<"/brands/[slug
   const { slug } = await params;
   await requireTeam();
   const brand = await getBrand(slug);
-  const [briefs, studio, linked] = await Promise.all([listKayCampaigns(brand.id), brandCampaigns(brand.id), linkedStudioBriefs(brand.id)]);
-  const sent = studio.filter((b) => !linked.has(b.id));
-  const total = briefs.length + sent.length;
+  const briefs = await listKayCampaigns(brand.id);
+  const total = briefs.length;
   const base = `/brands/${slug}/creators`;
   return (
     <>
@@ -41,28 +40,19 @@ export default async function CampaignsPage({ params }: PageProps<"/brands/[slug
           ) : (
             <div className="card" style={{ overflow: "hidden" }}>
               {briefs.map((b) => (
-                <Link key={b.id} href={`${base}/campaigns/${b.id}`} className="hv row g16" style={{ padding: "14px 16px", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
-                  <span className="col fill" style={{ minWidth: 0, gap: 2 }}>
-                    <span className="sm w5 ell">{b.title}</span>
-                    <span className="xs i3 ell">{b.product ?? "No product"} · {b.creators ? `${b.creators} creators` : "No creators yet"}</span>
-                  </span>
-                  <span className="sm i2" style={{ width: 110, textTransform: "capitalize" }}>{b.stage}</span>
-                  <span className="sm tnum i2" style={{ width: 88, textAlign: "right" }}>{b.due ?? "—"}</span>
-                  <span className="sm tnum i2" style={{ width: 72, textAlign: "right" }}>{usd(b.budget)}</span>
-                  <Icon name="chev-r" size={13} color="#B5B2AC" />
-                </Link>
-              ))}
-              {sent.map((b) => (
-                <Link key={b.id} href={`${base}/briefs/${b.id}`} className="hv row g16" style={{ padding: "14px 16px", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
-                  <span className="col fill" style={{ minWidth: 0, gap: 2 }}>
-                    <span className="sm w5 ell">{b.title}</span>
-                    <span className="xs i3 ell">{b.product ?? "No product"} · {b.invited} invited</span>
-                  </span>
-                  <span className="sm i2" style={{ width: 110, textTransform: "capitalize" }}>{b.stage}</span>
-                  <span className="sm tnum i2" style={{ width: 88, textAlign: "right" }}>{b.due ?? "—"}</span>
-                  <span className="sm tnum i2" style={{ width: 72, textAlign: "right" }}>—</span>
-                  <Icon name="chev-r" size={13} color="#B5B2AC" />
-                </Link>
+                <div key={b.id} className="row g16" style={{ padding: "14px 16px", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
+                  <Link href={`${base}/campaigns/${b.id}`} className="hv row g16 fill" style={{ alignItems: "center", minWidth: 0, margin: "-14px -8px", padding: "14px 8px" }}>
+                    <span className="col fill" style={{ minWidth: 0, gap: 2 }}>
+                      <span className="sm w5 ell">{b.title}</span>
+                      <span className="xs i3 ell">{b.product ?? "No product"} · {b.creators ? `${b.creators} creators` : "No creators yet"}</span>
+                    </span>
+                    <span className="sm i2" style={{ width: 110, textTransform: "capitalize" }}>{b.stage}</span>
+                    <span className="sm tnum i2" style={{ width: 88, textAlign: "right" }}>{b.due ?? "—"}</span>
+                    <span className="sm tnum i2" style={{ width: 72, textAlign: "right" }}>{usd(b.budget)}</span>
+                    <Icon name="chev-r" size={13} color="#B5B2AC" />
+                  </Link>
+                  <DeleteCampaign slug={slug} id={b.id} name={b.title} people={b.creators} />
+                </div>
               ))}
             </div>
           )}

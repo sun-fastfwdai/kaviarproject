@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { Select } from "@/components/select";
 import { confirmBriefAction, listCampaignAction, saveBriefAction } from "../actions";
 
 type OfferKind = "gifted" | "paid" | "paid_affiliate";
@@ -7,7 +8,7 @@ type OfferKind = "gifted" | "paid" | "paid_affiliate";
 const OFFERS: [OfferKind, string][] = [["gifted", "Gifted"], ["paid", "Paid"], ["paid_affiliate", "Paid + affiliate"]];
 
 export function BriefForm(p: {
-  slug: string; campaignId: string; ready: boolean; objective: string; product: string; guidelines: string;
+  slug: string; campaignId: string; products: string[]; ready: boolean; objective: string; product: string; guidelines: string;
   budget: number; weeks: number; offer: OfferKind; fee: number | null; formPath: string | null; listed: boolean;
 }) {
   const [objective, setObjective] = useState(p.objective);
@@ -43,7 +44,10 @@ export function BriefForm(p: {
     <form className="card col g12" style={{ padding: 16, maxWidth: 720 }} onSubmit={(e) => { e.preventDefault(); run("confirm"); }}>
       <span className="row between"><span className="sm w5">Campaign brief</span><span className={`pill ${path ? "green" : "amber"}`}>{path ? "Ready" : "Not confirmed"}</span></span>
       <span className="xs i3">Confirming opens one signup link for the campaign. The first email never carries that link.</span>
-      <label className="col g6"><span className="label">Product</span><div className="input"><input value={product} onChange={(e) => setProduct(e.target.value)} maxLength={120} /></div></label>
+      <div className="col g6"><span className="label">Product</span>
+        <Select label="Product" width="100%" value={[p.product, ...p.products].map((s) => s.trim()).includes(product) ? product : ""} placeholder="Choose a product" onChange={setProduct}
+          items={[{ value: "", label: "Choose a product" }, ...[...new Set([product, p.product, ...p.products].map((s) => s.trim()).filter(Boolean))].map((name) => ({ value: name, label: name, icon: "box" as const }))]} />
+      </div>
       <label className="col g6"><span className="label">Goal</span><textarea className="input" rows={2} value={objective} onChange={(e) => setObjective(e.target.value)} style={{ padding: "8px 10px", lineHeight: "20px" }} /></label>
       <label className="col g6"><span className="label">Guidelines</span><textarea className="input" rows={3} value={guidelines} onChange={(e) => setGuidelines(e.target.value)} style={{ padding: "8px 10px", lineHeight: "20px" }} /></label>
       <span className="row g12" style={{ alignItems: "flex-end" }}>

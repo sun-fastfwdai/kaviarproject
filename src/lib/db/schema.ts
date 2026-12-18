@@ -525,7 +525,7 @@ export const onlineRetailInvoices = pgTable(
 
 // ---------------------------------------------------------------- Brand assets uploaded during onboarding (deck, logos, imagery…)
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
-export type AssetKind = "deck" | "logo" | "imagery" | "video" | "guidelines" | "voice" | "character" | "competitor" | "linesheet";
+export type AssetKind = "deck" | "logo" | "imagery" | "video" | "guidelines" | "voice" | "character" | "competitor" | "linesheet" | "doc";
 export const brandAssets = pgTable(
   "brand_assets",
   {

@@ -18,7 +18,7 @@ export default async function TikTokShopPage({ params, searchParams }: PageProps
   const err = typeof sp.error === "string" ? sp.error : null;
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "TikTok Shop" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Store", href: `/brands/${slug}` }, { label: "TikTok Shop" }]} />
       <div className="scroll">
         <div className="col g20" style={{ padding: "28px 32px", maxWidth: 720 }}>
           <div className="col g4">

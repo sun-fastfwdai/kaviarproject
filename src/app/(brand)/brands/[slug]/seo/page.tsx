@@ -21,7 +21,7 @@ export const maxDuration = 300; // "Check again" reads the whole store and Cleo 
 export default async function SeoPage({ params }: PageProps<"/brands/[slug]/seo">) {
   const { slug } = await params;
   const brand = await getBrand(slug);
-  const base = `/brands/${slug}`, crumbs = [{ label: brand.name, href: base }, { label: "Store" }];
+  const base = `/brands/${slug}`, crumbs = [{ label: brand.name, href: base }, { label: "Store" }, { label: "Shopify Store" }];
   const store = await getStore(brand.id);
   if (!store.access.connected) return (<><Bar crumbs={crumbs} /><div className="scroll" style={{ padding: 24 }}><NeedsSource slug={slug} provider="shopify" what="the products, pictures and pages Kaviar checks" /></div></>);
   const F = schema.storeFixes;

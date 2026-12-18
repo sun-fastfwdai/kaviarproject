@@ -55,6 +55,26 @@ async function storedSize(path: string): Promise<number | null> {
 export const putFile = (path: string, mime: string, data: Buffer) => upload(path, mime, data);
 export const getFile = (path: string): Promise<Buffer | null> => download(path).catch(() => null);
 
+/** A link the browser can PUT one file to, so a large doc never passes through a Server Action. */
+export async function signedUpload(path: string): Promise<string> {
+  const s = storage();
+  if (!s) throw new Error("Storage isn’t configured.");
+  await ensureBucket();
+  const r = await sb(`object/upload/sign/${BUCKET}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (!r.ok) throw new Error(`upload link ${r.status}: ${(await r.text()).slice(0, 120)}`);
+  const { url } = (await r.json()) as { url: string };
+  return `${s.url}/storage/v1${url}`;
+}
+
+/** How big a stored file is, or null when it isn’t there. */
+export const storedBytes = (path: string) => (storage() ? storedSize(path) : Promise.resolve(null));
+
+/** Take one stored file away when an upload is refused. */
+export async function removeStored(path: string): Promise<void> {
+  if (!storage()) return;
+  await sb(`object/${BUCKET}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [path] }) }).catch(() => undefined);
+}
+
 /** A link that opens the stored file for an hour. */
 export async function signedLink(path: string, downloadAs?: string): Promise<string> {
   const s = storage()!;

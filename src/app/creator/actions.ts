@@ -8,7 +8,7 @@ import { db, schema } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { createCreatorSession, destroyCreatorSession, requireCreator } from "@/lib/creators/auth";
 import { decline, mySend, received, sign, submit } from "@/lib/creators/data";
-import { okayCampaign } from "@/lib/creators/agreements";
+import { okayCampaign, signSharedAgreement } from "@/lib/creators/agreements";
 import { checkCode, sendCode } from "@/lib/creators/email";
 import { askApproval } from "@/lib/access/request";
 
@@ -95,6 +95,17 @@ export async function okayCampaignAction(campaignId: string, name: string): Prom
   if (!/^[0-9a-f-]{36}$/i.test(campaignId)) return { error: "This campaign isn’t yours." };
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 60) || null;
   const r = await okayCampaign(me.id, campaignId, name, ip);
+  if (r.error) return r;
+  revalidatePath("/creator", "layout");
+  return {};
+}
+
+/** Sign one agreement shared from a campaign tab. The creator can read it on the campaign. */
+export async function signSharedAction(campaignId: string, agreementId: string, name: string): Promise<{ error?: string }> {
+  const me = await requireCreator();
+  if (!/^[0-9a-f-]{36}$/i.test(campaignId) || !/^[0-9a-f-]{36}$/i.test(agreementId)) return { error: "That agreement isn’t on this campaign." };
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 60) || null;
+  const r = await signSharedAgreement(me.id, campaignId, agreementId, name, ip);
   if (r.error) return r;
   revalidatePath("/creator", "layout");
   return {};

@@ -56,12 +56,13 @@ export async function startKayCampaign(brandId: string, memberId: string | null,
   return id;
 }
 
-/** Removes the campaign and the rows that belong to it. */
-export async function deleteKayCampaign(brandId: string, campaignId: string): Promise<boolean> {
-  const [c] = await db.select({ id: C.id }).from(C).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
-  if (!c) return false;
+/** Removes the campaign only when the typed name is the campaign's name. */
+export async function deleteKayCampaign(brandId: string, campaignId: string, name: string): Promise<"ok" | "missing" | "name"> {
+  const [c] = await db.select({ id: C.id, name: C.name }).from(C).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  if (!c) return "missing";
+  if (c.name.trim() !== name.trim()) return "name";
   await db.delete(C).where(eq(C.id, campaignId));
-  return true;
+  return "ok";
 }
 
 export async function saveKaySetup(brandId: string, campaignId: string, v: { name: string; product: string; goal: string; budget: number | null; weeks: number; offer: OfferKind | ""; fee: number | null }): Promise<boolean> {
@@ -95,11 +96,12 @@ export async function creatorIdsOnCampaign(campaignId: string): Promise<string[]
 
 /** Live only after the form, the creator brief, and at least one creator are in place. */
 export async function launchKayCampaign(brandId: string, campaignId: string): Promise<{ ok: true } | { error: string }> {
-  const [row] = await db.select({ id: C.id, ready: B.ready, briefId: B.studioBriefId, productInfo: B.productInfo, budget: B.budget, compensation: B.compensation }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
+  const [row] = await db.select({ id: C.id, ready: B.ready, briefId: B.studioBriefId, productInfo: B.productInfo, budget: B.budget, compensation: B.compensation, agreements: C.agreements }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
   if (!row) return { error: "That campaign isn’t on this brand." };
   const product = (row.productInfo as { name?: string } | null)?.name?.trim() ?? "";
   const offer = (row.compensation as { offer?: string } | null)?.offer ?? "";
   if (!product || !(Number(row.budget) > 0) || !offer || !row.ready) return { error: "Save the campaign brief and confirm it to open the form." };
+  if (!(row.agreements ?? []).some((a) => !a.area && a.title.trim() && a.body.trim())) return { error: "Write the agreements creators sign before this opens." };
   if (!row.briefId) return { error: "Assign a creator brief, or make one." };
   const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(P).where(and(eq(P.campaignId, campaignId), sql`${P.approvalStatus} <> 'dropped'`));
   if (!n?.n) return { error: "Find at least one creator and assign them." };

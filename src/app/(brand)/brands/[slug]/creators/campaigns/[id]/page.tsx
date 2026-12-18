@@ -97,6 +97,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         agreed={agreements?.agreed ?? 0}
         assigned={agreements?.people ?? 0}
         agreedBy={Object.fromEntries((agreements?.byPerson ?? []).map((p) => [p.id, p.agreed]))}
+        signers={agreements?.signers ?? []}
       />
     </>
   );

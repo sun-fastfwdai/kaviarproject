@@ -74,11 +74,19 @@ export async function removeBoard(brandId: string, id: string) {
 
 // ------------------------------------------------------------------ briefs
 export type BriefRow = { id: string; title: string; product: string | null; ad: RefAd | null; stage: Stage; creators: number; working: number; review: number; approved: number; due: string | null; fee: number | null; ready: boolean; updatedAt: Date };
-/** Product names a campaign can be about: the Shopify catalog, then the line sheet. */
+/** Product names a campaign can be about: the Shopify catalog, the line sheet, then products already named on this brand's campaigns. */
 export async function campaignProducts(brandId: string): Promise<string[]> {
-  const shop = (await db.execute(sql`select title from shop_products where brand_id = ${brandId} and coalesce(status, 'ACTIVE') = 'ACTIVE' order by title limit 40`)).rows as { title: string }[];
-  const sheet = (await db.execute(sql`select name from brand_products where brand_id = ${brandId} order by name limit 40`)).rows as { name: string }[];
-  return [...new Set([...shop.map((r) => r.title), ...sheet.map((r) => r.name)].map((s) => s.trim()).filter(Boolean))].slice(0, 40);
+  const [shop, sheet, named] = await Promise.all([
+    db.execute(sql`select title from shop_products where brand_id = ${brandId} and coalesce(status, 'ACTIVE') <> 'ARCHIVED' order by title limit 80`),
+    db.execute(sql`select name from brand_products where brand_id = ${brandId} order by name limit 80`),
+    db.execute(sql`select distinct trim(both from kb.product_info->>'name') as name from campaign_briefs kb join campaigns c on c.id = kb.campaign_id where c.brand_id = ${brandId} and coalesce(kb.product_info->>'name', '') <> ''`),
+  ]);
+  const titles = [
+    ...(shop.rows as { title: string }[]).map((r) => r.title),
+    ...(sheet.rows as { name: string }[]).map((r) => r.name),
+    ...(named.rows as { name: string }[]).map((r) => r.name),
+  ];
+  return [...new Set(titles.map((s) => s.trim()).filter(Boolean))].slice(0, 80);
 }
 
 export async function listBriefs(brandId: string): Promise<BriefRow[]> {

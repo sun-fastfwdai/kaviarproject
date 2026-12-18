@@ -21,7 +21,6 @@ export function CampaignSetup({ slug, id, products, name: initialName, product: 
 }) {
   const router = useRouter();
   const [product, setProduct] = useState(initialProduct);
-  const [custom, setCustom] = useState(initialProduct);
   const [goal, setGoal] = useState<Goal>((["videos", "views", "gmv", "profit"] as string[]).includes(initialGoal) ? initialGoal as Goal : "videos");
   const [budget, setBudget] = useState(initialBudget ? String(initialBudget) : "");
   const [weeks, setWeeks] = useState(initialWeeks || 4);
@@ -30,7 +29,8 @@ export function CampaignSetup({ slug, id, products, name: initialName, product: 
   const [fee, setFee] = useState(initialFee ? String(initialFee) : "150");
   const [busy, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
-  const productName = (products.length ? product : custom).trim();
+  const productName = product.trim();
+  const choices = [...new Set([product, ...products].map((s) => s.trim()).filter(Boolean))];
   const budgetN = Number(budget.replace(/[^0-9.]/g, ""));
   const feeN = offer === "gifted" ? null : Number(fee.replace(/[^0-9.]/g, "")) || null;
   const save = () => start(async () => {
@@ -51,11 +51,7 @@ export function CampaignSetup({ slug, id, products, name: initialName, product: 
       </label>
       <div className="col g6">
         <span className="label">Product</span>
-        {products.length ? (
-          <Select label="Product" width="100%" value={product} onChange={setProduct} items={[{ value: "", label: "Choose a product" }, ...products.map((p) => ({ value: p, label: p }))]} />
-        ) : (
-          <div className="input"><input value={custom} placeholder="Product name" onChange={(e) => setCustom(e.target.value)} /></div>
-        )}
+        <Select label="Product" width="100%" value={choices.includes(product) ? product : ""} placeholder="Choose a product" onChange={setProduct} items={[{ value: "", label: "Choose a product" }, ...choices.map((p) => ({ value: p, label: p, icon: "box" as const }))]} />
       </div>
       <div className="col g6">
         <span className="label">Goal</span>
