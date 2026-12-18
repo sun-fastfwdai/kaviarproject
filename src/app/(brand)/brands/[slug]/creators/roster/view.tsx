@@ -10,7 +10,7 @@ import { Select } from "@/components/select";
 import { SocialMark } from "@/app/portal/[slug]/social-mark";
 import type { Platform } from "@/lib/portal/socials";
 import type { CreatorDetail, PoolBrowse, PoolRow as CreatorRow, PoolSource } from "@/lib/creators/pool";
-import { followersShort } from "@/lib/creators/types";
+import { followersShort, maskEmail } from "@/lib/creators/types";
 import { addCreatorAction, assignPoolCampaignAction, creatorCampaignsAction, poolDetailAction, poolVideosAction, resetLoginAction } from "../actions";
 import type { AssignableCampaign } from "@/lib/creators/kay";
 
@@ -110,7 +110,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
             <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Search name, handle, email" aria-label="Search creators" /></label>
             <Select size="sm" variant="chip" label={source === "affiliate" ? "Level" : "Tag"} prefix={source === "affiliate" ? "Level" : "Tag"} value={tag} onChange={(v) => go({ tag: v })} items={tags} />
             {source !== "roster" && <Select size="sm" variant="chip" label="Category" prefix="Category" value={category} onChange={(v) => go({ category: v })} items={[{ value: "", label: "Any" }, ...pool.categories]} />}
-            {source !== "roster" && <Select size="sm" variant="chip" label="Country" prefix="Country" value={country} onChange={(v) => go({ country: v })} items={[{ value: "", label: "Any" }, ...pool.countries]} />}
+            {source !== "roster" && <Select size="sm" variant="chip" label="City" prefix="City" value={country} onChange={(v) => go({ country: v })} items={[{ value: "", label: "Any" }, ...pool.countries]} />}
             {source !== "roster" && <Select size="sm" variant="chip" label="Followers" prefix="Followers" value={size} onChange={(v) => go({ size: v })} items={[{ value: "", label: "Any" }, { value: "nano", label: "1K to 10K" }, { value: "micro", label: "10K to 100K" }, { value: "mid", label: "100K to 1M" }, { value: "big", label: "1M+" }]} />}
             <Select size="sm" variant="chip" label="Email" prefix="Email" value={email ? "1" : ""} onChange={(v) => go({ email: v === "1" })} items={[{ value: "", label: "Any" }, { value: "1", label: "Has email" }]} />
             <button type="submit" className="btn sm">Search</button>
@@ -127,14 +127,14 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
           ) : (
           <div style={{ overflowX: "auto" }}><div style={{ minWidth: 980 }}>
             <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
-              {["Creator", "Niche", "Country", "Followers", "Rate", "On briefs", "Approved", "Sign-in", ""].map((h, i) => <span key={i} className="xs i3" style={{ textAlign: i >= 4 ? "right" : "left" }}>{h}</span>)}
+              {["Creator", "Niche", "City", "Followers", "Rate", "On briefs", "Approved", "Sign-in", ""].map((h, i) => <span key={i} className="xs i3" style={{ textAlign: i >= 4 ? "right" : "left" }}>{h}</span>)}
             </div>
             {!creators.length && <div className="sm i2" style={{ padding: "36px 16px", textAlign: "center" }}>No creators match</div>}
             {creators.map((c, i) => (
               <div key={c.id} className="hv" role="button" tabIndex={0} onClick={() => open(c)} onKeyDown={(e) => { if (e.key === "Enter") open(c); }} style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 12px", minHeight: 56, alignItems: "center", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
                 <span className="row g10" style={{ minWidth: 0 }}>
                   <span className="av l" style={{ background: HUES[i % HUES.length] }}>{initials(c.name)}</span>
-                  <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}{c.applied && !c.active && !c.approved && <span className="pill blue" style={{ height: 18, fontSize: 10.5 }}>Applied</span>}</span><span className="xs i3 ell">{c.handles[0] ? `@${c.handles[0].handle}` : c.email || "No email"}</span></span>
+                  <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}{c.applied && !c.active && !c.approved && <span className="pill blue" style={{ height: 18, fontSize: 10.5 }}>Applied</span>}</span><span className="xs i3 ell">{c.handles[0] ? `@${c.handles[0].handle}` : c.email ? maskEmail(c.email) : "No email"}</span></span>
                 </span>
                 <span className="sm i2 ell">{c.niche ?? "—"}</span>
                 <span className="sm i2 ell">{c.place || c.country || "—"}</span>
@@ -158,13 +158,13 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
       </div>
 
       {opened && (
-        <Drawer photo={<Photo key={opened.id} handle={opened.handles.find((h) => h.platform === "tiktok")?.handle} name={opened.name} size={52} />} title={opened.name} sub={opened.handles[0] ? `@${opened.handles[0].handle}` : opened.email || undefined} onClose={() => { setOpened(null); setDetail(null); }} footer={<DrawerFoot row={opened} onClose={() => { setOpened(null); setDetail(null); }} />}>
+        <Drawer photo={<Photo key={opened.id} handle={opened.handles.find((h) => h.platform === "tiktok")?.handle} name={opened.name} size={52} />} title={opened.name} sub={opened.handles[0] ? `@${opened.handles[0].handle}` : opened.email ? maskEmail(opened.email) : undefined} onClose={() => { setOpened(null); setDetail(null); }} footer={<DrawerFoot row={opened} onClose={() => { setOpened(null); setDetail(null); }} />}>
           <div className="col g16">
             {detail === "loading" ? <span className="sm i3">Loading…</span> : detail ? <Detail d={detail} slug={slug} /> : (
               <div className="col g10">
-                <span className="sm i2">{opened.email || "No email"}</span>
+                <span className="sm i2">{opened.email ? maskEmail(opened.email) : "No email"}</span>
                 <div className="row g16" style={{ flexWrap: "wrap" }}>
-                  {[["Niche", opened.niche ?? "—"], ["Country", opened.country ?? "—"], ["Rate", opened.rate != null ? `$${opened.rate}` : "—"], ["On briefs", String(opened.active || "—")], ["Approved", String(opened.approved || "—")]].map(([k, val]) => (
+                  {[["Niche", opened.niche ?? "—"], ["City", opened.country ?? "—"], ["Rate", opened.rate != null ? `$${opened.rate}` : "—"], ["On briefs", String(opened.active || "—")], ["Approved", String(opened.approved || "—")]].map(([k, val]) => (
                     <span key={k} className="col g2" style={{ minWidth: 88 }}><span className="xs i3">{k}</span><span className="sm w5">{val}</span></span>
                   ))}
                 </div>
@@ -192,7 +192,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
           footer={<><span className="fill" /><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button><button type="button" className="btn dark" disabled={busy || !canAdd} onClick={add}>{busy ? "Adding…" : "Add creator"}</button></>}>
           <div className="col g12">
             <div className="row g10">{f("name", "Name", "Full name")}{f("email", "Email", "name@email.com", "email")}</div>
-            <div className="row g10">{f("niche", "Niche", "Skincare")}{f("country", "Country", "US")}</div>
+            <div className="row g10">{f("niche", "Niche", "Skincare")}{f("country", "City", "Los Angeles")}</div>
             <div className="row g10">{f("instagram", "Instagram", "@handle")}{f("tiktok", "TikTok", "@handle")}</div>
             {err && <div className="notice red" role="alert">{err}</div>}
           </div>
@@ -289,7 +289,7 @@ function Photo({ handle, name, size, hue = HUES[0] }: { handle?: string; name: s
 const PEOPLE = "minmax(230px, 2fr) 120px minmax(110px, 1fr) 90px 100px 100px 80px minmax(170px, 1.4fr)";
 /** The same people as rows, to compare them quickly. */
 function PeopleList({ rows, aff, onOpen }: { rows: CreatorRow[]; aff: boolean; onOpen: (c: CreatorRow) => void }) {
-  const heads = aff ? ["Creator", "Level", "Country", "Followers", "30-day sales", "Views", "", "Email"] : ["Creator", "Niche", "Location", "Followers", "Likes", "Engagement", "Videos", "Email"];
+  const heads = aff ? ["Creator", "Level", "City", "Followers", "30-day sales", "Views", "", "Email"] : ["Creator", "Niche", "City", "Followers", "Likes", "Engagement", "Videos", "Email"];
   const num = (v: string | null | undefined) => <span className="sm tnum i1" style={{ textAlign: "right" }}>{v ?? "—"}</span>;
   return (
     <div style={{ overflowX: "auto" }}><div style={{ minWidth: 1040 }}>
@@ -304,7 +304,7 @@ function PeopleList({ rows, aff, onOpen }: { rows: CreatorRow[]; aff: boolean; o
           {num(aff ? (c.rate != null ? usd(c.rate) : null) : c.hearts != null ? followersShort(c.hearts) : null)}
           {num(aff ? (c.views != null ? followersShort(c.views) : null) : rate(c.engagement))}
           {aff ? <span /> : num(c.videos != null ? c.videos.toLocaleString("en-US") : null)}
-          <span className="sm i2 ell" style={{ paddingLeft: 14 }}>{c.email || "—"}</span>
+          <span className="sm i2 ell" style={{ paddingLeft: 14 }}>{c.email ? maskEmail(c.email) : "—"}</span>
         </div>); })}
     </div></div>);
 }
@@ -359,7 +359,7 @@ function Detail({ d, slug }: { d: CreatorDetail; slug: string }) {
       <Facts list={[["Followers", followersShort(d.followers)], [d.level ? "Views" : "Likes", d.hearts != null ? followersShort(d.hearts) : null], ["Videos", d.videos != null ? d.videos.toLocaleString("en-US") : null], [d.level ? "Growth" : "Engagement", d.level ? (d.engagement != null ? `${Math.round(d.engagement)}%` : null) : rate(d.engagement)]]} />
       {d.bio && <span className="sm i1" style={{ whiteSpace: "pre-wrap", lineHeight: "20px", overflowWrap: "anywhere" }}>{d.bio}</span>}
       {d.link && <a className="sm ell" href={/^https?:\/\//i.test(d.link) ? d.link : `https://${d.link}`} target="_blank" rel="noreferrer">{d.link.replace(/^https?:\/\//, "")}</a>}
-      {d.email && <span className="row between g8" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "8px 8px 8px 12px" }}><span className="row g8 sm i1" style={{ minWidth: 0 }}><Icon name="mail" size={14} color="#8B8883" /><span className="ell">{d.email}</span></span><button type="button" className="btn sm" onClick={() => { void navigator.clipboard?.writeText(d.email).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy"}</button></span>}
+      {d.email && <span className="row between g8" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "8px 8px 8px 12px" }}><span className="row g8 sm i1" style={{ minWidth: 0 }}><Icon name="mail" size={14} color="#8B8883" /><span className="ell">{maskEmail(d.email)}</span></span><button type="button" className="btn sm" onClick={() => { void navigator.clipboard?.writeText(d.email).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy"}</button></span>}
       {!!tags.length && <span className="row g6" style={{ flexWrap: "wrap" }}>{tags.map((t) => <span key={t} className="pill">{t}</span>)}</span>}
       <Latest slug={slug} handle={d.handle} />
       {!!more.length && <div className="row g16" style={{ flexWrap: "wrap" }}>{more.map(([k, val]) => <span key={k} className="col g2" style={{ minWidth: 96 }}><span className="xs i3">{k}</span><span className="sm w5">{val}</span></span>)}</div>}

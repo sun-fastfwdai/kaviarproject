@@ -48,6 +48,15 @@ const ROSTER = "roster:";
 const OWN = "own:";
 const AFF = "aff:";
 const mail = (s: string | null) => (s ?? "").trim().toLowerCase();
+/** Like totals past 2^31 were sometimes saved as the wrapped negative. Put them back. */
+const likes = (n: number | null | undefined) => (n == null ? null : n < 0 ? n + 2 ** 32 : n);
+/** Average likes on a video, as a percent of followers. Uses the repaired like total, so a wrapped count is not a negative rate. */
+const engagementOf = (hearts: number | null | undefined, videos: number | null | undefined, followers: number | null | undefined) => {
+  const total = likes(hearts);
+  if (total == null || !videos || !followers || videos <= 0 || followers <= 0) return null;
+  const n = total / videos / followers * 100;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
 
 /** Which list the Creator Pool is reading. Crawl and affiliate live in the own-pool database. Roster is this app. */
 export const POOL_SOURCES = ["crawl", "affiliate", "roster"] as const;
@@ -193,7 +202,7 @@ async function browseExternal(source: "crawl" | "affiliate", o: { q: string; tag
   );
   const place = (r: { city?: string | null; metro?: string | null; region?: string | null }) => [r.city, r.metro, r.region].map((s) => s?.trim()).filter(Boolean).join(", ") || null;
   const rows = listed.rows.map((r): PoolRow => source === "crawl"
-    ? { id: OWN + r.username, from: "roster", name: (r.name ?? "").trim() || r.username, email: mail(r.email), niche: nicheOf(r.is_ugc, r.is_beauty), country: r.region, place: place(r), engagement: r.engagement_rate, videos: r.videos, following: r.following, bio: r.bio?.trim() || null, hearts: r.hearts, verified: Boolean(r.verified), handles: [{ platform: "tiktok", handle: r.username, followers: r.followers }], rate: null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0 }
+    ? { id: OWN + r.username, from: "roster", name: (r.name ?? "").trim() || r.username, email: mail(r.email), niche: nicheOf(r.is_ugc, r.is_beauty), country: r.region, place: place(r), engagement: engagementOf(r.hearts, r.videos, r.followers), videos: r.videos, following: r.following, bio: r.bio?.trim() || null, hearts: likes(r.hearts), verified: Boolean(r.verified), handles: [{ platform: "tiktok", handle: r.username, followers: r.followers }], rate: null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0 }
     : { id: AFF + r.creator_id, from: "roster", name: (r.nickname ?? "").trim() || r.username, email: mail(r.email), niche: `L${r.level}`, country: r.region, place: r.region, engagement: null, videos: null, following: null, views: r.views, handles: [{ platform: "tiktok", handle: r.username, followers: r.followers ?? 0 }], rate: r.revenue ? Math.round(Number(r.revenue)) : null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0 });
   const categories = source === "crawl" ? CRAWL_CATEGORIES : (await pool.query<{ category_name: string }>(`SELECT category_name FROM tiktok_kalodata_creator_categories GROUP BY category_name ORDER BY count(*) DESC`)).rows.map((r) => ({ value: r.category_name, label: r.category_name }));
   const countries = source === "crawl" ? CRAWL_COUNTRIES : (await pool.query<{ region: string }>(`SELECT region FROM tiktok_kalodata_creators GROUP BY region ORDER BY count(*) DESC`)).rows.filter((r) => r.region).map((r) => ({ value: r.region, label: r.region }));
@@ -334,7 +343,7 @@ export async function creatorDetail(id: string): Promise<CreatorDetail | null> {
     const topics = Array.isArray(r.topics) ? r.topics.filter((t): t is string => typeof t === "string") : [];
     return {
       name: r.name.trim() || r.username, handle: r.username, email: mail(r.email), bio: r.bio.trim(), link: r.bio_link, avatar: r.avatar_url,
-      followers: r.followers, following: r.following, videos: r.videos, hearts: r.hearts, engagement: r.engagement_rate,
+      followers: r.followers, following: r.following, videos: r.videos, hearts: likes(r.hearts), engagement: engagementOf(r.hearts, r.videos, r.followers),
       place: [r.city, r.metro, r.region].map((s) => s?.trim()).filter(Boolean).join(", ") || null,
       flags: [...flag(r.is_ugc, "UGC"), ...flag(r.is_beauty, "Beauty"), ...flag(r.is_beauty_business, "Beauty business"), ...flag(r.verified, "Verified"), ...flag(r.tt_seller, "Shop"), ...flag(r.private, "Private")],
       gmv: money(r.shop_gmv_amount, r.shop_gmv_currency, r.shop_gmv_range), topics, revenue: null, level: null,

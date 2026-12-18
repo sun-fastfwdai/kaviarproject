@@ -9,7 +9,7 @@ import { assignBriefAction, assignPoolCampaignAction, deleteCampaignAction, laun
 import { BriefForm } from "../brief-form";
 import { CampaignSetup } from "../setup";
 import { CampaignAgreements } from "../agreements";
-import type { CampaignAgreement } from "@/lib/creators/types";
+import { maskEmail, type CampaignAgreement } from "@/lib/creators/types";
 import { NewCampaignButton } from "../new-button";
 import { CampaignFunnel, stageKey, type StageKey } from "../funnel";
 import { CampaignPosts, type LivePost } from "./posts";
@@ -236,7 +236,7 @@ function CreatorFind({ slug, campaignId }: { slug: string; campaignId: string })
       {err && <div className="notice red" role="alert">{err}</div>}
       {rows.map((c) => (
         <div key={c.id} className="row between g10">
-          <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{c.name}</span><span className="xs i3 ell">{c.handle ? `@${c.handle}` : c.email || "No email"}</span></span>
+          <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{c.name}</span><span className="xs i3 ell">{c.handle ? `@${c.handle}` : c.email ? maskEmail(c.email) : "No email"}</span></span>
           <button type="button" className="btn sm" disabled={busy} onClick={() => assign(c.id)}>Assign</button>
         </div>
       ))}
