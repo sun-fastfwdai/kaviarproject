@@ -9,7 +9,7 @@ import { Select } from "@/components/select";
 import { SocialMark } from "@/app/portal/[slug]/social-mark";
 import type { Platform } from "@/lib/portal/socials";
 import type { CreatorDetail, PoolBrowse, PoolRow as CreatorRow, PoolSource } from "@/lib/creators/pool";
-import { followersShort } from "@/lib/creators/types";
+import { followersShort, maskEmail } from "@/lib/creators/types";
 import { addCreatorAction, assignPoolCampaignAction, creatorCampaignsAction, poolDetailAction, resetLoginAction } from "../actions";
 import type { AssignableCampaign } from "@/lib/creators/kay";
 
@@ -107,20 +107,20 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
             <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Search name, handle, email" aria-label="Search creators" /></label>
             <Select size="sm" variant="chip" label={source === "affiliate" ? "Level" : "Tag"} prefix={source === "affiliate" ? "Level" : "Tag"} value={tag} onChange={(v) => go({ tag: v })} items={tags} />
             {source !== "roster" && <Select size="sm" variant="chip" label="Category" prefix="Category" value={category} onChange={(v) => go({ category: v })} items={[{ value: "", label: "Any" }, ...pool.categories]} />}
-            {source !== "roster" && <Select size="sm" variant="chip" label="Country" prefix="Country" value={country} onChange={(v) => go({ country: v })} items={[{ value: "", label: "Any" }, ...pool.countries]} />}
+            {source !== "roster" && <Select size="sm" variant="chip" label="City" prefix="City" value={country} onChange={(v) => go({ country: v })} items={[{ value: "", label: "Any" }, ...pool.countries]} />}
             <Select size="sm" variant="chip" label="Email" prefix="Email" value={email ? "1" : ""} onChange={(v) => go({ email: v === "1" })} items={[{ value: "", label: "Any" }, { value: "1", label: "Has email" }]} />
             <button type="submit" className="btn sm">Search</button>
           </form>
           <div style={{ overflowX: "auto" }}><div style={{ minWidth: 980 }}>
             <div style={{ display: "grid", gridTemplateColumns: source === "roster" ? COLS : source === "affiliate" ? AFF : RICH, gap: 10, padding: "0 12px", minHeight: 36, alignItems: "center", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
-              {(source === "roster" ? ["Creator", "Niche", "Country", "Followers", "Rate", "On briefs", "Approved", "Sign-in", ""] : source === "affiliate" ? ["Creator", "Level", "Country", "Followers", "GMV"] : ["Creator", "Niche", "Location", "Followers", "Engagement", "Videos", "Following"]).map((h, i) => <span key={i} className="xs i3" style={{ textAlign: i >= 4 ? "right" : "left" }}>{h}</span>)}
+              {(source === "roster" ? ["Creator", "Niche", "City", "Followers", "Rate", "On briefs", "Approved", "Sign-in", ""] : source === "affiliate" ? ["Creator", "Level", "City", "Followers", "GMV"] : ["Creator", "Niche", "City", "Followers", "Engagement", "Videos", "Following"]).map((h, i) => <span key={i} className="xs i3" style={{ textAlign: i >= 4 ? "right" : "left" }}>{h}</span>)}
             </div>
             {!creators.length && <div className="sm i2" style={{ padding: "36px 16px", textAlign: "center" }}>No creators match</div>}
             {creators.map((c, i) => (
               <div key={c.id} className="hv" role="button" tabIndex={0} onClick={() => open(c)} onKeyDown={(e) => { if (e.key === "Enter") open(c); }} style={{ display: "grid", gridTemplateColumns: source === "roster" ? COLS : source === "affiliate" ? AFF : RICH, gap: 10, padding: "0 12px", minHeight: 56, alignItems: "center", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
                 <span className="row g10" style={{ minWidth: 0 }}>
                   <span className="av l" style={{ background: HUES[i % HUES.length] }}>{initials(c.name)}</span>
-                  <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}{c.applied && !c.active && !c.approved && <span className="pill blue" style={{ height: 18, fontSize: 10.5 }}>Applied</span>}</span><span className="xs i3 ell">{c.handles[0] ? `@${c.handles[0].handle}` : c.email || "No email"}</span></span>
+                  <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{c.name}</span>{c.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}{c.applied && !c.active && !c.approved && <span className="pill blue" style={{ height: 18, fontSize: 10.5 }}>Applied</span>}</span><span className="xs i3 ell">{c.handles[0] ? `@${c.handles[0].handle}` : c.email ? maskEmail(c.email) : "No email"}</span></span>
                 </span>
                 <span className="sm i2 ell">{c.niche ?? "—"}</span>
                 <span className="sm i2 ell">{c.place || c.country || "—"}</span>
@@ -156,13 +156,13 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
       </div>
 
       {opened && (
-        <Drawer title={opened.name} sub={opened.handles[0] ? `@${opened.handles[0].handle}` : opened.email || undefined} onClose={() => { setOpened(null); setDetail(null); }} footer={<DrawerFoot row={opened} onClose={() => { setOpened(null); setDetail(null); }} />}>
+        <Drawer title={opened.name} sub={opened.handles[0] ? `@${opened.handles[0].handle}` : opened.email ? maskEmail(opened.email) : undefined} onClose={() => { setOpened(null); setDetail(null); }} footer={<DrawerFoot row={opened} onClose={() => { setOpened(null); setDetail(null); }} />}>
           <div className="col g16">
             {detail === "loading" ? <span className="sm i3">Loading…</span> : detail ? <Detail d={detail} /> : (
               <div className="col g10">
-                <span className="sm i2">{opened.email || "No email"}</span>
+                <span className="sm i2">{opened.email ? maskEmail(opened.email) : "No email"}</span>
                 <div className="row g16" style={{ flexWrap: "wrap" }}>
-                  {[["Niche", opened.niche ?? "—"], ["Country", opened.country ?? "—"], ["Rate", opened.rate != null ? `$${opened.rate}` : "—"], ["On briefs", String(opened.active || "—")], ["Approved", String(opened.approved || "—")]].map(([k, val]) => (
+                  {[["Niche", opened.niche ?? "—"], ["City", opened.country ?? "—"], ["Rate", opened.rate != null ? `$${opened.rate}` : "—"], ["On briefs", String(opened.active || "—")], ["Approved", String(opened.approved || "—")]].map(([k, val]) => (
                     <span key={k} className="col g2" style={{ minWidth: 88 }}><span className="xs i3">{k}</span><span className="sm w5">{val}</span></span>
                   ))}
                 </div>
@@ -190,7 +190,7 @@ export function RosterView({ slug, pool, source, sources, q, tag, email, country
           footer={<><span className="fill" /><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button><button type="button" className="btn dark" disabled={busy || !canAdd} onClick={add}>{busy ? "Adding…" : "Add creator"}</button></>}>
           <div className="col g12">
             <div className="row g10">{f("name", "Name", "Full name")}{f("email", "Email", "name@email.com", "email")}</div>
-            <div className="row g10">{f("niche", "Niche", "Skincare")}{f("country", "Country", "US")}</div>
+            <div className="row g10">{f("niche", "Niche", "Skincare")}{f("country", "City", "Los Angeles")}</div>
             <div className="row g10">{f("instagram", "Instagram", "@handle")}{f("tiktok", "TikTok", "@handle")}</div>
             {err && <div className="notice red" role="alert">{err}</div>}
           </div>
@@ -281,7 +281,7 @@ function Detail({ d }: { d: CreatorDetail }) {
     [d.level ? "Views" : "Hearts", d.hearts != null ? followersShort(d.hearts) : ""],
     [d.level ? "Growth" : "Engagement", d.engagement != null ? (d.level ? d.engagement.toFixed(2) : `${d.engagement.toFixed(2)}%`) : ""],
     ["Place", d.place ?? ""],
-    ["Email", d.email],
+    ["Email", d.email ? maskEmail(d.email) : ""],
     ["Shop GMV", d.gmv ?? ""],
     ["Units", d.revenue ?? ""],
     ["Level", d.level ?? ""],

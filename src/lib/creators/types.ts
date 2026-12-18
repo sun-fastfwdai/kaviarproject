@@ -134,5 +134,7 @@ export function boardFor(kinds: string[]): (typeof BOARDS)[number] {
 }
 
 export type Handle = { platform: string; handle: string; followers: number | null };
-export const followersShort = (n: number | null | undefined) => (n == null ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, "")}K` : String(n));
+export const followersShort = (n: number | null | undefined) => (n == null || n < 0 ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(/\.0$/, "")}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, "")}K` : String(n));
+/** A creator email shown to the team: the first two letters, then stars. `monica@x.com` reads `mo***`. */
+export const maskEmail = (email: string) => { const head = [...(email.trim().split("@")[0] ?? "")].slice(0, 2).join(""); return head ? `${head}***` : "***"; };
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;

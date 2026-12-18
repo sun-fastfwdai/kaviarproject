@@ -8,7 +8,7 @@ import { Select } from "@/components/select";
 import type { BriefView as Brief, SendView, Sent } from "@/lib/creators/data";
 import type { UgcAd, UgcSource } from "@/lib/creators/ugc";
 import type { PoolRow as CreatorRow } from "@/lib/creators/pool";
-import { CARRIERS, SEND, SHIP, STAGES, STEPS, agreementLines, followersShort, stepIndex, trackUrl, type BriefBody, type BriefTerms, type ShipStatus, type Shot } from "@/lib/creators/types";
+import { CARRIERS, SEND, SHIP, STAGES, STEPS, agreementLines, followersShort, maskEmail, stepIndex, trackUrl, type BriefBody, type BriefTerms, type ShipStatus, type Shot } from "@/lib/creators/types";
 import { AdFace, Said, daysLabel } from "@/components/creators/ad";
 import { Platforms } from "../../discover-view";
 import { deleteBriefAction, remindAction, rewriteBrief, saveBrief, sendAction, shippingAction } from "../../actions";
@@ -201,7 +201,7 @@ function Creators({ slug, brand, brief, onSend, canSend }: { slug: string; brand
             <div key={s.id} style={{ display: "grid", gridTemplateColumns: cols, gap: 12, padding: "10px 14px", minHeight: 64, alignItems: "center", borderBottom: "1px solid var(--line)" }}>
               <span className="row g10" style={{ minWidth: 0 }}>
                 <span className="av l" style={{ background: "#6B6862" }}>{initials(s.creator.name)}</span>
-                <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{s.creator.name}</span>{s.creator.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}</span><span className="xs i3 ell">{s.creator.email}</span></span>
+                <span className="col" style={{ minWidth: 0 }}><span className="row g6"><span className="sm w5 i1 ell">{s.creator.name}</span>{s.creator.sample && <span className="pill" style={{ height: 18, fontSize: 10.5 }}>Sample</span>}</span><span className="xs i3 ell">{maskEmail(s.creator.email)}</span></span>
               </span>
               <span className="row" aria-label={`Step ${at + 1} of ${STEPS.length}`}>
                 {STEPS.map((p, i) => { const done = i <= at && s.status !== "declined", cur = i === at; return (
@@ -238,7 +238,7 @@ function Creators({ slug, brand, brief, onSend, canSend }: { slug: string; brand
           </div>
         </Modal>)}
       {mail && (
-        <Modal icon={<Icon name="msg" size={16} />} title={mail.creator.name} sub={mail.creator.email} onClose={() => setMail(null)} width={620}>
+        <Modal icon={<Icon name="msg" size={16} />} title={mail.creator.name} sub={maskEmail(mail.creator.email)} onClose={() => setMail(null)} width={620}>
           <div className="col g14" style={{ gap: 14 }}>
             <div className="col g6">
               <span className="xs i3">What happened</span>
@@ -316,7 +316,7 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
       <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
         {sent.map((s, i) => (
           <div key={s.email} className="col g4" style={{ padding: "10px 12px", borderTop: i ? "1px solid var(--line)" : undefined }}>
-            <div className="row between g8"><span className="sm w5 i1">{s.name}</span><span className="xs" style={{ color: s.mail === "sent" ? "var(--green)" : s.mail === "failed" ? "var(--red)" : "var(--ink-3)" }}>{s.again ? "Already on this brief" : s.sample ? "Sample · can’t sign in" : s.mail === "sent" ? `Emailed · ${s.email}` : s.mail === "failed" ? "Email didn’t send · use Remind" : s.password ? "New sign-in" : "Has a sign-in"}</span></div>
+            <div className="row between g8"><span className="sm w5 i1">{s.name}</span><span className="xs" style={{ color: s.mail === "sent" ? "var(--green)" : s.mail === "failed" ? "var(--red)" : "var(--ink-3)" }}>{s.again ? "Already on this brief" : s.sample ? "Sample · can’t sign in" : s.mail === "sent" ? `Emailed · ${maskEmail(s.email)}` : s.mail === "failed" ? "Email didn’t send · use Remind" : s.password ? "New sign-in" : "Has a sign-in"}</span></div>
             {s.password && <div className="row g8 xs" style={{ flexWrap: "wrap" }}><span className="i3">Sign-in, shown once:</span><code className="mono" style={{ padding: "2px 6px", borderRadius: 5, background: "var(--tray-2)" }}>{s.email}</code><code className="mono" style={{ padding: "2px 6px", borderRadius: 5, background: "var(--tray-2)" }}>{s.password}</code></div>}
           </div>))}
       </div>
