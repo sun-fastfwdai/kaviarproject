@@ -170,3 +170,26 @@ export async function thPhoto(handle: string, known: string | null): Promise<{ t
   if (!d) throw new Error("TikHub did not answer"); // not the same as having no picture
   return get(first(d?.user?.avatar_medium) ?? first(d?.user?.avatar_larger));
 }
+
+/** One TikTok post's own file (no watermark), its captions file and its words, read fresh: TikTok's file links expire within a day. */
+export type ThFile = { file: string | null; captions: string | null; seconds: number | null; caption: string; views: number | null };
+export async function thVideoFile(postUrl: string): Promise<ThFile | null> {
+  if (!thReady() || !/^https:\/\/(www\.|vm\.|vt\.)?tiktok\.com\//.test(postUrl)) return null;
+  const d = (await call("/api/v1/tiktok/app/v3/fetch_one_video_by_share_url", { share_url: postUrl })) as { aweme_detail?: Aweme & { video?: { play_addr_h264?: unknown; play_addr?: unknown } } } | null;
+  const a = d?.aweme_detail;
+  if (!a) return null;
+  const caps = a.video?.cla_info?.caption_infos ?? [], c = caps.find((x) => String(x.is_original_caption).toLowerCase() === "true") ?? caps[0];
+  let captions: string | null = null;
+  try { const u = new URL(c?.url ?? ""); if (onTikTok(u)) captions = u.toString(); } catch { /* no captions */ }
+  const file = [a.video?.play_addr_h264, a.video?.play_addr].map((x) => (x as { url_list?: unknown[] } | undefined)?.url_list ?? []).flat().map(https).find((u): u is string => Boolean(u)) ?? null;
+  return { file, captions, seconds: a.video?.duration ? a.video.duration / 1000 : null, caption: str(a.desc).slice(0, 1200), views: num(a.statistics?.play_count) };
+}
+/** A file from TikTok's own servers, read once. */
+export async function thFetch(url: string, maxBytes: number): Promise<Buffer | null> {
+  let u: URL; try { u = new URL(url); } catch { return null; }
+  if (!onTikTok(u) && !/(^|\.)(tiktokv|tiktok|byteoversea|ibytedtos|muscdn)\.com$/.test(u.hostname)) return null;
+  const r = await fetch(u, { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(90_000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const b = Buffer.from(await r.arrayBuffer());
+  return b.length > 0 && b.length <= maxBytes ? b : null;
+}
