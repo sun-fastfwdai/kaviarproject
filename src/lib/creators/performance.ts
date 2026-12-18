@@ -2,7 +2,8 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
-import { readInstagram, readTikTok, type PostSnapshot } from "../tikhub/read-post";
+import { linkEnds } from "../research/link-ends";
+import { readInstagram, readTikTok, snapshotOf, type PostSnapshot } from "../tikhub/read-post";
 
 const Post = schema.contentPosts;
 const Person = schema.campaignInfluencers;
@@ -66,4 +67,28 @@ export async function refreshPosts(brandId: string, campaignId: string, postIds:
 /** The same read, across every campaign of the brand. */
 export async function refreshBrandPosts(brandId: string, postIds: string[]): Promise<Record<string, PostSnapshot>> {
   return refreshOwned(brandId, postIds);
+}
+
+const reading = new Map<string, Promise<PostSnapshot>>();
+/**
+ * A post's picture and video at links that work now, for someone who may see its brand. The kept ones while they last; else the post is
+ * read again and kept, unless it couldn't be read: then the counts we have stay as they are.
+ */
+export async function freshPostMedia(postId: string, allowed: (brandId: string) => boolean): Promise<{ cover: string | null; video: string | null; until: number } | null> {
+  const [row] = await db.select({ url: Post.postUrl, snapshot: Post.engagementSnapshot, brandId: Campaign.brandId }).from(Post)
+    .innerJoin(Person, eq(Person.id, Post.campaignInfluencerId)).innerJoin(Campaign, eq(Campaign.id, Person.campaignId)).where(eq(Post.id, postId)).limit(1);
+  if (!row?.url || !row.brandId || !allowed(row.brandId)) return null;
+  const lasts = (s: PostSnapshot) => {
+    const ends = [linkEnds(s.cover), linkEnds(s.video)].filter((n): n is number => n != null);
+    return Math.min(Date.now() + 3_600_000, ...ends.map((n) => n - 300_000));
+  };
+  const kept = snapshotOf(row.snapshot);
+  // Only a link that says when it ends can be trusted to still work: the viewer is here because one didn't.
+  if (kept && linkEnds(kept.cover) != null && lasts(kept) > Date.now()) return { cover: kept.cover, video: kept.video, until: lasts(kept) };
+  const url = row.url, ask = reading.get(postId) ?? readLivePost(url).finally(() => reading.delete(postId));
+  reading.set(postId, ask);
+  const now = await ask;
+  if (now.error || (!now.cover && !now.video)) return null;
+  await db.update(Post).set({ engagementSnapshot: now, updatedAt: new Date() }).where(eq(Post.id, postId));
+  return { cover: now.cover, video: now.video, until: lasts(now) };
 }

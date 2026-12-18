@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { LivePic, freshTikTok } from "@/components/live-media";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { SocialMark } from "@/app/portal/[slug]/social-mark";
@@ -343,7 +344,7 @@ function Latest({ slug, handle }: { slug: string; handle: string }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
         {clips ? clips.map((v) => (
           <a key={v.id} className="as-card" href={v.link} target="_blank" rel="noreferrer" aria-label="Open on TikTok" style={{ aspectRatio: "3 / 4", borderRadius: 10 }}>
-            {v.cover ? <img src={v.cover} alt="" loading="lazy" /> : <video src={`${v.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
+            {v.cover ? <LivePic src={v.cover} fresh={freshTikTok({ id: `tt-${v.id}`, source: "tiktok" }, "cover")} /> : <video src={`${v.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
             {v.views != null && <span className="as-seen" style={{ padding: "28px 8px 7px", fontSize: 11.5 }}><span><Icon name="play" size={10} color="#fff" weight="fill" />{followersShort(v.views)}</span></span>}
           </a>)) : Array.from({ length: 6 }, (_, i) => <span key={i} style={{ aspectRatio: "3 / 4", borderRadius: 10, background: "var(--tray-2)" }} />)}
       </div>

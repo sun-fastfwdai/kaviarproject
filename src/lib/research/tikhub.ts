@@ -1,4 +1,5 @@
 import "server-only";
+import { linkEnds } from "./link-ends";
 import { read, write } from "../seo/run";
 
 /**
@@ -44,8 +45,6 @@ export function first(o: unknown): string | null {
   return list.find((u) => /\.jpe?g$/.test(kind(u))) ?? list.find((u) => !/\.(heic|heif)$/.test(kind(u))) ?? null;
 }
 
-/** When a TikTok link stops working: it is written in the link. Null when the link doesn't say. */
-const endsAt = (u: string | null) => { try { const n = Number(u ? new URL(u).searchParams.get("x-expires") : NaN); return Number.isFinite(n) && n > 0 ? n * 1000 : null; } catch { return null; } };
 /**
  * Can a kept page still be shown? For a day at most, and only while its pictures load: TikTok's links stop within hours, all at once,
  * and a page kept past that is a wall of blank cards. One just read is always used, so a link that is nearly over isn't read in a loop.
@@ -53,7 +52,7 @@ const endsAt = (u: string | null) => { try { const n = Number(u ? new URL(u).sea
 export function stillGood(page: Pick<ThPage, "at" | "posts">, now = Date.now()): boolean {
   const age = now - Date.parse(page.at);
   if (!(age < KEEP)) return false;
-  return age < 600_000 || !(page.posts ?? []).some((p) => { const end = endsAt(p.cover); return end != null && end < now + 300_000; });
+  return age < 600_000 || !(page.posts ?? []).some((p) => { const end = linkEnds(p.cover); return end != null && end < now + 300_000; });
 }
 /** A brand's own copy of one answer, fetched again after a day or once its pictures stop loading. */
 async function kept(brandId: string, k: string, fetchIt: () => Promise<ThPage | null>): Promise<ThPage | null> {
@@ -194,6 +193,26 @@ export async function thVideoFile(postUrl: string): Promise<ThFile | null> {
   try { const u = new URL(c?.url ?? ""); if (onTikTok(u)) captions = u.toString(); } catch { /* no captions */ }
   const file = [a.video?.play_addr_h264, a.video?.play_addr].map((x) => (x as { url_list?: unknown[] } | undefined)?.url_list ?? []).flat().map(https).find((u): u is string => Boolean(u)) ?? null;
   return { file, captions, seconds: a.video?.duration ? a.video.duration / 1000 : null, caption: str(a.desc).slice(0, 1200), views: num(a.statistics?.play_count) };
+}
+const freshLinks = new Map<string, Promise<ThFresh | null>>();
+/** One video's picture and file at links that work now, and until when. Asked once per video while those links last. */
+export type ThFresh = { cover: string | null; video: string | null; until: number };
+export async function thFresh(id: string): Promise<ThFresh | null> {
+  if (!thReady() || !/^\d{5,30}$/.test(id)) return null;
+  const asked = freshLinks.get(id); // two cards asking at once share one lookup
+  if (asked) { const had = await asked; if (had && had.until > Date.now()) return had; }
+  if (freshLinks.size > 2_000) freshLinks.clear();
+  const ask = (async () => {
+    const d = (await call("/api/v1/tiktok/app/v3/fetch_one_video_by_share_url", { share_url: `https://www.tiktok.com/@tiktok/video/${id}` })) as { aweme_detail?: Aweme } | null;
+    const p = d?.aweme_detail ? fromAweme(d.aweme_detail) : null;
+    if (!p || p.id !== id) return null;
+    const ends = [linkEnds(p.cover), linkEnds(p.video)].filter((n): n is number => n != null);
+    return { cover: p.cover, video: p.video, until: Math.min(Date.now() + 3_600_000, ...ends.map((n) => n - 300_000)) };
+  })().catch(() => null);
+  freshLinks.set(id, ask);
+  const got = await ask;
+  if (!got) freshLinks.delete(id);
+  return got;
 }
 /** A file from TikTok's own servers, read once. */
 export async function thFetch(url: string, maxBytes: number): Promise<Buffer | null> {

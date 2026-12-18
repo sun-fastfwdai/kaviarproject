@@ -2,19 +2,21 @@
 /* eslint-disable @next/next/no-img-element -- competitor ad pictures, shown from where they live */
 import { useState } from "react";
 import { Icon } from "@/components/icon";
+import { freshTikTok, useLive } from "@/components/live-media";
 import { clock, type AdRead, type RefAd } from "@/lib/creators/types";
 
-type Ref = Pick<RefAd, "format" | "image" | "video" | "hook"> & { tone?: string | null; text?: string };
+type Ref = Pick<RefAd, "format" | "image" | "video" | "hook"> & { id?: string; source?: RefAd["source"]; tone?: string | null; text?: string };
 /**
  * An ad's picture. With a real picture or video, that; without one (an ad read as words only, or an example ad) its opening line set
  * on a plain tile, so every ad on a board has a face.
  */
 export function AdFace({ ad, play, radius = 10, controls, ratio = "4 / 5" }: { ad: Ref; play?: boolean; radius?: number; controls?: boolean; ratio?: string }) {
+  const vid = useLive(controls ? ad.video : null, freshTikTok(ad, "video")), pic = useLive(ad.image, freshTikTok(ad, "cover"));
   const box = { position: "relative", width: "100%", aspectRatio: ratio, borderRadius: radius, overflow: "hidden", background: ad.tone ?? "var(--tray-2)" } as const;
-  if (controls && ad.video) return <div style={{ ...box, aspectRatio: "9 / 16", background: "#111" }}><video src={ad.video} poster={ad.image ?? undefined} controls playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "contain" }} /></div>;
-  if (ad.image) return (
+  if (vid.src) return <div style={{ ...box, aspectRatio: "9 / 16", background: "#111" }}><video key={vid.src} src={vid.src} {...vid.watch} poster={(vid.retried ? freshTikTok(ad, "cover") : ad.image) ?? undefined} controls playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "contain" }} /></div>;
+  if (pic.src) return (
     <div style={box}>
-      <img src={ad.image} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      <img key={pic.src} src={pic.src} alt="" loading="lazy" {...pic.watch} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       {ad.format === "video" && play !== false && <span style={{ position: "absolute", left: 8, bottom: 8, width: 26, height: 26, borderRadius: 99, background: "rgba(18,18,18,.6)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={11} color="#fff" weight="fill" /></span>}
     </div>);
   const dark = Boolean(ad.tone);

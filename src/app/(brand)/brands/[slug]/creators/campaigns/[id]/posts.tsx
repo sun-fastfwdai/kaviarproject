@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { LivePic, LiveVideo, freshPost } from "@/components/live-media";
 import { Select } from "@/components/select";
 import { refreshPostsAction } from "../../actions";
 import type { PostSnapshot } from "@/lib/tikhub/read-post";
@@ -167,13 +168,13 @@ function Clip({ post, anonymous }: { post: LivePost; anonymous?: boolean }) {
   const stat = post.stat;
   const [on, setOn] = useState(false);
   const frame = { width: "100%", aspectRatio: "9 / 16", borderRadius: 12, background: "#111", overflow: "hidden" } as const;
-  if (on && stat?.video) return <video src={stat.video} poster={stat.cover ?? undefined} controls autoPlay playsInline style={{ ...frame, objectFit: "cover", display: "block" }} />;
+  const id = post.postId ?? post.id;
+  if (on && stat?.video) return <LiveVideo src={stat.video} fresh={freshPost(id, "video")} poster={stat.cover} freshPoster={freshPost(id, "cover")} autoPlay style={{ ...frame, objectFit: "cover", display: "block" }} />;
   return (
     <button type="button" onClick={() => stat?.video && setOn(true)} aria-label={stat?.video ? `Play ${who}` : who} style={{ ...frame, position: "relative", display: "block", padding: 0, cursor: stat?.video ? "pointer" : "default" }}>
-      {stat?.cover
-        // eslint-disable-next-line @next/next/no-img-element -- the post's cover, from TikTok or Instagram
-        ? <img src={stat.cover} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
-        : <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={18} color="#8B8883" /></span>}
+      <LivePic src={stat?.cover ?? null} fresh={freshPost(id, "cover")} lazy={false} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}>
+        <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={18} color="#8B8883" /></span>
+      </LivePic>
       {stat?.video && <span aria-hidden style={{ position: "absolute", left: "50%", top: "50%", width: 36, height: 36, marginLeft: -18, marginTop: -18, borderRadius: 99, background: "rgba(18,18,18,.55)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="play" size={14} color="#fff" /></span>}
     </button>
   );

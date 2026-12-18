@@ -10,6 +10,7 @@ import { SocialMark } from "@/app/portal/[slug]/social-mark";
 import type { Platform } from "@/lib/portal/socials";
 import { adKeys, uniqueAds, type RefAd } from "@/lib/creators/types";
 import { AdFace, ReadFacts, Said, daysLabel } from "@/components/creators/ad";
+import { freshTikTok, useLive } from "@/components/live-media";
 import { Masonry } from "@/components/creators/masonry";
 import type { More } from "@/lib/creators/discover";
 import { makeBrief, moreAdsAction, saveAdAction } from "./actions";
@@ -42,17 +43,16 @@ function Seen({ ad }: { ad: RefAd }) {
 }
 /** One ad or video on the wall: its picture, what it did, and who made it. */
 function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () => void }) {
-  const [bad, setBad] = useState(false);
   const [noFrame, setNoFrame] = useState(false);
-  const pic = Boolean(ad.image) && !bad, frame = !pic && Boolean(ad.video) && !noFrame, // a video with no thumbnail shows its own first frame
+  const cover = useLive(ad.image, freshTikTok(ad, "cover")), pic = Boolean(cover.src), frame = !pic && Boolean(ad.video) && !noFrame, // a video with no thumbnail shows its own first frame
     media = ad.source === "tiktok" ? { width: "100%", height: "auto", aspectRatio: cropOf(ad.id).join(" / "), objectFit: "cover", objectPosition: "50% 35%", display: "block" } as const
       : { width: "100%", height: "auto", minHeight: 140, maxHeight: 460, objectFit: "cover", display: "block" } as const;
   return (
     <div className="col g4">
       <button type="button" className="as-card" onClick={onOpen} aria-label={`Open ${ad.brand || "ad"}`}>
-        {pic ? <img src={ad.image!} alt="" loading="lazy" onError={() => setBad(true)} style={media} />
+        {pic ? <img key={cover.src} src={cover.src!} alt="" loading="lazy" {...cover.watch} style={media} />
           : frame ? <video src={`${ad.video}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} onError={() => setNoFrame(true)} style={media} />
-          : <AdFace ad={ad} radius={0} ratio={SHAPES[seed(ad.id) % SHAPES.length]} />}
+          : <AdFace ad={{ ...ad, image: null }} radius={0} ratio={SHAPES[seed(ad.id) % SHAPES.length]} />}
         {(pic || frame) && <Seen ad={ad} />}
         {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
       </button>
