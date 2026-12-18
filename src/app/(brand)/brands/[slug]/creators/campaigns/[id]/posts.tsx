@@ -6,7 +6,8 @@ import { Select } from "@/components/select";
 import { refreshPostsAction } from "../../actions";
 import type { PostSnapshot } from "@/lib/tikhub/read-post";
 
-export type LivePost = { id: string; postId: string | null; creator: string; handle: string; url: string | null; campaign?: string; stat: PostSnapshot | null };
+/** `platform` stands in for `url` where the viewer must not get the post’s link (a brand never sees who the creators are). */
+export type LivePost = { id: string; postId: string | null; creator: string; handle: string; url: string | null; platform?: string; campaign?: string; stat: PostSnapshot | null };
 type SortKey = "views" | "likes" | "comments" | "shares" | "newest" | "creator";
 const SORTS: { value: SortKey; label: string }[] = [
   { value: "views", label: "Most views" }, { value: "likes", label: "Most likes" }, { value: "comments", label: "Most comments" },
@@ -18,6 +19,9 @@ const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 const sum = (rows: LivePost[], key: "views" | "likes" | "comments" | "shares") => rows.reduce((n, row) => n + (row.stat?.[key] ?? 0), 0);
 
 const platformOf = (url: string | null) => !url ? "" : /instagram\.com/i.test(url) ? "instagram" : /tiktok\.com/i.test(url) ? "tiktok" : "other";
+const isLive = (row: LivePost) => Boolean(row.url || row.platform);
+const PLATFORM: Record<string, string> = { tiktok: "TikTok", instagram: "Instagram" };
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const metric = (row: LivePost, key: "views" | "likes" | "comments" | "shares") => row.stat?.[key] ?? -1;
 
 /** The campaign's live videos, and the counts TikHub last read. Refresh reads them again, a few at a time. */
@@ -25,9 +29,12 @@ export function CampaignPosts({ slug, campaignId, posts }: { slug: string; campa
   return <VideoLibrary posts={posts} showQuiet onRefresh={(ids) => refreshPostsAction(slug, campaignId, ids)} />;
 }
 
-/** A grid of live videos: totals, refresh, and sort and filter. `onRefresh` reads the current counts. */
-export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
-  posts: LivePost[]; showQuiet?: boolean; showCampaign?: boolean;
+/**
+ * A grid of live videos: totals, refresh, and sort and filter. `onRefresh` reads the current counts.
+ * `anonymous`: the brand's view. The creator list is internal (Sun, Dec 18 2026), so no names, handles or post links; the server sends none either.
+ */
+export function VideoLibrary({ posts, showQuiet, showCampaign, anonymous, onRefresh }: {
+  posts: LivePost[]; showQuiet?: boolean; showCampaign?: boolean; anonymous?: boolean;
   onRefresh: (ids: string[]) => Promise<{ stats: Record<string, PostSnapshot>; error?: string }>;
 }) {
   const router = useRouter();
@@ -62,7 +69,7 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
 
   useEffect(() => {
     if (started.current) return;
-    const missing = posts.filter((p) => p.postId && p.url && !p.stat).map((p) => p.postId as string);
+    const missing = posts.filter((p) => p.postId && isLive(p) && !p.stat).map((p) => p.postId as string);
     if (!missing.length) return;
     started.current = true;
     void Promise.resolve().then(() => run(missing));
@@ -70,10 +77,10 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const live = rows.filter((row) => row.url);
+  const live = rows.filter(isLive);
   const needle = q.trim().toLowerCase();
   const match = (row: LivePost) => {
-    if (platform && platformOf(row.url) !== platform) return false;
+    if (platform && (row.platform ?? platformOf(row.url)) !== platform) return false;
     if (campaign && row.campaign !== campaign) return false;
     if (!needle) return true;
     return [row.creator, row.handle, row.campaign, row.stat?.caption].some((v) => (v ?? "").toLowerCase().includes(needle));
@@ -83,7 +90,7 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
     if (sort === "newest") return (b.stat?.postedAt ?? "").localeCompare(a.stat?.postedAt ?? "");
     return metric(b, sort) - metric(a, sort);
   });
-  const quiet = showQuiet ? rows.filter((row) => !row.url && match(row)) : [];
+  const quiet = showQuiet ? rows.filter((row) => !isLive(row) && match(row)) : [];
   const campaigns = [...new Set(live.map((row) => row.campaign).filter((v): v is string => Boolean(v)))].sort();
   const latest = rows.map((row) => row.stat?.fetchedAt).filter((v): v is string => Boolean(v)).sort().at(-1);
   return (
@@ -100,8 +107,8 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
         </span>
       </div>
       <div className="row g8" style={{ flexWrap: "wrap", alignItems: "center" }}>
-        <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Creator, handle, caption" aria-label="Filter videos" /></label>
-        <Select label="Sort" variant="chip" size="sm" value={sort} onChange={(v) => setSort(v as SortKey)} items={SORTS} />
+        <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={anonymous ? "Caption" : "Creator, handle, caption"} aria-label="Filter videos" /></label>
+        <Select label="Sort" variant="chip" size="sm" value={sort} onChange={(v) => setSort(v as SortKey)} items={anonymous ? SORTS.filter((s) => s.value !== "creator") : SORTS} />
         <Select label="Platform" variant="chip" size="sm" value={platform} onChange={setPlatform} items={[{ value: "", label: "All platforms" }, { value: "tiktok", label: "TikTok" }, { value: "instagram", label: "Instagram" }]} />
         {showCampaign && campaigns.length > 1 && <Select label="Campaign" variant="chip" size="sm" value={campaign} onChange={setCampaign} items={[{ value: "", label: "All campaigns" }, ...campaigns.map((name) => ({ value: name, label: name }))]} />}
         {(needle || platform || campaign) && <span className="xs i3">{posted.length} of {live.length}</span>}
@@ -110,7 +117,7 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
       {!posted.length && !quiet.length && <div className="card" style={{ padding: 16 }}><span className="sm i3">{live.length ? "No videos match" : showQuiet ? "No creators yet" : "No videos yet"}</span></div>}
       {!!posted.length && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
-          {posted.map((post) => <PostCard key={post.id} post={post} busy={busy} />)}
+          {posted.map((post) => <PostCard key={post.id} post={post} busy={busy} anonymous={anonymous} />)}
         </div>
       )}
       {!!quiet.length && (
@@ -130,17 +137,19 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, onRefresh }: {
   );
 }
 
-function PostCard({ post, busy }: { post: LivePost; busy: boolean }) {
+function PostCard({ post, busy, anonymous }: { post: LivePost; busy: boolean; anonymous?: boolean }) {
   const stat = post.stat;
   const waiting = busy && !stat;
   return (
     <div className="col g8" style={{ minWidth: 0 }}>
-      <Clip post={post} />
+      <Clip post={post} anonymous={anonymous} />
       <div className="col g4" style={{ padding: "0 2px", minWidth: 0 }}>
-        <div className="row between g8">
+        {anonymous ? (
+          <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.campaign || PLATFORM[post.platform ?? ""] || "Video"}</span><span className="xs i3 ell">{[PLATFORM[post.platform ?? ""], stat?.postedAt ? day(stat.postedAt) : null].filter(Boolean).join(" · ") || "—"}</span></span>
+        ) : <div className="row between g8">
           <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.creator}</span><span className="xs i3 ell">{post.handle}{post.campaign ? ` · ${post.campaign}` : ""}</span></span>
           {post.url && <a className="btn quiet ic" href={post.url} target="_blank" rel="noreferrer" aria-label={`Open ${post.creator}’s post`}><Icon name="external" size={13} /></a>}
-        </div>
+        </div>}
         {stat?.caption && <span className="xs i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{stat.caption}</span>}
         <span style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, paddingTop: 2 }}>
           {([["Views", stat?.views ?? null], ["Likes", stat?.likes ?? null], ["Comments", stat?.comments ?? null], ["Shares", stat?.shares ?? null]] as const).map(([label, n]) => (
@@ -153,13 +162,14 @@ function PostCard({ post, busy }: { post: LivePost; busy: boolean }) {
   );
 }
 
-function Clip({ post }: { post: LivePost }) {
+function Clip({ post, anonymous }: { post: LivePost; anonymous?: boolean }) {
+  const who = anonymous ? "video" : post.creator;
   const stat = post.stat;
   const [on, setOn] = useState(false);
   const frame = { width: "100%", aspectRatio: "9 / 16", borderRadius: 12, background: "#111", overflow: "hidden" } as const;
   if (on && stat?.video) return <video src={stat.video} poster={stat.cover ?? undefined} controls autoPlay playsInline style={{ ...frame, objectFit: "cover", display: "block" }} />;
   return (
-    <button type="button" onClick={() => stat?.video && setOn(true)} aria-label={stat?.video ? `Play ${post.creator}` : post.creator} style={{ ...frame, position: "relative", display: "block", padding: 0, cursor: stat?.video ? "pointer" : "default" }}>
+    <button type="button" onClick={() => stat?.video && setOn(true)} aria-label={stat?.video ? `Play ${who}` : who} style={{ ...frame, position: "relative", display: "block", padding: 0, cursor: stat?.video ? "pointer" : "default" }}>
       {stat?.cover
         // eslint-disable-next-line @next/next/no-img-element -- the post's cover, from TikTok or Instagram
         ? <img src={stat.cover} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
