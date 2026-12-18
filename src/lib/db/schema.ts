@@ -581,7 +581,7 @@ export type AdDesign = {
   copy?: { headline: string; subline: string; tagline: string; note: string; brand: string; cta: string; word?: string; benefits?: string[] }; video?: string | null;
   look?: string; // the ad look its photo was shot in — the card becomes that style's example in the picker
   /** An ad cut from a creator's live video: which post, whose, what kind of cut and which stretches of the original. */
-  ugc?: { post: string; handle: string; creator: string; kind: string; name: string; seconds: number; parts: { from: number; to: number }[] };
+  ugc?: { post: string; handle: string; creator: string; kind: string; name: string; seconds: number; parts: { from: number; to: number }[]; plan?: string; at?: number }; // plan + at: which planned ad it is, wherever it is filed
   /** A product shot on a plain background: the photo is drawn whole inside this box (fractions of the card), on `bg` or the soft default field, so the type never lands on the product. */
   fit?: { x: number; y: number; w: number; h: number } | null; bg?: string | null;
   /** Where the product is inside that photo (fractions of the photo) and the photo's width ÷ height: the product is drawn to fill the box, not the photo's empty margins. */

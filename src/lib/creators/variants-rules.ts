@@ -8,12 +8,21 @@
 export type Cue = { from: number; to: number; text: string };
 /** A stretch of the original video. */
 export type Part = { from: number; to: number };
-export type Kind = "opening" | "message" | "short" | "best";
+export type Kind = "opening" | "message" | "winner" | "proof" | "short" | "best";
+/** What each kind of cut is called on screen. */
+export const KIND: Record<Kind, string> = { opening: "New opening", message: "For one buyer", winner: "Proven format", proof: "Customer’s words", short: "Short cut", best: "Best moments" };
+/**
+ * Something Kaviar already knows that a plan can lean on: how the brand's other creator videos did, competitor ads that kept running,
+ * what is being watched on TikTok, customers' words, buyers from research, lessons from the brand's own ads.
+ */
+export type Proof = { kind: "creator" | "competitor" | "tiktok" | "review" | "buyer" | "lesson"; label: string; text: string; more?: string };
 export type Variant = {
   kind: Kind; name: string; why: string;
   hook: string; // our text at the top for the first seconds; may be empty
   parts: Part[]; captions: boolean;
   text: string; headline: string; // the ad's copy on Meta
+  basis?: number | null; // which proof it leans on, by position
+  thumb?: string | null; // its first frame, small, for the plan
 };
 
 const MIN_PART = 0.8, MIN_AD = 4, MAX_AD = 60, MAX_PARTS = 6;
@@ -66,9 +75,18 @@ export function clean(v: Variant, cues: Cue[], seconds: number): Variant | null 
   return {
     kind: v.kind, name: v.name.trim().slice(0, 60) || "Variation", why: v.why.trim().slice(0, 280),
     hook: v.hook.replace(/\s+/g, " ").trim().slice(0, 60), parts, captions: Boolean(v.captions && cues.length),
-    text: v.text.trim().slice(0, 500), headline: v.headline.trim().slice(0, 60),
+    text: v.text.trim().slice(0, 500), headline: v.headline.trim().slice(0, 60), basis: v.basis ?? null, thumb: v.thumb ?? null,
   };
 }
+
+/** A customer's words on an ad must really be a customer's: the quote has to be in one of the reviews, letter case and punctuation aside. */
+export function quoted(hook: string, reviews: string[]): boolean {
+  const flat = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), q = flat(hook);
+  return q.length >= 8 && reviews.some((r) => ` ${flat(r)} `.includes(` ${q} `));
+}
+
+/** The first thing said in an ad: what a viewer hears before deciding to stay. */
+export const opensWith = (parts: Part[], cues: Cue[]) => timeline(parts, cues)[0]?.text ?? null;
 
 /** The creator's own words, placed on the new ad's timeline: each line where its part lands, cut to the part. */
 export function timeline(parts: Part[], cues: Cue[]): Cue[] {
@@ -104,26 +122,22 @@ export function hookLines(hook: string, max = 22): string[] {
   return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
 }
 
-/**
- * The ffmpeg filter for one ad: the parts cut and joined with their own sound, sized to the frame, the text at the top for the first
- * three seconds, and the creator's words as captions. `file(i)` names the text file the caller writes for text number i.
- */
-export function filterGraph(v: { parts: Part[]; captions: Cue[]; hook: string[]; w: number; h: number; audio: boolean; font: string; file: (i: number) => string }): string {
-  const { parts, w, h, font } = v, k = w / 1080, f: string[] = [];
+/** Words laid over the ad: where they sit (from the top) and when they show. Picture number i is ffmpeg's input i + 1. */
+export type Over = { y: number; from: number; to: number };
+export const overlays = (hook: string[], captions: Cue[], h: number): Over[] => [
+  ...(hook.length ? [{ y: Math.round(h * 0.11), from: 0, to: 3 }] : []),
+  ...captions.map((c) => ({ y: Math.round(h * 0.63), from: c.from, to: c.to })),
+];
+
+/** The ffmpeg filter for one ad: the parts cut and joined with their own sound, sized to the frame, with the words laid over. */
+export function filterGraph(v: { parts: Part[]; over: Over[]; w: number; h: number; audio: boolean }): string {
+  const { parts, over, w, h } = v, f: string[] = [];
   parts.forEach((p, i) => {
     f.push(`[0:v]trim=start=${p.from}:end=${p.to},setpts=PTS-STARTPTS,scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},fps=30,setsar=1,format=yuv420p[v${i}]`);
     f.push(v.audio ? `[0:a]atrim=start=${p.from}:end=${p.to},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a${i}]` : `anullsrc=r=48000:cl=stereo,atrim=0:${round(p.to - p.from)}[a${i}]`);
   });
-  f.push(`${parts.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${parts.length}:v=1:a=1[vc][a]`);
-  const draws: string[] = [];
-  let n = 0;
-  v.hook.forEach((_, i) => {
-    const size = Math.round(60 * k), y = Math.round(h * 0.11 + i * (size * 1.55));
-    draws.push(`drawtext=fontfile='${font}':textfile='${v.file(n++)}':fontsize=${size}:fontcolor=0x111111:box=1:boxcolor=white@0.96:boxborderw=${Math.round(20 * k)}:x=(w-text_w)/2:y=${y}:enable='between(t,0,3)'`);
-  });
-  for (const c of v.captions) draws.push(`drawtext=fontfile='${font}':textfile='${v.file(n++)}':fontsize=${Math.round(58 * k)}:fontcolor=white:borderw=${Math.round(6 * k)}:bordercolor=black@0.85:x=(w-text_w)/2:y=h*0.64:enable='between(t,${c.from},${c.to})'`);
-  f.push(draws.length ? `[vc]${draws.join(",")}[v]` : "[vc]null[v]");
+  f.push(`${parts.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${parts.length}:v=1:a=1[o0][a]`);
+  over.forEach((o, i) => f.push(`[o${i}][${i + 1}:v]overlay=0:${o.y}:enable='between(t,${o.from},${o.to})'[o${i + 1}]`));
+  f.push(`[o${over.length}]format=yuv420p[v]`);
   return f.join(";");
 }
-/** The texts `filterGraph` draws, in the order it numbers them. */
-export const texts = (hook: string[], captions: Cue[]) => [...hook, ...captions.map((c) => c.text)];
