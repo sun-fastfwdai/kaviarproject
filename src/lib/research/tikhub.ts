@@ -44,10 +44,21 @@ export function first(o: unknown): string | null {
   return list.find((u) => /\.jpe?g$/.test(kind(u))) ?? list.find((u) => !/\.(heic|heif)$/.test(kind(u))) ?? null;
 }
 
-/** A brand's own copy of one answer, fetched again after a day. */
+/** When a TikTok link stops working: it is written in the link. Null when the link doesn't say. */
+const endsAt = (u: string | null) => { try { const n = Number(u ? new URL(u).searchParams.get("x-expires") : NaN); return Number.isFinite(n) && n > 0 ? n * 1000 : null; } catch { return null; } };
+/**
+ * Can a kept page still be shown? For a day at most, and only while its pictures load: TikTok's links stop within hours, all at once,
+ * and a page kept past that is a wall of blank cards. One just read is always used, so a link that is nearly over isn't read in a loop.
+ */
+export function stillGood(page: Pick<ThPage, "at" | "posts">, now = Date.now()): boolean {
+  const age = now - Date.parse(page.at);
+  if (!(age < KEEP)) return false;
+  return age < 600_000 || !(page.posts ?? []).some((p) => { const end = endsAt(p.cover); return end != null && end < now + 300_000; });
+}
+/** A brand's own copy of one answer, fetched again after a day or once its pictures stop loading. */
 async function kept(brandId: string, k: string, fetchIt: () => Promise<ThPage | null>): Promise<ThPage | null> {
   const was = await read<ThPage>(brandId, k).catch(() => null);
-  if (was?.at && Date.now() - Date.parse(was.at) < KEEP) {
+  if (was?.at && stillGood(was)) {
     // Kept from before the date was saved: worked out from how many days old it was when read (right to the day).
     for (const p of was.posts ?? []) if (p.posted === undefined && p.days != null) p.posted = new Date(Date.parse(was.at) - p.days * 86_400_000).toISOString();
     return was;
