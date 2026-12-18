@@ -73,7 +73,7 @@ body:has(.v2[data-theme="light"]) { background: #F7F6F2; }
 .v2-cell.theme { width: 60px; padding: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 /* What we do, then the centre line, then who it is for. */
 .v2-do-links { margin-left: auto; display: flex; } .v2-do-links > * { border-left: 1px solid var(--line); } .v2-do-links .v2-cell { padding: 0 18px; }
-.v2-links { width: calc(64% + 0.5px); display: grid; grid-template-columns: 0.82fr 0.95fr 0.95fr 1.4fr 0.78fr 1.6fr; }
+.v2-links { width: calc(50% + 0.5px); display: grid; grid-template-columns: 1fr 1.16fr 1.16fr 1fr 1.5fr; }
 .v2-links > * { border-left: 1px solid var(--line); }
 .v2 .v2-cell.hot { color: var(--red-t); } .v2-cell.hot .v2-face { justify-content: space-between; padding: 0 24px 0 30px; }
 .v2-drop { position: relative; display: flex; } .v2-drop > .v2-cell { flex: 1; width: 100%; }
@@ -224,7 +224,7 @@ body:has(.v2[data-theme="light"]) { background: #F7F6F2; }
 
 /* foot */
 .v2-foot { padding-bottom: var(--m); } .v2-word { position: relative; height: clamp(200px, 37.5vw, 600px); cursor: crosshair; touch-action: pan-y; }
-.v2-foot-a { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); } .v2-foot-a > p { padding: 42px 40px 60px var(--p); max-width: 520px; } .v2-foot-a nav { display: grid; grid-template-columns: 1fr 1fr; border-left: 1px solid var(--line); } .v2-foot-a .v2-cell { height: 61px; padding: 0 var(--p); border-bottom: 1px solid var(--line); } .v2-foot-a .v2-cell.v2-cell .v2-face { justify-content: space-between; padding: 0; } .v2-foot-a .v2-cell:nth-child(even) { border-left: 1px solid var(--line); } .v2-foot-a .v2-cell:nth-last-child(-n + 2) { border-bottom: 0; }
+.v2-foot-a { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); } .v2-foot-a > p { padding: 42px 40px 60px var(--p); max-width: 520px; } .v2-foot-a nav { display: grid; grid-template-columns: 1fr 1fr; border-left: 1px solid var(--line); } .v2-foot-a .v2-cell { height: 61px; padding: 0 var(--p); border-bottom: 1px solid var(--line); } .v2-foot-a .v2-cell.v2-cell .v2-face { justify-content: space-between; padding: 0; } .v2-foot-a .v2-cell:nth-child(even) { border-left: 1px solid var(--line); } .v2-foot-a .v2-cell.hot { grid-column: 1 / -1; border-left: 0; border-bottom: 0; }
 .v2-foot-b { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); } .v2-foot-b > div { padding: 36px var(--p); min-height: 116px; } .v2-foot-b > div + div { border-left: 1px solid var(--line); } .v2-foot-b .v2-label { color: var(--dim); } .v2-foot-b p { margin-top: 10px; } .v2-foot-c { display: grid; gap: 4px; padding: 16px var(--p) 20px; color: var(--dim); font-size: 13px; line-height: 1.45; } .v2-foot-c a { color: inherit; text-decoration: underline; text-underline-offset: 3px; } .v2-foot-c a:hover { color: var(--fg); }
 
 /* the three ways in, at the foot of the first screen */
