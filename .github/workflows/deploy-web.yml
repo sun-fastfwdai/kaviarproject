@@ -95,6 +95,18 @@ jobs:
             --meta "githubCommitSha=${{ github.sha }}" \
             --token "$VERCEL_TOKEN" | tee /tmp/deploy.txt
 
+      # Preview deploys from the CLI do not move the stable preview host.
+      # Production already does that with --prod.
+      - name: Point the preview domain at this deployment
+        if: steps.target.outputs.env == 'preview'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DOMAIN: ${{ steps.target.outputs.domain }}
+        run: |
+          set -euo pipefail
+          host=$(tail -n 1 /tmp/deploy.txt | tr -d '[:space:]' | sed 's#^https\?://##')
+          vercel alias set "$host" "$DOMAIN" --token "$VERCEL_TOKEN" --scope "$VERCEL_ORG_ID"
+
       - name: Check the domain points at this deployment
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
