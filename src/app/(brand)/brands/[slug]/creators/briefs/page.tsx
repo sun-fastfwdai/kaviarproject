@@ -14,7 +14,7 @@ export default async function BriefsPage({ params }: PageProps<"/brands/[slug]/c
   const briefs = await listBriefs(brand.id);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Creative Studio", href: `/brands/${slug}/creators` }, { label: "Briefs" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC Creators", href: `/brands/${slug}/creators` }, { label: "Creative Studio", href: `/brands/${slug}/creators` }, { label: "Briefs" }]} />
       <BriefsView slug={slug} briefs={briefs.map((b) => ({ ...b, updatedAt: b.updatedAt.toISOString() }))} />
     </>
   );

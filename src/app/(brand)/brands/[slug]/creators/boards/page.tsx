@@ -14,7 +14,7 @@ export default async function BoardsPage({ params }: PageProps<"/brands/[slug]/c
   const brand = await getBrand(slug), boards = await getBoards(brand.id);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Creative Studio", href: `/brands/${slug}/creators` }, { label: "Boards" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC Creators", href: `/brands/${slug}/creators` }, { label: "Creative Studio", href: `/brands/${slug}/creators` }, { label: "Boards" }]} />
       <BoardsView slug={slug} boards={boards} />
     </>
   );

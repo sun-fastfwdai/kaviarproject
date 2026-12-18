@@ -33,7 +33,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Shopify", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "Creators", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/offline-retail`, "Offline Retail", "bag"], [`${base}/customer-service`, "Customer Service", "mail"], [`${base}/seo`, "Store", "store", STORE],
+    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Shopify", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "UGC Creators", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/offline-retail`, "Offline Retail", "bag"], [`${base}/customer-service`, "Customer Service", "mail"], [`${base}/seo`, "Store", "store", STORE],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -80,7 +80,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
           <NavLink href={`${base}/campaigns/ads`} label="Ads" />
         </NavGroup>
         {/* Creators: Creative Studio finds the references and writes briefs. A campaign runs those briefs. The pool is the people. The library is what they sent back. */}
-        <NavGroup href={`${base}/creators`} match={CREATORS} icon={<Icon name="video" />} label="Creators" count={videos || undefined}>
+        <NavGroup href={`${base}/creators`} match={CREATORS} icon={<Icon name="video" />} label="UGC Creators" count={videos || undefined}>
           <NavLink href={`${base}/creators`} label="Creative Studio" not={[`${base}/creators/campaigns`, `${base}/creators/roster`, `${base}/creators/content`]} />
           <NavLink href={`${base}/creators/campaigns`} label="Creator Campaigns" />
           <NavLink href={`${base}/creators/roster`} label="Creator Pool" />

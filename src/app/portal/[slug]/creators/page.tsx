@@ -5,7 +5,7 @@ import { brandLiveVideos } from "@/lib/creators/brand-view";
 import { BrandLibrary } from "./library";
 import "../../portal.css";
 
-export const metadata = { title: "Creators" };
+export const metadata = { title: "UGC Creators" };
 
 async function Videos({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -15,7 +15,7 @@ async function Videos({ params }: { params: Promise<{ slug: string }> }) {
   return (
     <div className="scroll">
       <div className="col g24" style={{ padding: "32px 32px 48px" }}>
-        <h1 className="h1">Creators</h1>
+        <h1 className="h1">UGC Creators</h1>
         <BrandLibrary slug={slug} posts={posts} />
       </div>
     </div>
