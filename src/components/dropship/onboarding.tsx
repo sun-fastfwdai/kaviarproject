@@ -19,10 +19,14 @@ function LinesheetUpload({ slug, onImported }: { slug: string; onImported: () =>
   const [file, setFile] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [live, setLive] = useState("");
+  const [downloaded, setDownloaded] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const readBox = useRef<HTMLDivElement>(null);
+  const open = downloaded && confirmed;
   useEffect(() => { readBox.current?.scrollTo({ top: readBox.current.scrollHeight }); }, [live]);
 
   const run = (f: File) => {
+    if (!open) return;
     setErr(null);
     setNote(null);
     setLive("");
@@ -64,21 +68,40 @@ function LinesheetUpload({ slug, onImported }: { slug: string; onImported: () =>
       <div className="col g6">
         <span className="eyebrow">Kaviar / Linesheet</span>
         <h1 className="h1">Add your products</h1>
-        <p className="lead">Upload the linesheet. Kaviar creates the products from it, then you can fill anything the file left blank.</p>
+        <p className="lead">Download the standard linesheet, check the columns, then upload that file filled in. Another spreadsheet is refused.</p>
       </div>
-      <div className="card col g8" style={{ padding: 20 }}>
-        <div className="row between" style={{ gap: 16 }}>
-          <span className="sm i3">One row per product. A workbook with a packing tab and a price tab is read as one list.</span>
-          <a className="btn sm" href={STANDARD_LINESHEET}>Standard linesheet</a>
+      <div className="card col g16" style={{ padding: 20 }}>
+        <div className="row g12" style={{ alignItems: "flex-start" }}>
+          <span className="tnum" style={{ width: 22, height: 22, borderRadius: 99, background: downloaded ? "#1F8A5B" : "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{downloaded ? "✓" : "1"}</span>
+          <div className="col g8 fill">
+            <div className="col g2">
+              <span className="sm w5">Download the standard linesheet</span>
+              <span className="xs i3">One row per product. Brand, Product Name, and Barcode are required on every row.</span>
+            </div>
+            <a className="btn dark sm" href={STANDARD_LINESHEET} style={{ alignSelf: "flex-start" }} onClick={() => setDownloaded(true)}><Icon name="download" size={13} color="#fff" />{downloaded ? "Download again" : "Download the standard linesheet"}</a>
+          </div>
         </div>
-        <label className="col" style={{ alignItems: "center", justifyContent: "center", gap: 8, minHeight: 160, borderRadius: 14, border: `1.5px dashed ${over ? "var(--ink-3)" : "var(--line-2)"}`, background: over ? "#F4F2EE" : "var(--tray)", textAlign: "center", cursor: "pointer" }}
-          onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) run(f); }}>
-          <input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) run(f); }} />
-          <Icon name="upload" size={18} color="var(--ink-3)" />
-          <span className="sm w5">{busy ? `Creating products from ${file}` : "Choose a file or drag and drop it here"}</span>
-          <span className="xs i3">XLSX, XLS, or CSV · up to 4 MB</span>
-        </label>
+        <div className="row g12" style={{ alignItems: "flex-start", opacity: downloaded ? 1 : 0.45 }}>
+          <span className="tnum" style={{ width: 22, height: 22, borderRadius: 99, background: confirmed ? "#1F8A5B" : "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>2</span>
+          <label className="row g8" style={{ alignItems: "flex-start", cursor: downloaded ? "pointer" : "default" }}>
+            <input type="checkbox" checked={confirmed} disabled={!downloaded} onChange={(e) => setConfirmed(e.target.checked)} style={{ marginTop: 2 }} />
+            <span className="col g2"><span className="sm w5">I checked the standard file</span><span className="xs i3">I will fill this sheet and keep its columns. I won’t upload a different workbook.</span></span>
+          </label>
+        </div>
+        <div className="row g12" style={{ alignItems: "flex-start" }}>
+          <span className="tnum" style={{ width: 22, height: 22, borderRadius: 99, background: "var(--ink)", color: "#fff", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>3</span>
+          <div className="col g8 fill">
+            <span className="sm w5">Upload the filled file</span>
+            <label className="col" style={{ alignItems: "center", justifyContent: "center", gap: 8, minHeight: 140, borderRadius: 14, border: `1.5px dashed ${open && over ? "var(--ink-3)" : "var(--line-2)"}`, background: open && over ? "#F4F2EE" : "var(--tray)", textAlign: "center", cursor: open ? "pointer" : "not-allowed", opacity: open ? 1 : 0.55 }}
+              onDragOver={(e) => { if (!open) return; e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+              onDrop={(e) => { e.preventDefault(); setOver(false); if (!open) return; const f = e.dataTransfer.files[0]; if (f) run(f); }}>
+              <input type="file" accept=".csv,.tsv,.xlsx" style={{ display: "none" }} disabled={!open || busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) run(f); }} />
+              <Icon name="upload" size={18} color="var(--ink-3)" />
+              <span className="sm w5">{busy ? `Creating products from ${file}` : open ? "Upload the filled standard linesheet" : "Download and confirm the standard file first"}</span>
+              <span className="xs i3">KAVIAR Standard Linesheet only · .xlsx or CSV · up to 4 MB</span>
+            </label>
+          </div>
+        </div>
         {(busy || live) && (
           <div ref={readBox} className="col" style={{ maxHeight: 160, overflowY: "auto", padding: "4px 2px" }}>
             <p className="sm" style={{ margin: 0, whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
