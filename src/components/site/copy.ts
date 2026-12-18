@@ -30,7 +30,7 @@ export const WHO: Who[] = ["brands", "agencies", "creators"];
 export const HUE: Record<Who, Hue> = { brands: "red", agencies: "blue", creators: "pink" };
 
 const en = {
-  nav: { brands: "Brands", agencies: "Agencies", creators: "Creators", signIn: "Sign in", join: "Create account", call: "Book a call", menu: "Menu", close: "Close", how: "See how it works", more: "Learn more", ugc: "Creator videos", retail: "Online retail", what: "What we do", who: "Who it’s for", for: { brands: "For brands", agencies: "For agencies", creators: "For creators" } },
+  nav: { brands: "Brands", agencies: "Agencies", creators: "Creators", signIn: "Sign in", join: "Create account", call: "Book a call", menu: "Menu", close: "Close", how: "See how it works", more: "Learn more", ugc: "Creator videos", retail: "Online retail", what: "What we do", who: "Who it’s for", for: { brands: "For brands", agencies: "For agencies", creators: "For creators" }, amazonSellers: "For Amazon sellers" },
   home: {
     title: "Kaviar: creator videos, ads and retail for brands", description: "Creators film your product. AI turns each video into more ads. Online shops and stores sell it. You approve every spend.",
     h1: ["We grow", "brands."], lead: "Creator videos, ads and retail, from one team.", typed: "finding your buyers",
@@ -84,7 +84,7 @@ const en = {
 export type Copy = typeof en;
 
 const ko: Copy = {
-  nav: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터", signIn: "로그인", join: "가입하기", call: "상담 신청", menu: "메뉴", close: "닫기", how: "진행 방식", more: "자세히 보기", ugc: "크리에이터 영상", retail: "온라인 유통", what: "하는 일", who: "대상", for: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터 지원" } },
+  nav: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터", signIn: "로그인", join: "가입하기", call: "상담 신청", menu: "메뉴", close: "닫기", how: "진행 방식", more: "자세히 보기", ugc: "크리에이터 영상", retail: "온라인 유통", what: "하는 일", who: "대상", for: { brands: "브랜드", agencies: "에이전시", creators: "크리에이터 지원" }, amazonSellers: "For Amazon sellers" },
   home: {
     title: "Kaviar: 크리에이터 영상, 광고, 유통을 한 번에", description: "크리에이터가 제품을 촬영하고, AI가 영상 하나를 여러 광고로 만들고, 온라인과 매장에서 판매합니다. 모든 지출은 직접 승인합니다.",
     h1: ["브랜드를", "키웁니다."], lead: "크리에이터 영상, 광고, 유통까지 한 팀이 합니다.", typed: "고객을 찾는 중",

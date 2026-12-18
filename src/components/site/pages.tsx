@@ -29,7 +29,6 @@ export function HomePage({ lang }: { lang: Lang }) {
   return (
     <Shell key={lang} lang={lang}>
       <Hero home lang={lang} h1={h.h1} lead={h.lead} typed={h.typed} side={<Shelf />} foot={<Doors lang={lang} />} acts={<>{call}<Pix href="#offers" className="v2-btn">{h.offers}</Pix></>} />
-      <p className="v2-operator">{OPERATOR}</p>
       <Ride lang={lang} />
       <Statement lang={lang} />
       <section id="offers"><div className="v2-head"><h2 className="v2-title" data-rv>{h.offers}</h2></div><Offers lang={lang} /></section>
