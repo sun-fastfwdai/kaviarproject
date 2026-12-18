@@ -33,7 +33,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Shopify", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "UGC", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/offline-retail`, "Offline Retail", "bag"], [`${base}/customer-service`, "Customer Service", "mail"], [`${base}/seo`, "Store", "store", STORE],
+    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Brand", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "UGC", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/offline-retail`, "Offline Retail", "bag"], [`${base}/customer-service`, "Customer Service", "mail"], [`${base}/seo`, "Store", "store", STORE],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -66,7 +66,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         <NavLink href={base} exact icon={<Icon name="home" />} label="Overview" />
         <NavLink href={`${base}/today`} icon={<Icon name="lightning" />} label="Today" />
         {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. Named after where most of it comes from (Jina, Dec 18 2026). */}
-        <NavGroup href={`${base}/brand`} match={BRAND} icon={<Icon name="swatches" />} label="Shopify">
+        <NavGroup href={`${base}/brand`} match={BRAND} icon={<Icon name="swatches" />} label="Brand">
           <NavLink href={`${base}/brand`} label="Brand" />
           <NavLink href={`${base}/assets`} label="Brand Assets" />
           <NavLink href={`${base}/reviews`} label="Customer Reviews" />
