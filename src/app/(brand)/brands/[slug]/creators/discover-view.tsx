@@ -61,7 +61,7 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
 const STEP = 60; // ads put on the wall at a time
 let refocus = false; // the search box was emptied: the list reloads, and the box keeps the cursor
 type Filters = { q: string; format: string; platform: string; days: string; source: string; lang: string; script: string };
-export function DiscoverView({ slug, ads: first, more: firstMore, source, topic, tiktok, about, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; connected: boolean; topic: string | null; tiktok: boolean; about: string[]; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
+export function DiscoverView({ slug, ads: first, more: firstMore, source, total, topic, about, credits: firstCredits, saved, filters }: { slug: string; ads: RefAd[]; more: More; connected: boolean; total: number | null; topic: string | null; tiktok: boolean; about: string[]; source: RefAd["source"]; credits: number | null; saved: string[]; filters: Filters }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [open, setOpen] = useState<RefAd | null>(null);
   const [kept, setKept] = useState<Record<string, string>>({}); // ad id → the board it was just saved to
@@ -114,7 +114,13 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
       }
     });
   };
-  const long = ads.filter((a) => (a.days ?? 0) >= 90).length;
+  // The ad library says how many ads match across every page; TikTok only says whether there are more.
+  const shownAds = ads.filter((a) => a.source !== "tiktok").length, shownVids = ads.length - shownAds, n = (v: number) => v.toLocaleString("en-US");
+  const stats: [string, string][] = [
+    ...(filters.source === "tt" ? [] : [[total != null && total >= shownAds ? n(total) : `${n(shownAds)}${more?.lib ? "+" : ""}`, "ads"] as [string, string]]),
+    ...(filters.source !== "tt" && total != null && total > shownAds ? [[n(shownAds), "shown"] as [string, string]] : []),
+    ...(shownVids || filters.source === "tt" ? [[`${n(shownVids)}${more?.ttv ? "+" : ""}`, "TikTok videos"] as [string, string]] : []),
+  ];
 
   return (
     <div className="scroll" style={{ padding: "22px 24px 48px" }}>
@@ -124,7 +130,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, topic,
           <div className="col g2">
             <h1 className="h2" style={{ fontWeight: 600 }}>Discover</h1>
             <div className="row" style={{ marginTop: 6, flexWrap: "wrap", rowGap: 6 }}>
-              {([[String(ads.length), filters.source === "tt" ? "videos" : tiktok ? "ads and videos" : "ads"], ...(filters.source === "tt" ? [] : [[String(long), "running 3 months+"]]), [String(saved.length + Object.keys(kept).filter((k) => !saved.includes(k)).length), "saved"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
+              {([...stats, [String(saved.length + Object.keys(kept).filter((k) => !saved.includes(k)).length), "saved"], ...(credits != null ? [[credits.toLocaleString("en-US"), "credits left"]] : [])] as [string, string][]).map(([v, l], i) => (
                 <span key={l} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: i ? "0 14px" : "0 14px 0 0", borderLeft: i ? "1px solid var(--line)" : undefined }}><span className="tnum" style={{ fontSize: 15, fontWeight: 600 }}>{v}</span><span className="xs i3">{l}</span></span>))}
             </div>
           </div>

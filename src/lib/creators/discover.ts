@@ -19,7 +19,8 @@ export type Filters = { q?: string; format?: "video" | "image" | "carousel" | nu
 type LibMore = { kind: "search"; cursor: string; q?: string } | { kind: "rivals"; page: number };
 /** Where the next ads come from, for each place that has more. Null when none has. */
 export type More = { lib?: LibMore; ttv?: { offset: number; q: string }[] } | null;
-type LibFound = { ads: RefAd[]; source: RefAd["source"]; credits: number | null; searched: boolean; more: LibMore | null; connected: boolean; topic: string | null };
+/** `total`: how many ads match across every page, when the ad library says; null when it is not known. */
+type LibFound = { ads: RefAd[]; source: RefAd["source"]; credits: number | null; searched: boolean; more: LibMore | null; connected: boolean; topic: string | null; total: number | null };
 /** `topic`: no competitors yet, so these are the top ads for what the brand sells. `tiktok`: TikTok was asked too, and `about` says for what. */
 export type Found = Omit<LibFound, "more"> & { more: More; tiktok: boolean; about: string[] };
 type Brand = { id: string; name: string; category?: string | null; portal?: BrandPortal | null };
@@ -71,11 +72,13 @@ const tiktokFits = (f: Filters) => (!f.format || f.format === "video") && (!f.pl
 const left = async (fresh = false) => (await fpUsage(fresh).catch(() => null))?.left ?? fpCredits();
 const RIVALS = 5;
 /** One page of the competitors' ads: page 0 is each one's 30 longest-running, page 1 the 30 after those, and so on. */
-async function rivalAds(brand: Brand, f: Filters, page: number): Promise<{ ads: RefAd[]; more: boolean }> {
+async function rivalAds(brand: Brand, f: Filters, page: number): Promise<{ ads: RefAd[]; more: boolean; total: number | null }> {
   const rivals = (await getCompete(brand.id).catch(() => null))?.rivals.slice(0, RIVALS) ?? [];
   const sets = await Promise.all(rivals.map((r) => fpCompetitorAds(brand.id, r.name, r.url, page).catch(() => null)));
   const ads = uniqueAds(sets.flatMap((s) => s?.ads ?? []).map(fromFp).filter((a) => match(a, { ...f, q: "" })).sort((a, b) => (b.days ?? 0) - (a.days ?? 0)));
-  return { ads, more: page < 8 && sets.some((s) => s && s.next !== null) };
+  // The library counts each competitor's ads without our filters, so a total is shown only when nothing is filtered.
+  const counts = sets.map((s) => s?.total), total = !f.format && !f.platform && !f.minDays && counts.length && counts.every((n) => typeof n === "number") ? (counts as number[]).reduce((a, b) => a + b, 0) : null;
+  return { ads, more: page < 8 && sets.some((s) => s && s.next !== null), total };
 }
 
 async function library(brand: Brand, f: Filters): Promise<LibFound> {
@@ -83,24 +86,24 @@ async function library(brand: Brand, f: Filters): Promise<LibFound> {
   if (fpReady()) {
     if (q) {
       const r = await fpDiscover(brand.id, { q, format: f.format, platform: f.platform, minDays: f.minDays });
-      if (r) return { ads: uniqueAds(r.ads.map(fromFp)), source: "live", credits: await left(), searched: true, more: r.next ? { kind: "search", cursor: r.next } : null, connected: true, topic: null };
+      if (r) return { ads: uniqueAds(r.ads.map(fromFp)), source: "live", credits: await left(), searched: true, more: r.next ? { kind: "search", cursor: r.next } : null, connected: true, topic: null, total: r.total };
     } else {
       // Nothing typed: the brand's own competitors, the ads each has kept running longest.
       const r = await rivalAds(brand, f, 0);
-      if (r.ads.length) return { ads: r.ads, source: "live", credits: await left(), searched: false, more: r.more ? { kind: "rivals", page: 1 } : null, connected: true, topic: null };
+      if (r.ads.length) return { ads: r.ads, source: "live", credits: await left(), searched: false, more: r.more ? { kind: "rivals", page: 1 } : null, connected: true, topic: null, total: r.total };
     }
   }
   const R = schema.marketResearch;
   const rows = await db.select({ rivals: R.rivals }).from(R).where(and(eq(R.brandId, brand.id), sql`jsonb_array_length(${R.rivals}) > 0`)).orderBy(desc(R.updatedAt)).limit(2).catch(() => []);
   const seen = new Set<string>(), lib: RefAd[] = [];
   for (const r of rows) for (const rv of (r.rivals as RivalAds[]) ?? []) for (const a of rv.ads ?? []) if (!seen.has(a.id) && (a.bodies?.[0] || a.titles?.[0])) { seen.add(a.id); lib.push(fromLib(a)); }
-  if (lib.length) return { ads: lib.filter((a) => match(a, f)).sort((a, b) => (b.days ?? 0) - (a.days ?? 0)), source: "library", credits: null, searched: Boolean(q), more: null, connected: fpReady(), topic: null };
+  if (lib.length) { const ads = lib.filter((a) => match(a, f)).sort((a, b) => (b.days ?? 0) - (a.days ?? 0)); return { ads, source: "library", credits: null, searched: Boolean(q), more: null, connected: fpReady(), topic: null, total: ads.length }; }
   // A new brand: no competitors and no research yet. The ads that have run longest for what it sells, until its competitors are added.
   if (!q && fpReady()) for (const topic of topicsOf(brand)) {
     const r = await fpDiscover(brand.id, { q: topic, format: f.format, platform: f.platform, minDays: f.minDays }).catch(() => null);
-    if (r?.ads.length) return { ads: uniqueAds(r.ads.map(fromFp)), source: "live", credits: await left(), searched: false, more: r.next ? { kind: "search", cursor: r.next, q: topic } : null, connected: true, topic };
+    if (r?.ads.length) return { ads: uniqueAds(r.ads.map(fromFp)), source: "live", credits: await left(), searched: false, more: r.next ? { kind: "search", cursor: r.next, q: topic } : null, connected: true, topic, total: r.total };
   }
-  return { ads: [], source: "live", credits: null, searched: Boolean(q), more: null, connected: fpReady(), topic: null };
+  return { ads: [], source: "live", credits: null, searched: Boolean(q), more: null, connected: fpReady(), topic: null, total: 0 };
 }
 
 /** What to look for on TikTok when nothing is typed: what the brand sells, else its competitors. */
@@ -121,7 +124,7 @@ export async function discover(brand: Brand, f: Filters): Promise<Found> {
   const more: NonNullable<More> = { ...(lib?.more ? { lib: lib.more } : {}), ...(ttv.length ? { ttv } : {}) };
   return {
     ads: uniqueAds(deal([lib?.ads ?? [], vids])), source: lib?.source ?? "tiktok", credits: lib?.credits ?? null, searched: Boolean(q),
-    more: Object.keys(more).length ? more : null, connected: Boolean(lib?.connected) || thReady(), topic: lib?.topic ?? null, tiktok: vids.length > 0, about: q || !sets.some((s) => s?.posts.length) ? [] : about,
+    more: Object.keys(more).length ? more : null, connected: Boolean(lib?.connected) || thReady(), topic: lib?.topic ?? null, total: lib ? lib.total : 0, tiktok: vids.length > 0, about: q || !sets.some((s) => s?.posts.length) ? [] : about,
   };
 }
 

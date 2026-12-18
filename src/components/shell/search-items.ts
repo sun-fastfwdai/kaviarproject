@@ -2,7 +2,7 @@ import type { SearchItem } from "./search";
 
 const PAGES: [string, string][] = [["Overview", ""], ["Today", "/today"], ["Shopify · Brand", "/brand"], ["Shopify · Brand Assets", "/assets"], ["Shopify · Customer Reviews", "/reviews"], ["Ad Campaigns", "/campaigns"], ["Ad Campaigns · New campaign", "/campaigns/new"],
   ["Ad Campaigns · Running ads", "/performance"], ["Ad Campaigns · Meta Ads data", "/meta"], ["Ad Campaigns · Audience test", "/audience"], ["Ad Campaigns · Run ads", "/run"],
-  ["UGC Creators · Creative Studio", "/creators"], ["UGC Creators · Discover", "/creators"], ["UGC Creators · Boards", "/creators/boards"], ["UGC Creators · Briefs", "/creators/briefs"], ["UGC Creators · Creator Campaigns", "/creators/campaigns"], ["UGC Creators · Creator Pool", "/creators/roster"], ["UGC Creators · Content Library", "/creators/content"],
+  ["UGC · Creative Studio", "/creators"], ["UGC · Discover", "/creators"], ["UGC · Boards", "/creators/boards"], ["UGC · Briefs", "/creators/briefs"], ["UGC · Creator Campaigns", "/creators/campaigns"], ["UGC · Creator Pool", "/creators/roster"], ["UGC · Content Library", "/creators/content"],
   ["Offline Retail", "/offline-retail"], ["Customer Service", "/customer-service"],
   ["Store · Health: SEO, AI search, speed", "/seo"], ["Store · Inventory", "/inventory"], ["Store · Orders & products", "/shopify"],
   ["Market · Competitors", "/competitors"], ["Market · Market research", "/research"],

@@ -25,7 +25,7 @@ export function CampaignView({ slug, c, posts, tab: tab0 }: { slug: string; c: B
     <div className="scroll">
       <div className="col g24" style={{ padding: "32px 32px 48px" }}>
         <div className="col g8">
-          <Link href={`/portal/${slug}/creators`} className="row g4 sm i3" style={{ alignSelf: "flex-start" }}><Icon name="chev-l" size={12} />UGC Creators</Link>
+          <Link href={`/portal/${slug}/creators`} className="row g4 sm i3" style={{ alignSelf: "flex-start" }}><Icon name="chev-l" size={12} />UGC</Link>
           <div className="row between g12" style={{ flexWrap: "wrap" }}>
             <div className="col g2" style={{ minWidth: 0 }}><h1 className="h1">{c.title}</h1><span className="sm i3">{[c.product, c.due ? `Due ${day(c.due)}` : null].filter(Boolean).join(" · ")}</span></div>
             <span className="row g6 sm" style={{ color: st.color, fontWeight: 500 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: st.dot }} />{st.label}</span>

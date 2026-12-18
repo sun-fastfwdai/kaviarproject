@@ -21,8 +21,8 @@ export default async function StudioPage({ params, searchParams }: PageProps<"/b
   const [found, saved] = await Promise.all([discover(brand, f), savedIds(brand.id)]);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC Creators" }, { label: "Creative Studio" }]} />
-      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}|${f.source}|${f.lang ?? ""}|${f.script ?? ""}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} topic={found.topic} tiktok={found.tiktok} about={found.about} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "", source: f.source, lang: f.lang ?? "", script: f.script ?? "" }} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC" }, { label: "Creative Studio" }]} />
+      <DiscoverView key={`${f.q}|${f.format ?? ""}|${f.platform ?? ""}|${f.minDays ?? ""}|${f.source}|${f.lang ?? ""}|${f.script ?? ""}`} slug={slug} ads={found.ads} more={found.more} connected={found.connected} total={found.total} topic={found.topic} tiktok={found.tiktok} about={found.about} source={found.source} credits={found.credits} saved={saved} filters={{ q: f.q, format: f.format ?? "", platform: f.platform ?? "", days: f.minDays ? String(f.minDays) : "", source: f.source, lang: f.lang ?? "", script: f.script ?? "" }} />
     </>
   );
 }

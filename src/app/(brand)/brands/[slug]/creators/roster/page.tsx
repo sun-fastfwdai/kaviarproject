@@ -29,7 +29,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<"/b
   const pool = await browsePool({ source, q, tag, email, country, category, size, page });
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC Creators", href: `/brands/${slug}/creators` }, { label: "Creator Pool" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC", href: `/brands/${slug}/creators` }, { label: "Creator Pool" }]} />
       <RosterView slug={slug} pool={pool} source={source} sources={choices} q={q} tag={tag} email={email} country={country} category={category} size={size} list={list} />
     </>
   );

@@ -41,7 +41,7 @@ export type FpAd = {
  */
 export type FpTags = { niches: string[]; category: string | null; market: string | null; targeting: string | null; content: string[]; emotions: string[]; persona: string | null };
 /** `next` is where the following page starts: null when there is none, missing on a read kept from before pages were followed. */
-export type FpBrand = { at: string; id: string; name: string; ads: FpAd[]; next?: string | null };
+export type FpBrand = { at: string; id: string; name: string; ads: FpAd[]; next?: string | null; total?: number | null };
 
 let credits: { left: number; at: number } | null = null;
 /** Credits left this month, as Foreplay last reported them on a reply. Null until a call has been made. */
@@ -68,6 +68,8 @@ async function get<T>(path: string, params: Record<string, string | number | boo
 }
 /** Where the next page of a list starts, as Foreplay hands it back. Null when the list has ended. */
 const cursorOf = (j: unknown): string | null => { const c = (j as { metadata?: { cursor?: unknown } } | null)?.metadata?.cursor; return c == null || c === "" ? null : String(c).slice(0, 2000); };
+/** How many results there are across every page, as Foreplay sends it with each page (free). Null when it does not say. */
+export const countOf = (j: unknown): number | null => { const c = (j as { metadata?: { count?: unknown } } | null)?.metadata?.count, n = Number(c); return c != null && Number.isInteger(n) && n >= 0 ? n : null; };
 const list = <T,>(j: unknown): T[] => (Array.isArray(j) ? j : Array.isArray((j as { data?: unknown })?.data) ? (j as { data: T[] }).data : []) as T[];
 
 let usage: { left: number; total: number; at: number } | null = null;
@@ -162,7 +164,7 @@ export async function fpCompetitorAds(brandId: string, name: string, website?: s
   const j = await get<unknown>("/api/brand/getAdsByBrandId", { brand_ids: [id], order: "longest_running", limit: 30, cursor, running_duration_min_days: 1 });
   if (j == null) return null;
   const ads = list<RawAd>(j).map((a) => toAd(a, label)).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
-  const out: FpBrand = { at: new Date().toISOString(), id, name: label, ads, next: list<RawAd>(j).length < 30 ? null : cursorOf(j) };
+  const out: FpBrand = { at: new Date().toISOString(), id, name: label, ads, next: list<RawAd>(j).length < 30 ? null : cursorOf(j), total: countOf(j) };
   await write(brandId, k, out as unknown as Record<string, unknown>);
   return out;
 }
@@ -171,7 +173,7 @@ async function firstPage(brandId: string, k: string, name: string, website?: str
   if (!b?.id) return null;
   const j = await get<unknown>("/api/brand/getAdsByBrandId", { brand_ids: [b.id], order: "longest_running", limit: 30, running_duration_min_days: 1 });
   const raw = list<RawAd>(j), ads = raw.map((a) => toAd(a, b.name ?? name)).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
-  const out: FpBrand = { at: new Date().toISOString(), id: b.id, name: b.name ?? name, ads, next: raw.length < 30 ? null : cursorOf(j) };
+  const out: FpBrand = { at: new Date().toISOString(), id: b.id, name: b.name ?? name, ads, next: raw.length < 30 ? null : cursorOf(j), total: countOf(j) };
   await write(brandId, k, out as unknown as Record<string, unknown>);
   return out;
 }
@@ -228,7 +230,7 @@ export type FpSearch = { q: string; format?: "video" | "image" | "carousel" | nu
  * Search every advertiser's ads (Discovery): the ones that have run longest first. One credit an ad; the same search is kept a day.
  * The advertiser's name comes with the ad when Foreplay sends it, else from the page the ad links to.
  */
-export async function fpDiscover(brandId: string, s: FpSearch, cursor?: string | null): Promise<{ ads: FpAd[]; next: string | null } | null> {
+export async function fpDiscover(brandId: string, s: FpSearch, cursor?: string | null): Promise<{ ads: FpAd[]; next: string | null; total: number | null } | null> {
   if (!fpReady()) return null;
   const q = s.q.trim();
   // TikTok creatives come back with no running time. Sorting those by "longest running" puts them first and the next page is empty.
@@ -236,8 +238,8 @@ export async function fpDiscover(brandId: string, s: FpSearch, cursor?: string |
   const tiktok = s.platform?.toLowerCase() === "tiktok";
   const minDays = s.minDays ?? (tiktok ? null : 1);
   const PAGE = 50, at = cursor ? `|${createHash("sha256").update(cursor).digest("hex").slice(0, 16)}` : "";
-  const k = `fpdisc4:${[q.toLowerCase().slice(0, 60), s.format ?? "", s.platform ?? "", minDays ?? ""].join("|")}${at}`, was = await read<{ at: string; ads: FpAd[]; next: string | null }>(brandId, k).catch(() => null);
-  if (was?.at && Date.now() - Date.parse(was.at) < 86_400_000) return { ads: was.ads ?? [], next: was.next ?? null };
+  const k = `fpdisc4:${[q.toLowerCase().slice(0, 60), s.format ?? "", s.platform ?? "", minDays ?? ""].join("|")}${at}`, was = await read<{ at: string; ads: FpAd[]; next: string | null; total?: number | null }>(brandId, k).catch(() => null);
+  if (was?.at && Date.now() - Date.parse(was.at) < 86_400_000) return { ads: was.ads ?? [], next: was.next ?? null, total: was.total ?? null };
   const j = await get<unknown>("/api/discovery/ads", {
     ...(q ? { query: q } : {}), order: tiktok ? "newest" : "longest_running", live: true, limit: PAGE, ...(cursor ? { cursor } : {}),
     ...(s.format ? { display_format: [s.format] } : {}), ...(s.platform ? { publisher_platform: [s.platform] } : {}), ...(minDays ? { running_duration_min_days: minDays } : {}),
@@ -245,7 +247,7 @@ export async function fpDiscover(brandId: string, s: FpSearch, cursor?: string |
   if (j == null) return null;
   const host = (u?: string | null) => { try { return u ? new URL(u).hostname.replace(/^www\./, "").split(".")[0] : ""; } catch { return ""; } };
   const ads = list<RawAd>(j).map((a) => toAd(a, a.brand_name ?? a.brand?.name ?? a.name ?? cap(host(a.link_url)) ?? "")).filter((a): a is FpAd => Boolean(a && (a.image || a.video || a.text)));
-  const next = list<RawAd>(j).length < PAGE ? null : cursorOf(j);
-  await write(brandId, k, { at: new Date().toISOString(), ads, next } as unknown as Record<string, unknown>);
-  return { ads, next };
+  const next = list<RawAd>(j).length < PAGE ? null : cursorOf(j), total = countOf(j);
+  await write(brandId, k, { at: new Date().toISOString(), ads, next, total } as unknown as Record<string, unknown>);
+  return { ads, next, total };
 }
