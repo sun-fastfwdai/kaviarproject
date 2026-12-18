@@ -33,8 +33,18 @@ const BARE = [0, 1, 2, 3, 4, 5].map((n) => filming(n, true));
 
 /* ------------------------------------------------------------------ hero */
 
+/** Types one status line. A hidden copy of the text sets the width, so the last letters are not clipped. */
 export function HeroType({ text }: { text: string }) {
-  return <p className="v2-type" aria-hidden><b>&gt;</b><span style={{ "--n": [...text].reduce((n, c) => n + (c > "\u1100" ? 1.75 : 1), 0) } as React.CSSProperties}>{text}</span><i /></p>;
+  return (
+    <p className="v2-type" aria-hidden>
+      <b>&gt;</b>
+      <span className="v2-type-run">
+        <span className="v2-type-sizer">{text}</span>
+        <span className="v2-type-mask">{text}</span>
+      </span>
+      <i />
+    </p>
+  );
 }
 export const Shelf = () => <Stage make={shelf} />;
 const poured = new Map<string, ReturnType<typeof pearls>>();
