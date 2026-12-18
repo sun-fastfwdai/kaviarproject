@@ -33,7 +33,7 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
   const MARKET = ["competitors", "research"].map((p) => `${base}/${p}`);
   const SET = ["integrations", "sync", "store", "launch"].map((p) => `${base}/${p}`);
   const railItems: [string, string, Parameters<typeof Icon>[0]["name"], string[]?][] = [
-    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Brand", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "Creators", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/offline-retail`, "Offline Retail", "bag"], [`${base}/customer-service`, "Customer Service", "mail"], [`${base}/seo`, "Store", "store", STORE],
+    [base, "Overview", "home"], [`${base}/today`, "Today", "lightning", [`${base}/today`]], [`${base}/brand`, "Shopify", "swatches", BRAND], ...(retailOn ? [[`${base}/retail/linesheet`, "Line sheet", "file"] as (typeof railItems)[number]] : []), [`${base}/campaigns`, "Ad Campaigns", "megaphone", ADS], [`${base}/creators`, "UGC", "video", CREATORS], [`${base}/online-retail`, "Online Retail", "rows"], [`${base}/offline-retail`, "Offline Retail", "bag"], [`${base}/customer-service`, "Customer Service", "mail"], [`${base}/seo`, "Store", "store", STORE],
     ...(builder ? [[`${base}/store?step=build`, "Store builder", "layers", [`${base}/store`]], [`${base}/store?step=review`, "Store preview", "eye", [`${base}/store`]]] as typeof railItems : []),
     [`${base}/competitors`, "Market", "globe", MARKET], [`${base}/integrations`, "Settings", "settings", SET.filter((p) => !p.endsWith("/store"))],
   ];
@@ -65,8 +65,8 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         {/* The page a brand opens on: it has its own item, so there is always a way back to it. */}
         <NavLink href={base} exact icon={<Icon name="home" />} label="Overview" />
         <NavLink href={`${base}/today`} icon={<Icon name="lightning" />} label="Today" />
-        {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. */}
-        <NavGroup href={`${base}/brand`} match={BRAND} icon={<Icon name="swatches" />} label="Brand">
+        {/* Who the brand is and how it looks — read from its store, website, Instagram and research; every ad is made from it. Named after where most of it comes from (Jina, Dec 18 2026). */}
+        <NavGroup href={`${base}/brand`} match={BRAND} icon={<Icon name="swatches" />} label="Shopify">
           <NavLink href={`${base}/brand`} label="Brand" />
           <NavLink href={`${base}/assets`} label="Brand Assets" />
           <NavLink href={`${base}/reviews`} label="Customer Reviews" />
@@ -75,12 +75,13 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         {/* A number always means "this many things are waiting for you" — never a step number. */}
         <NavGroup href={`${base}/campaigns`} match={ADS} icon={<Icon name="megaphone" />} label="Ad Campaigns" count={wait.changes || undefined}>
           {/* Ads: every ad, in a campaign or unassigned, to add to a campaign or a new one. Each campaign shows its own results on its page. */}
-          <NavLink href={`${base}/campaigns`} not={[`${base}/campaigns/new`, `${base}/campaigns/*/create`, `${base}/campaigns/ads`]} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`, `${base}/creative`]} label="All campaigns" />
+          <NavLink href={`${base}/campaigns`} not={[`${base}/campaigns/new`, `${base}/campaigns/*/create`, `${base}/campaigns/ads`, `${base}/campaigns/ugc`]} also={[`${base}/opportunities`, `${base}/signals`, `${base}/audience`, `${base}/run`, `${base}/performance`, `${base}/optimize`, `${base}/meta`, `${base}/creative`]} label="All campaigns" />
           <NavLink href={`${base}/campaigns/new`} also={[`${base}/campaigns/*/create`]} label="New campaign" />
           <NavLink href={`${base}/campaigns/ads`} label="Ads" />
+          <NavLink href={`${base}/campaigns/ugc`} label="UGC ads" />
         </NavGroup>
         {/* Creators: Creative Studio finds the references and writes briefs. A campaign runs those briefs. The pool is the people. The library is what they sent back. */}
-        <NavGroup href={`${base}/creators`} match={CREATORS} icon={<Icon name="video" />} label="Creators" count={videos || undefined}>
+        <NavGroup href={`${base}/creators`} match={CREATORS} icon={<Icon name="video" />} label="UGC" count={videos || undefined}>
           <NavLink href={`${base}/creators`} label="Creative Studio" not={[`${base}/creators/campaigns`, `${base}/creators/roster`, `${base}/creators/content`]} />
           <NavLink href={`${base}/creators/campaigns`} label="Creator Campaigns" />
           <NavLink href={`${base}/creators/roster`} label="Creator Pool" />

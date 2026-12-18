@@ -10,7 +10,10 @@ export type RefAd = {
   days: number | null; live: boolean; platforms: string[]; link: string | null;
   kinds: string[]; // what kind of ad it is: Testimonial, Before & after, UGC…
   hook: string | null; // the first thing it says or shows
-  source: "live" | "library" | "sample";
+  source: "live" | "library" | "sample" | "tiktok";
+  stats?: { views: number | null; likes: number | null; posted?: string | null } | null; // a TikTok video's own counts, and when it was posted (ISO)
+  lang?: string | null; // a TikTok video's spoken language, "en" for English
+  script?: boolean; // TikTok has a caption script for this video
   tone?: string; // a sample ad has no picture: its tile is drawn in this colour
   read?: AdRead | null; // how the ad library reads the ad
 };

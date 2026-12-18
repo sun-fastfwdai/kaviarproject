@@ -5,7 +5,7 @@ import { AUTH } from "@/components/site/auth-copy";
 import { Field, PasswordField, Problem, Submit, Swap, Trap } from "@/components/site/auth";
 import type { Lang } from "@/components/site/copy";
 
-export function CreatorJoinForm({ lang }: { lang: Lang }) {
+export function CreatorJoinForm({ lang, googleError }: { lang: Lang; googleError?: string }) {
   const [state, action, pending] = useActionState<CreatorJoin, FormData>(joinCreator, undefined), t = AUTH[lang];
   return (
     <form action={action} className="col g16">
@@ -22,8 +22,9 @@ export function CreatorJoinForm({ lang }: { lang: Lang }) {
         <textarea name="address" className="input" rows={3} required maxLength={400} autoComplete="street-address" defaultValue={state?.address} placeholder={t.addressHint} />
       </label>
       <PasswordField lang={lang} fresh />
-      <Problem lang={lang} text={state?.error} at={state?.at} />
+      <Problem lang={lang} text={state?.error ?? googleError} at={state?.at ?? "google"} />
       <Submit busy={pending} label={t.joinFree} doing={t.creating} />
+      <a className="btn lg" href="/api/auth/oauth/google?from=creator-join">{t.google}</a>
       <Swap ask={t.haveOne} href="/creator/login">{t.signIn}</Swap>
     </form>
   );

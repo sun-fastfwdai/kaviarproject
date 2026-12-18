@@ -289,7 +289,7 @@ export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, p
   const go = (i: number) => { if (!locked) setStep(i === 0 ? 0 : i === 1 ? (products.length ? 2 : 1) : 3); };
   return (
     <div className="scroll">
-      <div className="col g20" style={{ padding: "32px 32px 48px", maxWidth: 1080 }}>
+      <div className="col g20" style={{ padding: "32px 32px 48px" }}>
         <div className="row between">
           <div className="row g10"><h1 className="h1">Online Retail</h1><span className="pill">{locked ? "In review by Kaviar team" : `Step ${phase + 1} of ${PHASES.length}`}</span></div>
         </div>

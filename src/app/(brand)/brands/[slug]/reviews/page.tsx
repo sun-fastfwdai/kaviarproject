@@ -13,7 +13,7 @@ export default async function CustomerReviewsPage({ params }: PageProps<"/brands
   const saved = await savedReviews(brand.id);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Brand", href: `/brands/${slug}/brand` }, { label: "Customer Reviews" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Shopify", href: `/brands/${slug}/brand` }, { label: "Customer Reviews" }]} />
       <ReviewsView slug={slug} reviews={saved?.reviews ?? []} at={saved?.at ?? null} look={!saved} />
     </>
   );

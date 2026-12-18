@@ -14,7 +14,7 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
   const brand = await getBrand(slug), rows = await listContent(brand.id);
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Content Library" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC", href: `/brands/${slug}/creators` }, { label: "Content Library" }]} />
       <ContentView slug={slug} rows={rows} brief={typeof sp.brief === "string" ? sp.brief : null} />
     </>
   );

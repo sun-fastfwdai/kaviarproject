@@ -26,8 +26,13 @@ const nextConfig: NextConfig = {
   // A native binary: load it from node_modules at runtime instead of bundling it.
   serverExternalPackages: ["ffmpeg-static"],
   partialPrefetching: true,
-  // The landing page was first shared at /v2.
-  redirects: async () => [{ source: "/v2", destination: "/", permanent: false }],
+  redirects: async () => [
+    // The landing page was first shared at /v2.
+    { source: "/v2", destination: "/", permanent: false },
+    // Addresses people type or remember, each to the one page it means.
+    ...Object.entries({ "/for": "/", "/creators": "/for/creators", "/agencies": "/for/agencies", "/creator-videos": "/ugc", "/seeding": "/ugc", "/retail": "/online-retail", "/syndication": "/online-retail", "/online-syndication": "/online-retail" })
+      .map(([source, destination]) => ({ source, destination, permanent: false })),
+  ],
   experimental: {
     // Brand assets (decks, logos, photos) and theme files are uploaded through Server Actions; Vercel caps a request at 4.5 MB.
     serverActions: { bodySizeLimit: "4.4mb" },

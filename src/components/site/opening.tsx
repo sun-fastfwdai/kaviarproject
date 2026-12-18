@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { clamp, ease, mark, palOf, reduced, rng } from "./engine";
+import { clamp, ease, mark, palOf, rng } from "./engine";
 import { KINDS, product } from "./goods";
 
 const SEEN = "kaviar-opened";
@@ -11,7 +11,7 @@ export function Opening({ done }: { done: () => void }) {
   const box = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const el = box.current, c = cv.current; if (!el || !c) return;
-    if (reduced() || window.location.hash || seen()) { el.hidden = true; done(); return; }
+    if (window.location.hash || seen()) { el.hidden = true; done(); return; }
     const x = c.getContext("2d")!, dpr = Math.min(2, window.devicePixelRatio || 1), w = window.innerWidth, h = window.innerHeight, pal = palOf(el), r = rng(Date.now() & 0xffff), cs = [pal.blue, pal.yellow, pal.pink, pal.red];
     c.width = w * dpr; c.height = h * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0); x.imageSmoothingEnabled = false;
     const s = w < 600 ? 7 : 10, BW = 26, BH = 17, cx = w / 2, floor = h * 0.6, LAND = 0.42, POP = 1.02, END = 2.9;

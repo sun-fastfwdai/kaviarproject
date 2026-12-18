@@ -6,7 +6,7 @@ import { env } from "@/lib/env";
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const asked = url.searchParams.get("from");
-  const from = asked === "signup" || asked === "portal" || asked === "agency" ? asked : "login";
+  const from = asked === "signup" || asked === "portal" || asked === "agency" || asked === "creator" || asked === "creator-join" ? asked : "login";
   const code = url.searchParams.get("code")?.trim() || undefined;
   // The team has no sign-up: a new account starts from an invite link, or not at all.
   if (from === "signup" && !code) return NextResponse.redirect(new URL("/login", url.origin));

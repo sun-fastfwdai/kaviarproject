@@ -8,10 +8,13 @@ import { filming } from "./film";
 import { coreScene, dotField, mosaic, network, shadeOf, shelf, wordmark } from "./scenes";
 import { ride, rideScene, stopAt } from "./ride";
 import { offerPicture, story } from "./pictures";
-import { room, steps } from "./rooms";
+import { pearls } from "./pearls";
+import { room, steps, type RoomSet } from "./rooms";
 import { finale, podium } from "./stand";
-import { COPY, CREATORS, DOORS, HUE, WHO, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
-import { Bits, CallButton, DOWN, Pix, RIGHT, pageOf } from "./chrome";
+import { manyShops, oneToTen, spread } from "./spread";
+import { MOMENTS, momentAt, storyPhone } from "./flow";
+import { COPY, CREATORS, DOORS, HUE, RIVALS, TOPIC, UGC, WHO, topicHref, type Case, type CaseId, type Copy, type Hue, type Lang, type OfferId, type Step, type Who } from "./copy";
+import { Bits, CallButton, DOWN, Pix, PixelMark, RIGHT, pageOf } from "./chrome";
 
 /** Runs `fn` with how far the element has scrolled past: its box, and the height of the window. */
 function useScroll(ref: React.RefObject<HTMLElement | null>, fn: (r: DOMRect, vh: number) => void) {
@@ -44,10 +47,16 @@ export function HeroType({ text }: { text: string }) {
   );
 }
 export const Shelf = () => <Stage make={shelf} />;
+const poured = new Map<string, ReturnType<typeof pearls>>();
+/** The name, in pearls, over the headline. `start`: 0 the mark, 1 videos, 2 ads, 3 retail. */
+export function Pearls({ lang, start = 0 }: { lang: Lang; start?: number }) {
+  const key = lang + start; if (!poured.has(key)) poured.set(key, pearls(COPY[lang].home.pearls, start));
+  return <div className="v2-pearls" aria-hidden><Stage make={poured.get(key)!} /></div>;
+}
 
 const made = new Map<string, ReturnType<typeof story>>();
 /** The picture beside the headline for brands and agencies: what happens, step by step. It matches the list below it. */
-export function Path({ who, log }: { who: "brands" | "agencies"; log: string[] }) {
+export function Path({ who, log }: { who: "brands" | "agencies" | "retail"; log: string[] }) {
   const key = who + log.join(); if (!made.has(key)) made.set(key, story(who, log.map((l) => l.toUpperCase())));
   return <Stage make={made.get(key)!} />;
 }
@@ -73,7 +82,7 @@ export function HeroLine() {
     const root = bar.current?.closest(".v2"); if (!root) return; let raf = 0, start = 0;
     const draw = (k: number) => { if (num.current) num.current.textContent = `${String(Math.round(k * 100)).padStart(3, "0")}%`; bar.current?.style.setProperty("--k", String(k)); };
     const tick = (now: number) => { start ||= now; const k = clamp((now - start - 700) / 1900); draw(k); if (k < 1) raf = requestAnimationFrame(tick); };
-    const begin = () => { if (!root.hasAttribute("data-live")) return false; if (reduced()) draw(1); else raf = requestAnimationFrame(tick); return true; };
+    const begin = () => { if (!root.hasAttribute("data-live")) return false; raf = requestAnimationFrame(tick); return true; };
     if (begin()) return () => cancelAnimationFrame(raf);
     const mo = new MutationObserver(() => { if (begin()) mo.disconnect(); }); mo.observe(root, { attributes: true, attributeFilter: ["data-live"] });
     return () => { mo.disconnect(); cancelAnimationFrame(raf); };
@@ -90,7 +99,7 @@ const WORKS: { name: string; logo: React.ReactNode }[] = [
 
 function WorksWith({ label }: { label: string }) {
   const [n, setN] = useState(0), [still, setStill] = useState(false), L = WORKS.length;
-  useEffect(() => { if (still || reduced()) return; const id = setInterval(() => setN((v) => v + 1), 3200); return () => clearInterval(id); }, [still]);
+  useEffect(() => { if (still) return; const id = setInterval(() => setN((v) => v + 1), 3200); return () => clearInterval(id); }, [still]);
   const move = (d: number) => { setStill(true); setN((v) => (v + d + L * 100) % (L * 100)); };
   return (
     <div className="v2-works">
@@ -133,9 +142,12 @@ export function Statement({ lang }: { lang: Lang }) {
 function Count({ to, pre = "" }: { to: number; pre?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const el = ref.current; if (!el || reduced()) return; let raf = 0;
-    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); const s = performance.now(); const tick = (now: number) => { const k = ease((now - s) / 1300); el.textContent = pre + Math.round(to * k).toLocaleString("en-US"); if (k < 1) raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); }, { threshold: 0.6 });
-    io.observe(el); return () => { io.disconnect(); cancelAnimationFrame(raf); };
+    const el = ref.current; if (!el) return; let raf = 0, started = false;
+    const run = () => { if (started) return; started = true; io.disconnect(); const s = performance.now(); el.textContent = pre + "0"; const tick = (now: number) => { const k = ease((now - s) / 1300); el.textContent = pre + Math.round(to * k).toLocaleString("en-US"); if (k < 1) raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); };
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) run(); }, { threshold: 0.4 });
+    io.observe(el);
+    const b = el.getBoundingClientRect(); if (b.width > 1 && b.bottom > 0 && b.top < window.innerHeight) run();
+    return () => { io.disconnect(); cancelAnimationFrame(raf); };
   }, [to, pre]);
   return <span ref={ref}>{pre + to.toLocaleString("en-US")}</span>;
 }
@@ -155,10 +167,10 @@ function Card({ c: { title, state, rows, chips, num, bars } }: { c: Case["card"]
     </div>
   );
 }
-const IDS: CaseId[] = ["test", "growth", "online", "offline", "brand", "picked", "handled", "rights"];
+const IDS: CaseId[] = ["test", "growth", "online", "offline", "brand", "picked", "handled", "rights", "seeding", "ugc", "cuts", "orders", "stock", "sales"];
 const MOSAIC = Object.fromEntries(IDS.map((c) => [c, mosaic(c)])) as Record<CaseId, ReturnType<typeof mosaic>>;
 
-export function Cases({ title, items, children }: { title: string[]; items: Case[]; children?: React.ReactNode }) {
+export function Cases({ title, items, more }: { title: string[]; items: Case[]; /** Where an item has a page of its own. */ more?: { label: string; to: Partial<Record<CaseId, string>> } }) {
   const ref = useRef<HTMLDivElement>(null), [at, setAt] = useState(0);
   useScroll(ref, useCallback((_r, vh) => {
     const els = [...(ref.current?.querySelectorAll<HTMLElement>("[data-case]") ?? [])]; let n = 0; els.forEach((e, i) => { if (e.getBoundingClientRect().top < vh * 0.5) n = i; }); setAt(n);
@@ -168,11 +180,11 @@ export function Cases({ title, items, children }: { title: string[]; items: Case
       <aside className="v2-cases-l"><div className="v2-cases-stick">
         <h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2>
         <ol>{items.map((c, i) => <li key={c.id} data-on={i === at ? "1" : undefined}><a href={`#${c.id}`}><i className={`v2-sq ${shadeOf(c.id)}`} /><span>0{i + 1}</span>{c.name}</a></li>)}</ol>
-        {children}
       </div></aside>
       <div className="v2-cases-r">{items.map((c, i) => (
         <article key={c.id} id={c.id} data-case className="v2-case" style={{ "--i": i } as React.CSSProperties}>
           <p className="v2-label v2-no"><i className={`v2-sq ${shadeOf(c.id)}`} />0{i + 1}</p><h3 className="v2-h3">{c.name}</h3><p className="v2-body">{c.text}</p>
+          {more?.to[c.id] && <div className="v2-case-more"><More href={more.to[c.id]!}>{more.label}</More></div>}
           <div className={`v2-mosaic ${shadeOf(c.id)}`}><Stage make={MOSAIC[c.id]} /><Card c={c.card} /></div>
         </article>))}</div>
     </div>
@@ -184,15 +196,15 @@ export function Cases({ title, items, children }: { title: string[]; items: Case
 const OFFERS: OfferId[] = ["test", "growth", "online", "offline", "brand"];
 const TILE = Object.fromEntries(OFFERS.map((o) => [o, offerPicture(o)])) as Record<OfferId, ReturnType<typeof offerPicture>>;
 export function Offers({ lang }: { lang: Lang }) {
-  return <div className="v2-offers">{COPY[lang].offers.map((o) => <Link key={o.id} href={`${pageOf("brands", lang)}#${o.id}`} prefetch={false} className="v2-offer"><span className="v2-offer-pic"><Stage make={TILE[o.id as OfferId]} /></span><b className="v2-h3">{o.name}</b><span className="v2-body">{o.short}</span></Link>)}</div>;
+  return <div className="v2-offers">{COPY[lang].offers.map((o) => <Link key={o.id} href={o.id === "test" ? topicHref(TOPIC.ugc, lang) : o.id === "online" ? topicHref(TOPIC.retail, lang) : `${pageOf("brands", lang)}#${o.id}`} prefetch={false} className="v2-offer"><span className="v2-offer-pic"><Stage make={TILE[o.id as OfferId]} /></span><b className="v2-h3">{o.name}</b><span className="v2-body">{o.short}</span></Link>)}</div>;
 }
 
 /* ------------------------------------------------------------------ how it works: three rooms, pinned while someone walks through them */
 
 const ROOM_OF = new Map<string, ReturnType<typeof room>>();
-const roomOf = (who: Who, n: number) => { const k = who + n; if (!ROOM_OF.has(k)) ROOM_OF.set(k, room(who, n)); return ROOM_OF.get(k)!; };
+const roomOf = (who: RoomSet, n: number) => { const k = who + n; if (!ROOM_OF.has(k)) ROOM_OF.set(k, room(who, n)); return ROOM_OF.get(k)!; };
 
-export function Steps({ who, title, steps: list }: { who: Who; title: string; steps: Step[] }) {
+export function Steps({ who, title, steps: list }: { who: RoomSet; title: string; steps: Step[] }) {
   const ref = useRef<HTMLElement>(null), row = useRef<HTMLDivElement>(null);
   useScroll(ref, useCallback((r, vh) => {
     const els = [...(row.current?.children ?? [])] as HTMLElement[], flat = r.height < vh * 1.8, p = clamp(-r.top / (r.height - vh)) * 1.06;
@@ -236,7 +248,7 @@ export function LastCall({ text, who, children }: { text: string[]; who?: Who; c
 
 export function Joined({ lang }: { lang: Lang }) {
   const ref = useRef<HTMLElement>(null);
-  useScroll(ref, useCallback((r, vh) => { const k = ease(clamp((vh - r.top) / (vh * 0.85))); ref.current?.style.setProperty("--k", String(reduced() ? 1 : k)); }, []));
+  useScroll(ref, useCallback((r, vh) => { const k = ease(clamp((vh - r.top) / (vh * 0.85))); ref.current?.style.setProperty("--k", String(k)); }, []));
   return (
     <section ref={ref} className="v2-join">
       <Net />
@@ -253,7 +265,7 @@ function Spend({ t, name }: { t: Copy["ways"]["brands"]; name: React.ReactNode }
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     // The number has changed: blow the squares in from around it.
-    const el = num.current, c = cv.current; if (!el || !c || reduced()) return;
+    const el = num.current, c = cv.current; if (!el || !c) return;
     const o = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), pts = textPoints([el], o, 3), x = c.getContext("2d")!, r = rng(5), rnd = pts.map(() => [r(), r()] as const), start = performance.now(), cs = ["#E0492A", "#F5C518", "#3B5BD9", "#B5D400"];
     c.width = o.width * dpr; c.height = o.height * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0); el.style.opacity = "0"; cancelAnimationFrame(raf.current);
     const tick = (now: number) => {
@@ -295,8 +307,86 @@ export const Phones = () => <div className="v2-phones">{[2, 1, 0].map((n) => <di
 /** Four videos in a row. Each phone rises into its frame in turn as the row scrolls in. */
 export function Film({ names }: { names: string[] }) {
   const ref = useRef<HTMLDivElement>(null);
-  useScroll(ref, useCallback((_r, vh) => { for (const f of (ref.current?.children ?? []) as Iterable<HTMLElement>) f.style.setProperty("--in", String(reduced() ? 1 : ease(clamp((vh * 1.02 - f.getBoundingClientRect().top) / (vh * 0.62) - Number(f.dataset.i) * (vh * 0.00016))))); }, []));
+  useScroll(ref, useCallback((_r, vh) => { for (const f of (ref.current?.children ?? []) as Iterable<HTMLElement>) f.style.setProperty("--in", String(ease(clamp((vh * 1.02 - f.getBoundingClientRect().top) / (vh * 0.62) - Number(f.dataset.i) * (vh * 0.00016))))); }, []));
   return <div ref={ref} className="v2-film">{names.map((n, i) => <figure key={n} data-i={i}><div className="v2-film-pic"><div><Stage make={BARE[i]} /></div></div><figcaption><Sq c={(["pink", "blue", "yellow", "red"] as const)[i]} />{n}</figcaption></figure>)}</div>;
+}
+
+/** A link to the page that explains it. */
+export const More = ({ href, children }: { href: string; children: React.ReactNode }) => <Pix href={href} tone="red" className="v2-more">{children}<Bits rows={RIGHT} size={2} /></Pix>;
+
+/* ------------------------------------------------------------------ one video, ten ads; one product, many shops */
+
+/** Pinned while it is scrolled through; `key` is the picture's own progress. */
+function useSpread(ref: React.RefObject<HTMLElement | null>, key: keyof typeof spread, also?: (p: number) => void) {
+  useScroll(ref, useCallback((r, vh) => { const pinned = r.height > vh * 1.4, p = pinned ? clamp(-r.top / (r.height - vh)) * 1.08 : clamp((vh - r.top) / (vh * 0.5 + r.height * 0.75)); spread[key] = clamp(p); also?.(clamp(p)); }, [key, also]));
+}
+/** From brief to ads: five moments beside one phone that plays them. */
+export function Flow({ title, moments }: { title: string[]; moments: string[][] }) {
+  const ref = useRef<HTMLElement>(null), [at, setAt] = useState(0);
+  useSpread(ref, "flow", useCallback((p: number) => { setAt(Math.floor(momentAt(p))); ref.current?.style.setProperty("--k", String(momentAt(p) % 1)); }, []));
+  const go = (n: number) => { const e = ref.current; if (!e) return; const r = e.getBoundingClientRect(); window.scrollTo({ top: r.top + window.scrollY + (((n + 0.12) / MOMENTS) * 0.95 / 1.08) * (r.height - window.innerHeight), behavior: reduced() ? "instant" : "smooth" }); };
+  return (
+    <section ref={ref} id="how" className="v2-flow"><div className="v2-flow-pin">
+      <div className="v2-flow-l"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2>
+        <ol>{moments.map(([name, text], i) => <li key={name} data-on={i === at ? "1" : undefined} data-past={i < at ? "1" : undefined}><button type="button" onClick={() => go(i)} aria-current={i === at ? "step" : undefined}><span className="v2-num">{i + 1}</span><span><b className="v2-h3">{name}</b><span className="v2-body">{text}</span></span></button><i aria-hidden /></li>)}</ol>
+      </div>
+      <div className="v2-flow-r" aria-hidden><Stage make={storyPhone} /></div>
+    </div></section>
+  );
+}
+/** One line that sends a visitor who is on the wrong page to the right one. */
+export const Cross = ({ text, href }: { text: string[]; href: string }) => <p className="v2-cross"><span>{text[0]}</span><Link href={href} prefetch={false}>{text[1]}<Bits rows={RIGHT} size={2} /></Link></p>;
+/** The whole plan in one row, on the home page. */
+export const Chain = ({ names }: { names: string[] }) => <ol className="v2-chain">{names.map((n, i) => <li key={n}><span>{i + 1}</span>{n}</li>)}</ol>;
+
+export function Cuts({ title, note }: { title: string[]; note: string }) {
+  const ref = useRef<HTMLElement>(null); useSpread(ref, "cuts");
+  return <section ref={ref} id="variations" className="v2-spread"><div className="v2-spread-pin"><Paper /><div className="v2-spread-h"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2><span className="v2-label">{note}</span></div><div className="v2-spread-pic"><Stage make={oneToTen} /></div></div></section>;
+}
+const MANY = 12_000;
+/** The number beside the picture counts up as the shops open. */
+export function Shops({ title, count }: { title: string[]; count: string }) {
+  const ref = useRef<HTMLElement>(null), num = useRef<HTMLElement>(null);
+  useSpread(ref, "shops", useCallback((p: number) => { if (num.current) num.current.textContent = Math.round(clamp(p * 1.25) * MANY).toLocaleString("en-US"); }, []));
+  return <section ref={ref} className="v2-spread"><div className="v2-spread-pin"><Paper /><div className="v2-spread-h"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2><p className="v2-many"><b ref={num}>{MANY.toLocaleString("en-US")}</b><span className="v2-label">{count}</span></p></div><div className="v2-spread-pic"><Stage make={manyShops} /></div></div></section>;
+}
+/** Online retail on the home page: what it is in three lines, with the shops opening above them. */
+export function Online({ lang }: { lang: Lang }) {
+  const t = COPY[lang], o = t.home.online, ref = useRef<HTMLDivElement>(null); useSpread(ref, "shops");
+  return (
+    <section id="online">
+      <div className="v2-head more"><div><p className="v2-label v2-over">{o.label}</p><h2 className="v2-title" data-rv>{o.title[0]} {o.title[1]}</h2></div><More href={topicHref(TOPIC.retail, lang)}>{t.nav.more}</More></div>
+      <div ref={ref} className="v2-street" aria-hidden><Stage make={manyShops} /></div>
+      <ol className="v2-three">{o.facts.map(([name, text], i) => <li key={name}><p className="v2-num">0{i + 1}</p><div><h3 className="v2-h3">{name}</h3><p className="v2-body">{text}</p></div></li>)}</ol>
+    </section>
+  );
+}
+/** Our price beside four others': a column each, ours standing out of the table. On a phone every column becomes a card. */
+export function Compare({ t, ours }: { t: typeof UGC.en.compare; ours: string }) {
+  const cols = [{ id: "kaviar", name: "Kaviar", price: ours, cells: t.ours }, ...RIVALS.map((r) => ({ ...r, cells: t.cells[r.id] }))];
+  return (
+    <section id="compare" className="v2-vs">
+      <div className="v2-head"><h2 className="v2-title" data-rv>{t.title}</h2></div>
+      <div className="v2-vs-t">
+        <div className="v2-vs-l" aria-hidden><span />{t.rows.map((r) => <span key={r}>{r}</span>)}</div>
+        {cols.map((c, i) => (
+          <dl key={c.id} className="v2-vs-c" data-us={i === 0 ? "1" : undefined} aria-label={c.name}>
+            <div className="v2-vs-n">{i === 0 && <PixelMark />}<b>{c.name}</b></div>
+            {t.rows.map((r, k) => <div key={r}><dt>{r}</dt><dd>{k === 0 ? <><b>{c.price}</b><small>{c.cells[0]}</small></> : c.cells[k]}</dd></div>)}
+          </dl>))}
+      </div>
+      <p className="v2-vs-note">{t.note}</p>
+    </section>
+  );
+}
+/** One price, and what comes with it. */
+export function Price({ label, num, per, list, children }: { label: string; num: string; per: string; list: string[]; children: React.ReactNode }) {
+  return (
+    <section id="price" className="v2-cost"><i className="v2-corner a" /><i className="v2-corner b" />
+      <div className="v2-cost-l"><p className="v2-label">{label}</p><p className="v2-cost-n">{num}<small>{per}</small></p></div>
+      <div className="v2-cost-r"><ul>{list.map((l, i) => <li key={l}><i className={`v2-sq ${(["blue", "yellow", "pink", "red"] as const)[i % 4]}`} />{l}</li>)}</ul><div className="v2-acts">{children}</div></div>
+    </section>
+  );
 }
 
 /* ------------------------------------------------------------------ questions, and the foot */
@@ -311,7 +401,7 @@ export function Faq({ items }: { items: string[][] }) {
 }
 
 export function Foot({ lang = "en", who }: { lang?: Lang; who?: Who }) {
-  const t = COPY[lang], links: [string, string][] = [...WHO.map((w): [string, string] => [t.nav[w], pageOf(w, lang)]), [t.nav.signIn, who ? DOORS[who].login : "/login"], [t.foot.privacy, "/privacy"]];
+  const t = COPY[lang], links: [string, string][] = [[t.nav.ugc, topicHref(TOPIC.ugc, lang)], [t.nav.retail, topicHref(TOPIC.retail, lang)], ...WHO.map((w): [string, string] => [t.nav.for[w], pageOf(w, lang)]), [t.nav.signIn, who ? DOORS[who].login : "/login"], [t.foot.privacy, "/privacy"]];
   return (
     <footer className="v2-foot">
       <div className="v2-word" role="img" aria-label="Kaviar"><Stage make={wordmark} /></div>

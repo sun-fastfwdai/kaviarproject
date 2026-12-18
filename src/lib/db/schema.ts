@@ -538,7 +538,7 @@ export const brandAssets = pgTable(
     thumb: bytea("thumb"), // a small JPEG (480 px) for lists, made once
     meta: jsonb("meta").$type<{ width?: number; height?: number; pages?: number; ai?: boolean; finished?: boolean; look?: string; prompt?: string; product?: string; seconds?: number; edit?: string; cost?: number; engine?: string; sound?: boolean; consent?: { by: string; at: string }; voice?: string; job?: string; character?: { description: string; uploaded?: boolean }; competitor?: string; note?: string; plan?: string; ref?: boolean; from?: string; scene?: string; libId?: string; format?: string; n?: number; source?: "adlib" | "shot"; tile?: number; stored?: string; check?: AdCheck; concept?: { angle: string; headline: string; sub: string; callouts: string[]; facts: string[] }; ad?: string; template?: boolean; preset?: { id: string; name: string };
       ig?: { id: string; permalink: string; likes: number | null; comments: number | null; at: string; kind: string };
-      pending?: boolean; rows?: number; mapping?: Record<string, string> }>().notNull().default({}),
+      pending?: boolean; rows?: number; mapping?: Record<string, string>; ugc?: { post: string; role: "source" | "ad" | "cover" } }>().notNull().default({}),
     createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: tz("created_at").notNull().defaultNow(),
   },
@@ -580,6 +580,8 @@ export type AdDesign = {
   image: string | null; overlay: number; layers: Layer[]; overlayTop?: number; card?: string | null; pending?: boolean; layout?: string;
   copy?: { headline: string; subline: string; tagline: string; note: string; brand: string; cta: string; word?: string; benefits?: string[] }; video?: string | null;
   look?: string; // the ad look its photo was shot in — the card becomes that style's example in the picker
+  /** An ad cut from a creator's live video: which post, whose, what kind of cut and which stretches of the original. */
+  ugc?: { post: string; handle: string; creator: string; kind: string; name: string; seconds: number; parts: { from: number; to: number }[]; plan?: string; at?: number }; // plan + at: which planned ad it is, wherever it is filed
   /** A product shot on a plain background: the photo is drawn whole inside this box (fractions of the card), on `bg` or the soft default field, so the type never lands on the product. */
   fit?: { x: number; y: number; w: number; h: number } | null; bg?: string | null;
   /** Where the product is inside that photo (fractions of the photo) and the photo's width ÷ height: the product is drawn to fill the box, not the photo's empty margins. */
@@ -878,7 +880,8 @@ export const creators = pgTable("creators", {
   rate: money("rate"), // what they ask per video, in USD
   address: text("address"), // where a product is shipped
   isSample: boolean("is_sample").notNull().default(false), // example people shown until the real creator list is connected
-  passwordHash: text("password_hash"), // null until they are invited
+  passwordHash: text("password_hash"), // null until they are invited, or when they only sign in with Google
+  googleSub: text("google_sub").unique(), // Google account this creator signs in with
   invitedAt: tz("invited_at"),
   appliedAt: tz("applied_at"), // signed up by themselves on the creators page
   seenAt: tz("seen_at"),

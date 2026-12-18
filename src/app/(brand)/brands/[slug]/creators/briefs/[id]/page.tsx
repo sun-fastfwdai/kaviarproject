@@ -21,7 +21,7 @@ export default async function BriefPage({ params, searchParams }: PageProps<"/br
   const tab = sp.tab === "creators" ? "creators" : sp.tab === "ads" ? "ads" : "brief";
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: `/brands/${slug}/creators` }, { label: "Briefs", href: `/brands/${slug}/creators/briefs` }, { label: brief.title }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC", href: `/brands/${slug}/creators` }, { label: "Briefs", href: `/brands/${slug}/creators/briefs` }, { label: brief.title }]} />
       <BriefView key={`${brief.id}:${brief.updatedAt.getTime()}`} slug={slug} brand={brand.name} brief={brief} creators={creators} ads={ads} sources={sources} from={typeof sp.from === "string" ? sp.from : null} tab={tab} />
     </>
   );

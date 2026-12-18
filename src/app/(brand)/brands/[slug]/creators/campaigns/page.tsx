@@ -23,7 +23,7 @@ export default async function CampaignsPage({ params }: PageProps<"/brands/[slug
   const base = `/brands/${slug}/creators`;
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: base }, { label: "Creator Campaigns" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC", href: base }, { label: "Creator Campaigns" }]} />
       <div className="scroll" style={{ padding: "22px 24px 48px" }}>
         <div className="col g16">
           <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>

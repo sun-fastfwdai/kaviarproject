@@ -8,9 +8,10 @@ import { CreatorLoginForm } from "./form";
 export const metadata = { title: "Creator sign-in" };
 
 async function Form({ lang, searchParams }: { lang: Lang; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const k = (await searchParams).k;
+  const sp = await searchParams;
+  const k = sp.k;
   if (await getCreator()) redirect("/creator");
-  return <CreatorLoginForm lang={lang} email={await emailFromLink(Array.isArray(k) ? k[0] : k)} />;
+  return <CreatorLoginForm lang={lang} email={await emailFromLink(Array.isArray(k) ? k[0] : k)} googleError={typeof sp.oauth_error === "string" ? sp.oauth_error : undefined} />;
 }
 
 /** The creator portal's sign-in: a code emailed to the creator, or their password. No way from here into Kaviar itself. */

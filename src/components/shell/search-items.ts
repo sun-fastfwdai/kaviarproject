@@ -1,8 +1,8 @@
 import type { SearchItem } from "./search";
 
-const PAGES: [string, string][] = [["Overview", ""], ["Today", "/today"], ["Brand · Brand", "/brand"], ["Brand · Brand Assets", "/assets"], ["Brand · Customer Reviews", "/reviews"], ["Ad Campaigns", "/campaigns"], ["Ad Campaigns · New campaign", "/campaigns/new"],
+const PAGES: [string, string][] = [["Overview", ""], ["Today", "/today"], ["Shopify · Brand", "/brand"], ["Shopify · Brand Assets", "/assets"], ["Shopify · Customer Reviews", "/reviews"], ["Ad Campaigns", "/campaigns"], ["Ad Campaigns · New campaign", "/campaigns/new"], ["Ad Campaigns · UGC ads", "/campaigns/ugc"],
   ["Ad Campaigns · Running ads", "/performance"], ["Ad Campaigns · Meta Ads data", "/meta"], ["Ad Campaigns · Audience test", "/audience"], ["Ad Campaigns · Run ads", "/run"],
-  ["Creators · Creative Studio", "/creators"], ["Creators · Discover", "/creators"], ["Creators · Boards", "/creators/boards"], ["Creators · Briefs", "/creators/briefs"], ["Creators · Creator Campaigns", "/creators/campaigns"], ["Creators · Creator Pool", "/creators/roster"], ["Creators · Content Library", "/creators/content"],
+  ["UGC · Creative Studio", "/creators"], ["UGC · Discover", "/creators"], ["UGC · Boards", "/creators/boards"], ["UGC · Briefs", "/creators/briefs"], ["UGC · Creator Campaigns", "/creators/campaigns"], ["UGC · Creator Pool", "/creators/roster"], ["UGC · Content Library", "/creators/content"],
   ["Offline Retail", "/offline-retail"], ["Customer Service", "/customer-service"],
   ["Store · Health: SEO, AI search, speed", "/seo"], ["Store · Inventory", "/inventory"], ["Store · Orders & products", "/shopify"],
   ["Market · Competitors", "/competitors"], ["Market · Market research", "/research"],

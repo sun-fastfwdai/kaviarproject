@@ -1,0 +1,29 @@
+name: Refresh live posts
+
+# Reads the RAUME campaign's TikTok and Instagram links and stores the picture and counts.
+# main uses the production database. The log is counts only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+      TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Refresh posts
+        run: npx tsx --conditions=react-server scripts/refresh-live-posts.ts

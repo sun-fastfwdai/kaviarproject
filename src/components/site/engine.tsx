@@ -27,8 +27,8 @@ export const fontsOf = (el: Element) => {
   return { pixel: cs.getPropertyValue("--v2-pixel").trim() || "monospace", mono: cs.getPropertyValue("--v2-mono").trim() || "monospace" };
 };
 
-/** A canvas that fills its parent, runs only while on screen, and redraws on resize and theme change. `make` builds one scene with its own state. `play` keeps it moving when the phone asks for less motion, for a picture that has to follow the scroll. */
-export function Stage({ make, className, play }: { make: () => Scene; className?: string; play?: boolean }) {
+/** A canvas that fills its parent, runs only while on screen, and redraws on resize and theme change. `make` builds one scene with its own state. These pictures keep moving when a phone asks for less motion; pass `play={false}` for one still frame. */
+export function Stage({ make, className, play = true }: { make: () => Scene; className?: string; play?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = ref.current, host = cv?.parentElement;
@@ -40,27 +40,38 @@ export function Stage({ make, className, play }: { make: () => Scene; className?
       ctx.clearRect(0, 0, w, h); ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.imageSmoothingEnabled = false;
       scene({ ctx, w, h, t, dt, pal: palOf(host), mouse, font, still, host });
     };
-    const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now; t += dt; paint(dt); raf = requestAnimationFrame(loop); };
+    const mobile = /iPhone|iPad|CriOS|Android/i.test(navigator.userAgent);
+    let on = false;
+    const measure = () => { const b = host.getBoundingClientRect(); on = b.width > 1 && b.height > 1 && b.bottom > -120 && b.top < window.innerHeight + 120; };
+    const loop = (now: number) => {
+      if (document.hidden || !on) { raf = 0; return; }
+      const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now; t += dt; paint(dt);
+      // Mobile Chrome keeps the last canvas bitmap until the layer is nudged.
+      if (mobile) cv.style.transform = `translateZ(${(now / 16) & 1 ? 0.01 : 0}px)`;
+      raf = requestAnimationFrame(loop);
+    };
+    const start = () => { if (still || raf || document.hidden || !on) return; seen = true; last = performance.now(); raf = requestAnimationFrame(loop); };
+    const wake = () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; return; } measure(); if (!on) { cancelAnimationFrame(raf); raf = 0; return; } start(); };
     const size = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       w = host.clientWidth; h = host.clientHeight;
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      paint(0);
+      paint(0); wake();
     };
     const ro = new ResizeObserver(size); ro.observe(host);
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting === seen) return;
-      seen = e.isIntersecting; cancelAnimationFrame(raf);
-      if (seen && !still) { last = performance.now(); raf = requestAnimationFrame(loop); }
-    }, { rootMargin: "80px" });
+    const io = new IntersectionObserver(() => wake(), { rootMargin: "120px" });
     io.observe(host);
+    window.addEventListener("scroll", wake, { passive: true });
+    window.addEventListener("resize", wake);
+    document.addEventListener("visibilitychange", wake);
+    wake();
     const move = (e: PointerEvent) => { const r = host.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const leave = () => { mouse = null; };
     host.addEventListener("pointermove", move); host.addEventListener("pointerleave", leave);
     const root = rootOf(host), mo = new MutationObserver(() => { if (still || !seen) paint(0); });
     if (root) mo.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     document.fonts.ready.then(() => { font = fontsOf(host); if (still) paint(0); });
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); mo.disconnect(); host.removeEventListener("pointermove", move); host.removeEventListener("pointerleave", leave); };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); mo.disconnect(); window.removeEventListener("scroll", wake); window.removeEventListener("resize", wake); document.removeEventListener("visibilitychange", wake); host.removeEventListener("pointermove", move); host.removeEventListener("pointerleave", leave); };
   }, [make, play]);
   return <canvas ref={ref} aria-hidden className={`v2-cv${className ? ` ${className}` : ""}`} />;
 }

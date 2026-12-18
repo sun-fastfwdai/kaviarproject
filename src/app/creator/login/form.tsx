@@ -9,7 +9,7 @@ import type { Lang } from "@/components/site/copy";
  * Sign in with a code sent to the creator's email. The link in a brief email arrives with the email filled in. A password works for
  * anyone who has one. Each step is its own form (keyed), so a button pressed in one is never reused as the next one's submit.
  */
-export function CreatorLoginForm({ lang, email: given }: { lang: Lang; email: string | null }) {
+export function CreatorLoginForm({ lang, email: given, googleError }: { lang: Lang; email: string | null; googleError?: string }) {
   const [asked, ask, asking] = useActionState<CreatorState, FormData>(requestCode, undefined);
   const [checked, check, checking] = useActionState<CreatorState, FormData>(verifyCode, undefined);
   const [logged, login, logging] = useActionState<CreatorState, FormData>(creatorLogin, undefined);
@@ -17,7 +17,8 @@ export function CreatorLoginForm({ lang, email: given }: { lang: Lang; email: st
   const [left, setLeft] = useState<number | null>(null); // the code step they stepped back from, to ask for a new code
   const t = AUTH[lang], email = asked?.email ?? checked?.email ?? logged?.email ?? given ?? "";
   const entering = asked?.step === "code" && asked.at !== left;
-  const foot = <><button type="button" className="btn lg" onClick={() => setMode(mode === "code" ? "password" : "code")}>{mode === "code" ? t.usePassword : t.codeAsk}</button><Swap ask={t.newHere} href="/creator/join">{t.joinFree}</Swap></>;
+  const google = <a className="btn lg" href="/api/auth/oauth/google?from=creator">{t.google}</a>;
+  const foot = <>{google}<button type="button" className="btn lg" onClick={() => setMode(mode === "code" ? "password" : "code")}>{mode === "code" ? t.usePassword : t.codeAsk}</button><Swap ask={t.newHere} href="/creator/join">{t.joinFree}</Swap></>;
 
   if (mode === "password") return (
     <form key="password" action={login} className="col g16">
@@ -43,7 +44,7 @@ export function CreatorLoginForm({ lang, email: given }: { lang: Lang; email: st
     <form key="email" action={ask} className="col g16">
       <h1 className="h2">{t.signIn}</h1>
       <Field label={t.email}><input name="email" type="email" autoComplete="email" defaultValue={email} placeholder="you@email.com" required autoFocus={!email} /></Field>
-      <Problem lang={lang} text={asked?.error} at={asked?.at} />
+      <Problem lang={lang} text={asked?.error ?? googleError} at={asked?.at ?? "google"} />
       <Submit busy={asking} label={t.codeAsk} doing={t.sending} />
       {foot}
     </form>);

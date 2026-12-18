@@ -20,7 +20,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/b
   const A = schema.brandAssets;
   const rows = await db.select({ id: A.id, kind: A.kind, name: A.name, mime: A.mime, size: A.size, meta: A.meta, createdAt: A.createdAt, by: schema.members.name })
     .from(A).leftJoin(schema.members, eq(schema.members.id, A.createdBy))
-    .where(and(eq(A.brandId, brand.id), ne(A.kind, "competitor"))).orderBy(desc(A.createdAt)).limit(400);
+    .where(and(eq(A.brandId, brand.id), ne(A.kind, "competitor"), sql`not jsonb_exists(${A.meta}, 'ugc')`)).orderBy(desc(A.createdAt)).limit(400);
   // Files saved before storage was switched on are moved over in the background, one at a time.
   const pending = storageOn() ? (await db.select({ n: sql<number>`count(*)::int` }).from(A).where(and(eq(A.brandId, brand.id), sql`octet_length(${A.data}) > 0`)))[0].n : 0;
   if (pending) after(() => moveToStorage(brand.id, 240_000).catch((e) => console.error("move to storage", e)));
@@ -47,7 +47,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/b
   })));
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Brand", href: `/brands/${slug}/brand` }, { label: "Brand Assets" }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Shopify", href: `/brands/${slug}/brand` }, { label: "Brand Assets" }]} />
       <AssetsView slug={slug} brand={brand.name} assets={assets} moving={pending} initial={typeof sp.open === "string" ? sp.open : null}
         insta={ig ? { username: ig.account?.username ?? null, followers: ig.account?.followers ?? null, picture: ig.account?.picture ?? null, problem: ig.problem ?? null, insights: ig.insights, audience: ig.audience, at: ig.at } : null} />
     </>

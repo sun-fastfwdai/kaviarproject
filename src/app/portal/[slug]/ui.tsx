@@ -391,7 +391,9 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
   if (read) {
     const sample = (i: number) => { const v = read.table.rows.map((r) => r[i]).filter(Boolean); const pics = v.filter((x) => x.startsWith("xlsx-image:")).length; return pics ? plural(pics, "picture") : v.slice(0, 2).join(" · "); };
     const shown = FIELDS.filter((f) => mapping.includes(f));
-    const ok = mapping.includes("name") || mapping.includes("sku");
+    const need = (["brandName", "name", "barcode"] as const).filter((f) => !mapping.includes(f));
+    const blank = items.filter((it) => !it.brandName?.trim() || !it.name.trim() || !it.barcode?.trim()).length;
+    const ok = need.length === 0 && blank === 0 && items.length > 0;
     return (
       <Modal icon={<Icon name="rows" size={17} />} title="Check the columns" sub={`${read.file}${read.tab ? ` · ${read.tab}` : ""} · ${plural(items.length, "product")}`} onClose={onClose} width={720}
         footer={<><button className="btn" onClick={() => { setRead(null); setFile(null); }}>Another file</button><span className="fill" />
@@ -415,7 +417,8 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
               </div>
             ))}
           </div>
-          {!ok && <div className="notice amber">Pick the column with the product name or SKU</div>}
+          {need.length > 0 && <div className="notice amber">The KAVIAR Standard Linesheet needs a Brand, Product Name and Barcode column.</div>}
+          {need.length === 0 && blank > 0 && <div className="notice amber">{blank} {blank === 1 ? "row is" : "rows are"} missing a brand, product name, or barcode. Fill those cells and upload the file again.</div>}
           {ok && items.length > 0 && (
             <div className="col g6">
               <span className="xs i3">Preview</span>
@@ -456,7 +459,7 @@ export function LineSheet({ slug, currency, initial, onBack, onClose }: { slug: 
           {busy ? <>
             <span className="spin" style={{ width: 18, height: 18 }} />
             <span className="sm w5 i1">Reading {file}</span>
-            <span className="xs i3">Matching the columns</span>
+            <span className="xs i3">Checking it against the standard linesheet</span>
           </> : <>
             <Icon name="upload" size={22} color="var(--ink-3)" />
             <span className="sm w5 i1">{ready ? "Upload the filled standard linesheet" : "Download and confirm the standard file first"}</span>

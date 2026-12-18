@@ -55,7 +55,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const base = `/brands/${slug}/creators`;
   return (
     <>
-      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "Creators", href: base }, { label: "Creator Campaigns", href: `${base}/campaigns` }, { label: board.title }]} />
+      <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC", href: base }, { label: "Creator Campaigns", href: `${base}/campaigns` }, { label: board.title }]} />
       <CampaignBoard
         slug={slug}
         id={board.id}

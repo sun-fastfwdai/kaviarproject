@@ -6,7 +6,7 @@ import {
   Warning, WarningCircle, WebhooksLogo, X, Globe, UploadSimple, FilePdf, VideoCamera, PencilSimple, Paperclip, LinkSimple, ArrowUp,
   ShieldCheck, Palette, CloudArrowUp, Phone, Swatches, FileText, ArrowElbowDownLeft, SpinnerGap,
   Cursor, Hand, ChatCircle, ArrowCounterClockwise, ArrowClockwise, Monitor, DeviceTablet, DeviceMobile, Columns, Play, Pause, Minus,
-  MusicNotes, PenNib, SquaresFour, DotsThree, Trash, Star, ArrowUpRight, PaintBrush,
+  MusicNotes, PenNib, SquaresFour, DotsThree, Trash, Star, ArrowUpRight, PaintBrush, Heart,
   FacebookLogo, InstagramLogo, MessengerLogo, ThreadsLogo, WhatsappLogo, IdentificationCard,
   TiktokLogo, YoutubeLogo, PinterestLogo, XLogo, LinkedinLogo, SnapchatLogo, AmazonLogo, RedditLogo, DiscordLogo, TwitchLogo, SpotifyLogo,
 } from "@phosphor-icons/react/ssr";
@@ -24,7 +24,7 @@ const ICONS = {
   "seal-check": SealCheck, bag: ShoppingBag, signout: SignOut, sparkle: Sparkle, layers: Stack, store: Storefront, tag: Tag,
   target: Target, "trend-down": TrendDown, "trend-up": TrendUp, user: User, users: Users, "users-three": UsersThree,
   pointer: Cursor, hand: Hand, msg: ChatCircle, undo: ArrowCounterClockwise, redo: ArrowClockwise, monitor: Monitor, tablet: DeviceTablet, mobile: DeviceMobile,
-  split: Columns, play: Play, pause: Pause, minus: Minus, music: MusicNotes, pen: PenNib, squares: SquaresFour, more: DotsThree, trash: Trash, star: Star, "arrow-ur": ArrowUpRight, brush: PaintBrush,
+  split: Columns, play: Play, pause: Pause, minus: Minus, music: MusicNotes, pen: PenNib, squares: SquaresFour, more: DotsThree, trash: Trash, star: Star, "arrow-ur": ArrowUpRight, brush: PaintBrush, heart: Heart,
   warning: Warning, "warning-circle": WarningCircle, webhook: WebhooksLogo, x: X,
   facebook: FacebookLogo, instagram: InstagramLogo, messenger: MessengerLogo, threads: ThreadsLogo, whatsapp: WhatsappLogo, id: IdentificationCard,
   tiktok: TiktokLogo, youtube: YoutubeLogo, pinterest: PinterestLogo, "x-logo": XLogo, linkedin: LinkedinLogo, snapchat: SnapchatLogo, amazon: AmazonLogo, reddit: RedditLogo, discord: DiscordLogo, twitch: TwitchLogo, spotify: SpotifyLogo,

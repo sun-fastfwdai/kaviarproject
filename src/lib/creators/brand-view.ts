@@ -159,3 +159,22 @@ async function briefCampaign(brandId: string, id: string): Promise<BrandCampaign
     published,
   };
 }
+
+/**
+ * What a brand sees of its creator work. The creator list is internal (Sun, Dec 18 2026): a brand that has it can hire the creators
+ * around Kaviar. So a brand gets the videos, their numbers and how far a campaign has got, never names, handles, follower counts or
+ * post links, and none of it is sent to the browser either.
+ */
+export const unnamedPost = (p: BrandLivePost) => ({
+  id: p.id, postId: p.id, creator: "", handle: "", url: null, platform: /instagram\.com/i.test(p.url) ? "instagram" : /tiktok\.com/i.test(p.url) ? "tiktok" : "other", campaign: p.campaign, stat: p.stat,
+});
+export type BrandProgress = { creators: number; signed: number; delivered: number | null; approved: number; posted: number };
+export type BrandCampaignShown = Pick<BrandCampaignView, "title" | "product" | "due" | "stage"> & { progress: BrandProgress; published: { id: string; name: string; mime: string; published: string | null }[] };
+export function shownToBrand(c: BrandCampaignView, posted: number): BrandCampaignShown {
+  const on = c.creators.filter((p) => p.status !== "declined");
+  return {
+    title: c.title, product: c.product, due: c.due, stage: c.stage,
+    progress: { creators: on.length, signed: on.filter((p) => p.signed).length, delivered: c.ships ? on.filter((p) => p.shipping === "delivered").length : null, approved: on.filter((p) => p.status === "approved").length, posted },
+    published: c.published.map((a) => ({ id: a.id, name: a.name, mime: a.mime, published: a.published })),
+  };
+}
