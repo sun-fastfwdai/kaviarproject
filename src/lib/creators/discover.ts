@@ -58,7 +58,7 @@ const match = (a: RefAd, f: Filters) =>
 
 const fromTh = (p: ThPost): RefAd => ({
   id: `tt-${p.id}`, brand: `@${p.author}`, text: p.text, headline: null, cta: null, format: "video", image: p.cover, video: p.video, transcript: p.said ?? null,
-  days: null, live: true, platforms: ["tiktok"], link: p.link, kinds: p.paid ? ["TikTok", "Paid partnership"] : ["TikTok"], hook: firstLine(p.said?.split("\n").slice(0, 2).map((l) => l.replace(/^[\d.]+s:\s*/, "")).join(" ")) ?? firstLine(p.text), source: "tiktok", stats: { views: p.views, likes: p.likes }, lang: p.lang, script: p.script,
+  days: null, live: true, platforms: ["tiktok"], link: p.link, kinds: p.paid ? ["TikTok", "Paid partnership"] : ["TikTok"], hook: firstLine(p.said?.split("\n").slice(0, 2).map((l) => l.replace(/^[\d.]+s:\s*/, "")).join(" ")) ?? firstLine(p.text), source: "tiktok", stats: { views: p.views, likes: p.likes, posted: p.posted ?? null }, lang: p.lang, script: p.script,
 });
 /** English only, and whether TikTok has a script, apply to videos. A video with no language is left out of English. */
 const keepTh = (p: ThPost, f: Filters) => (f.lang !== "en" || p.lang === "en") && (f.script !== "yes" || p.script) && (f.script !== "no" || !p.script);

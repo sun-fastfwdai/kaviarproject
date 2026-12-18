@@ -13,6 +13,7 @@ export const thReady = () => Boolean(key());
 export type ThPost = {
   id: string; author: string; text: string; cover: string | null; video: string | null; link: string;
   views: number | null; likes: number | null; days: number | null; seconds: number | null; paid: boolean;
+  posted?: string | null; // when it was posted (ISO)
   lang: string | null; // spoken language, "en" when TikTok says English
   script: boolean; // TikTok has a caption track: the video was scripted enough to subtitle
   said?: string | null; // the words spoken, "3.2s: line" one a line, from TikTok's own captions
@@ -46,7 +47,11 @@ export function first(o: unknown): string | null {
 /** A brand's own copy of one answer, fetched again after a day. */
 async function kept(brandId: string, k: string, fetchIt: () => Promise<ThPage | null>): Promise<ThPage | null> {
   const was = await read<ThPage>(brandId, k).catch(() => null);
-  if (was?.at && Date.now() - Date.parse(was.at) < KEEP) return was;
+  if (was?.at && Date.now() - Date.parse(was.at) < KEEP) {
+    // Kept from before the date was saved: worked out from how many days old it was when read (right to the day).
+    for (const p of was.posts ?? []) if (p.posted === undefined && p.days != null) p.posted = new Date(Date.parse(was.at) - p.days * 86_400_000).toISOString();
+    return was;
+  }
   const got = await fetchIt();
   if (got) await write(brandId, k, got as unknown as Record<string, unknown>).catch(() => undefined);
   return got ?? was;
@@ -70,7 +75,7 @@ const fromAweme = (a: Aweme): ThPost | null => {
   return {
     id, author, text: str(a.desc).slice(0, 1200), cover: first(a.video?.cover) ?? first(a.video?.origin_cover) ?? first(a.video?.dynamic_cover) ?? first(a.video?.animated_cover), video: first(a.video?.play_addr),
     link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(s.play_count), likes: num(s.digg_count),
-    days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, seconds: a.video?.duration ? Math.round(a.video.duration / 1000) : null,
+    days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, posted: at ? new Date(at * 1000).toISOString() : null, seconds: a.video?.duration ? Math.round(a.video.duration / 1000) : null,
     paid: Boolean(a.is_ads || a.commerce_info?.branded_content_type || a.commerce_info?.bc_label_test_text),
     lang: langOf(a), script: caps.some((c) => c.url) || Boolean(a.video?.cla_info?.original_language_info?.language_code),
   };
@@ -119,7 +124,7 @@ export async function thTop(brandId: string): Promise<ThPage | null> {
     const posts = (d.entityInfos ?? []).flatMap((e): ThPost[] => {
       const i = e.itemInfo, id = str(i?.itemID), author = str(e.itemAuthorInfo?.handlerName), at = num(i?.createTime);
       if (!/^\d{5,30}$/.test(id) || !author || !i?.coverURL) return [];
-      return [{ id, author, text: str(i.title).slice(0, 1200), cover: https(i.coverURL), video: https(i.videoURL), link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(e.itemMetrics?.videoViewsLifeTime ?? e.itemMetrics?.videoViews), likes: null, days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, seconds: null, paid: false, lang: null, script: false }];
+      return [{ id, author, text: str(i.title).slice(0, 1200), cover: https(i.coverURL), video: https(i.videoURL), link: `https://www.tiktok.com/@${encodeURIComponent(author)}/video/${id}`, views: num(e.itemMetrics?.videoViewsLifeTime ?? e.itemMetrics?.videoViews), likes: null, days: at ? Math.max(0, Math.floor((Date.now() / 1000 - at) / 86_400)) : null, posted: at ? new Date(at * 1000).toISOString() : null, seconds: null, paid: false, lang: null, script: false }];
     });
     return { at: new Date().toISOString(), posts, next: null };
   });

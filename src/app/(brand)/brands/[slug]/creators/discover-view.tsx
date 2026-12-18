@@ -22,6 +22,8 @@ export function Platforms({ list, size = 16 }: { list: string[]; size?: number }
 }
 
 /** 1,234,567 → 1.2M */
+/** "Nov 28", with the year when it is not this year. Read in UTC, so the server and the browser agree. */
+const postedOn = (iso: string | null | undefined) => { const d = iso ? new Date(iso) : null; if (!d || Number.isNaN(d.getTime())) return null; return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC", ...(d.getUTCFullYear() !== new Date().getUTCFullYear() ? { year: "numeric" } : {}) }); };
 const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n));
 const seed = (id: string) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
 /** TikTok videos are all one shape, so the wall crops them to a few, the same one for the same video. The video itself plays whole. */
@@ -54,7 +56,8 @@ function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () =
         {(pic || frame) && <Seen ad={ad} />}
         {saved && <span title="Saved" style={{ position: "absolute", right: 10, top: 10, width: 22, height: 22, borderRadius: 99, background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" weight="bold" /></span>}
       </button>
-      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || ad.hook || ad.headline || "Ad"}</span>{ad.source === "tiktok" && <span className="xs" style={{ flexShrink: 0, color: ad.script ? "var(--green)" : "var(--ink-3)" }}>{ad.script ? "Script" : "No script"}</span>}{!(pic || frame) && ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}<Platforms list={ad.platforms} size={14} /></span>
+      <span className="row g6" style={{ paddingTop: 4 }}><span className="sm w5 i1 ell fill">{ad.brand || ad.hook || ad.headline || "Ad"}</span>{!(pic || frame) && ad.days != null && <span className="xs i3 tnum" style={{ flexShrink: 0 }}>{daysLabel(ad.days)}</span>}<Platforms list={ad.platforms} size={14} /></span>
+      {ad.source === "tiktok" && <span className="row g6 xs"><span className="i3 tnum">{postedOn(ad.stats?.posted) ? `Posted ${postedOn(ad.stats?.posted)}` : "Date unknown"}</span><span className="i3">·</span><span style={{ color: ad.script ? "var(--green)" : "var(--ink-3)" }}>{ad.script ? "Script" : "No script"}</span></span>}
     </div>);
 }
 
@@ -174,7 +177,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, total,
       </div>
 
       {open && (
-        <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null, open.stats?.views != null ? `${count(open.stats.views)} views` : null, open.stats?.likes != null ? `${count(open.stats.likes)} likes` : null, open.source === "tiktok" ? (open.script ? "Script" : "No script") : null, open.lang === "en" ? "English" : null].filter(Boolean).join(" · ") || undefined} onClose={() => { setWriting(false); setOpen(null); }} width={760}
+        <Modal icon={<Icon name="megaphone" size={16} />} title={open.brand || "Ad"} sub={[open.kinds.join(" · "), open.days != null ? `Running ${daysLabel(open.days)}` : null, open.stats?.views != null ? `${count(open.stats.views)} views` : null, open.stats?.likes != null ? `${count(open.stats.likes)} likes` : null, postedOn(open.stats?.posted) ? `Posted ${postedOn(open.stats?.posted)}` : null, open.source === "tiktok" ? (open.script ? "Script" : "No script") : null, open.lang === "en" ? "English" : null].filter(Boolean).join(" · ") || undefined} onClose={() => { setWriting(false); setOpen(null); }} width={760}
           footer={writing ? <span className="row g8 sm i2"><Icon name="spinner" size={14} className="spin" />Remy is writing the brief…</span> : <>
             {isSaved(open) ? <Link className="btn" href={`${base}/boards`}><Icon name="check" size={13} color="var(--green)" />Saved{kept[open.id] ? ` · ${kept[open.id]}` : ""}</Link> : <button type="button" className="btn" disabled={busy} onClick={() => save(open)}><Icon name="plus" size={13} />Save to board</button>}
             <span className="fill" />

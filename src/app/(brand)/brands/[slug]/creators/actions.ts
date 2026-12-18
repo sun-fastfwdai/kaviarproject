@@ -26,7 +26,7 @@ const url = z.string().url().startsWith("https://").max(2000).nullable();
 const Ad = z.object({
   id: z.string().min(1).max(120), fid: z.string().max(120).nullish(), brand: z.string().max(120), text: z.string().max(1200), headline: z.string().max(300).nullable(), cta: z.string().max(60).nullable(),
   format: z.enum(["image", "video", "carousel", "other"]), image: url, video: url, transcript: z.string().max(3200).nullable(), days: z.number().nullable(), live: z.boolean(),
-  platforms: z.array(z.string().max(30)).max(8), link: url, kinds: z.array(z.string().max(40)).max(6), hook: z.string().max(200).nullable(), source: z.enum(["live", "library", "sample", "tiktok"]), stats: z.object({ views: z.number().nonnegative().nullable(), likes: z.number().nonnegative().nullable() }).nullish(), tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  platforms: z.array(z.string().max(30)).max(8), link: url, kinds: z.array(z.string().max(40)).max(6), hook: z.string().max(200).nullable(), source: z.enum(["live", "library", "sample", "tiktok"]), stats: z.object({ views: z.number().nonnegative().nullable(), likes: z.number().nonnegative().nullable(), posted: z.string().max(40).nullish() }).nullish(), tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   read: z.object({ emotions: z.array(z.string().max(30)).max(5), persona: z.string().max(60).nullable(), targeting: z.string().max(240).nullable(), category: z.string().max(80).nullable(), niches: z.array(z.string().max(40)).max(5), productAt: z.number().min(0).max(3600).nullable(), seconds: z.number().min(0).max(3600).nullable() }).nullish(),
 });
 
