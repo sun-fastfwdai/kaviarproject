@@ -42,11 +42,13 @@ function Seen({ ad }: { ad: RefAd }) {
     </span>);
 }
 /** One ad or video on the wall: its picture, what it did, and who made it. */
-function AdCard({ ad, saved, onOpen }: { ad: RefAd; saved: boolean; onOpen: () => void }) {
+function AdCard({ ad, saved, onOpen, onGone }: { ad: RefAd; saved: boolean; onOpen: () => void; onGone: () => void }) {
   const [noFrame, setNoFrame] = useState(false);
   const cover = useLive(ad.image, freshTikTok(ad, "cover")), pic = Boolean(cover.src), frame = !pic && Boolean(ad.video) && !noFrame, // a video with no thumbnail shows its own first frame
     media = ad.source === "tiktok" ? { width: "100%", height: "auto", aspectRatio: cropOf(ad.id).join(" / "), objectFit: "cover", objectPosition: "50% 35%", display: "block" } as const
       : { width: "100%", height: "auto", minHeight: 140, maxHeight: 460, objectFit: "cover", display: "block" } as const;
+  const gone = Boolean(ad.image) && !pic && !frame; // it had a picture, and neither that nor a video loads any more
+  useEffect(() => { if (gone) onGone(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps -- told once, when it happens
   return (
     <div className="col g4">
       <button type="button" className="as-card" onClick={onOpen} aria-label={`Open ${ad.brand || "ad"}`}>
@@ -73,6 +75,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, total,
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState(filters.q);
   const [ads, setAds] = useState(first);
+  const [gone, setGone] = useState<string[]>([]); // ads whose picture no longer loads
   const [more, setMore] = useState<More>(firstMore);
   const [shown, setShown] = useState(STEP);
   const [credits, setCredits] = useState(firstCredits);
@@ -81,7 +84,9 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, total,
   // First the ads already read, then the next page from the ad library.
   // TikTok videos run from most viewed to least across everything loaded, so a later page never leaves a bigger video below a smaller one.
   // Ads have no view count: they keep the ad library's order (longest running first), taking turns with the videos on "All".
-  const vids = ads.filter((a) => a.source === "tiktok").sort((a, b) => (b.stats?.views ?? -1) - (a.stats?.views ?? -1)), rest = ads.filter((a) => a.source !== "tiktok");
+  // An ad whose picture is gone for good is left out. When many fail at once it is the connection, so they stay, as their words.
+  const there = gone.length <= 6 ? ads.filter((a) => !gone.includes(a.id)) : ads;
+  const vids = there.filter((a) => a.source === "tiktok").sort((a, b) => (b.stats?.views ?? -1) - (a.stats?.views ?? -1)), rest = there.filter((a) => a.source !== "tiktok");
   const wall: RefAd[] = [];
   for (let i = 0; i < Math.max(vids.length, rest.length); i++) { if (i < rest.length) wall.push(rest[i]); if (i < vids.length) wall.push(vids[i]); }
   const showMore = () => {
@@ -167,7 +172,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, total,
 
         {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>{filters.q || filters.format || filters.platform || filters.days || filters.source ? <><span className="sm i2">{filters.source === "tt" ? "No videos found" : "No ads match"}</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></> : <><span className="sm i2">No ads yet</span><span className="xs i3">Add this brand’s competitors, or search.</span><Link className="btn sm" href={`/brands/${slug}/competitors`} style={{ marginTop: 6 }}><Icon name="plus" size={13} />Add competitors</Link></>}</div> : (
           <>
-            <Masonry items={wall.slice(0, shown)} id={(a) => a.id} tall={tallOf} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
+            <Masonry items={wall.slice(0, shown)} id={(a) => a.id} tall={tallOf} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} onGone={() => setGone((g) => (g.includes(a.id) ? g : [...g, a.id]))} />} />
             {(shown < ads.length || more) && (
               <div className="col g8" style={{ alignItems: "center", paddingTop: 8 }}>
                 {moreErr && <div className="notice red" role="alert">{moreErr}</div>}
