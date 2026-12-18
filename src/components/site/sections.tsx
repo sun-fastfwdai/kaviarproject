@@ -343,7 +343,7 @@ export function Cuts({ title, note }: { title: string[]; note: string }) {
   const ref = useRef<HTMLElement>(null); useSpread(ref, "cuts");
   return <section ref={ref} id="variations" className="v2-spread"><div className="v2-spread-pin"><Paper /><div className="v2-spread-h"><h2 className="v2-title plain">{title[0]}<br />{title[1]}</h2><span className="v2-label">{note}</span></div><div className="v2-spread-pic"><Stage make={oneToTen} /></div></div></section>;
 }
-const MANY = 12_000;
+const MANY = 1_500;
 /** The number beside the picture counts up as the shops open. */
 export function Shops({ title, count }: { title: string[]; count: string }) {
   const ref = useRef<HTMLElement>(null), num = useRef<HTMLElement>(null);

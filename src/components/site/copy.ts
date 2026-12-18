@@ -39,7 +39,7 @@ const en = {
     say: { text: "Creators film your product and post it. AI turns each video into more ads. Online shops and stores sell it.", end: "You approve every spend." },
     ride: { hint: "Scroll to drive", start: "Follow one product.", stops: { brand: "We help make it.", test: "Creators film it.", growth: "One video becomes ten ads.", online: "It sells online.", offline: "It lands on shelves." }, end: "One team. Every shelf." },
     offers: "What we do", ways: "One Kaviar, three ways in.", film: "Made by creators",
-    online: { label: "Online syndication", title: ["List once.", "Sell everywhere."], facts: [["List once", "One sheet with all your products."], ["12,000 online retailers", "They sell it on their own sites."], ["You ship", "Only when it sells."]] },
+    online: { label: "Online syndication", title: ["List once.", "Sell everywhere."], facts: [["List once", "One sheet with all your products."], ["1,500 online retailers", "They sell it on their own sites."], ["You ship", "Only when it sells."]] },
     joined: [["Creators", " and ads,"], ["shops", " and stores."]],
     cta: ["Tell us what", "you sell."],
   },
@@ -93,7 +93,7 @@ const ko: Copy = {
     say: { text: "크리에이터가 제품을 촬영하고 직접 올립니다. AI가 영상 하나를 여러 광고로 만듭니다. 온라인과 매장에서 판매합니다.", end: "모든 지출은 직접 승인합니다." },
     ride: { hint: "스크롤하면 출발합니다", start: "제품 하나를 따라가 보세요.", stops: { brand: "함께 만들고", test: "크리에이터가 찍고", growth: "영상 하나가 광고 열 편이 되고", online: "온라인에서 팔리고", offline: "매장에 진열됩니다." }, end: "하나의 팀. 모든 매장." },
     offers: "하는 일", ways: "누구든, 바로 시작하세요.", film: "크리에이터가 만듭니다",
-    online: { label: "온라인 유통", title: ["한 번 등록하고", "어디서나 판매."], facts: [["한 번만 등록", "제품 목록 하나면 됩니다."], ["온라인 리테일러 12,000곳", "각자의 사이트에서 판매합니다."], ["발송", "팔렸을 때만 보내세요."]] },
+    online: { label: "온라인 유통", title: ["한 번 등록하고", "어디서나 판매."], facts: [["한 번만 등록", "제품 목록 하나면 됩니다."], ["온라인 리테일러 1,500곳", "각자의 사이트에서 판매합니다."], ["발송", "팔렸을 때만 보내세요."]] },
     joined: [["크리에이터", "와 광고,"], ["온라인", "과 매장."]],
     cta: ["무엇을", "파시나요?"],
   },
@@ -304,12 +304,12 @@ const ugcKo: typeof ugcEn = {
 };
 export const UGC: Record<Lang, typeof ugcEn> = { en: ugcEn, ko: ugcKo };
 
-/** Online retail: one list of products, sold by many online shops, shipped by the brand. The 12,000 is Sun's figure. */
+/** Online retail: one list of products, sold by many online shops, shipped by the brand. */
 const retailEn = {
-  title: "Online retail: list once, sell everywhere · Kaviar", description: "12,000 online retailers can sell your product. Send one linesheet, and ship when it sells.",
-  h1: ["List once.", "Sell everywhere."], lead: "12,000 online retailers can sell your product. You ship when it sells.", typed: "opening new shops",
+  title: "Online retail: list once, sell everywhere · Kaviar", description: "1,500 online retailers can sell your product. Send one linesheet, and ship when it sells.",
+  h1: ["List once.", "Sell everywhere."], lead: "1,500 online retailers can sell your product. You ship when it sells.", typed: "opening new shops",
   log: ["Linesheet in", "Checked", "Listed", "Sold", "Shipped"],
-  facts: [["Retailers", "12,000 online"], ["You send", "One linesheet"], ["Your stock", "Stays with you"]],
+  facts: [["Retailers", "1,500 online"], ["You send", "One linesheet"], ["Your stock", "Stays with you"]],
   many: ["One product.", "Many shops."], count: "online retailers",
   how: "How it works",
   steps: [
@@ -332,10 +332,10 @@ const retailEn = {
   cta: ["Put it in", "more shops."],
 };
 const retailKo: typeof retailEn = {
-  title: "온라인 유통: 한 번 등록하고 어디서나 판매 · Kaviar", description: "온라인 리테일러 12,000곳에서 제품을 판매할 수 있습니다. 제품 목록 하나만 보내고, 팔리면 발송하세요.",
-  h1: ["한 번 등록하고", "어디서나 판매."], lead: "온라인 리테일러 12,000곳에서 판매합니다. 팔리면 그때 보내세요.", typed: "새 매장을 여는 중",
+  title: "온라인 유통: 한 번 등록하고 어디서나 판매 · Kaviar", description: "온라인 리테일러 1,500곳에서 제품을 판매할 수 있습니다. 제품 목록 하나만 보내고, 팔리면 발송하세요.",
+  h1: ["한 번 등록하고", "어디서나 판매."], lead: "온라인 리테일러 1,500곳에서 판매합니다. 팔리면 그때 보내세요.", typed: "새 매장을 여는 중",
   log: ["제품 목록 전달", "검수", "등록", "판매", "발송"],
-  facts: [["리테일러", "온라인 12,000곳"], ["보낼 것", "제품 목록 하나"], ["재고", "직접 보관"]],
+  facts: [["리테일러", "온라인 1,500곳"], ["보낼 것", "제품 목록 하나"], ["재고", "직접 보관"]],
   many: ["제품 하나.", "수많은 매장."], count: "온라인 리테일러",
   how: "진행 방식",
   steps: [
