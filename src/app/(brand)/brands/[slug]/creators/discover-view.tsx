@@ -76,6 +76,11 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, total,
   const [loading, startMore] = useTransition();
   const [moreErr, setMoreErr] = useState<string | null>(null);
   // First the ads already read, then the next page from the ad library.
+  // TikTok videos run from most viewed to least across everything loaded, so a later page never leaves a bigger video below a smaller one.
+  // Ads have no view count: they keep the ad library's order (longest running first), taking turns with the videos on "All".
+  const vids = ads.filter((a) => a.source === "tiktok").sort((a, b) => (b.stats?.views ?? -1) - (a.stats?.views ?? -1)), rest = ads.filter((a) => a.source !== "tiktok");
+  const wall: RefAd[] = [];
+  for (let i = 0; i < Math.max(vids.length, rest.length); i++) { if (i < rest.length) wall.push(rest[i]); if (i < vids.length) wall.push(vids[i]); }
   const showMore = () => {
     if (shown < ads.length) { setShown(shown + STEP); return; }
     if (!more) return;
@@ -159,7 +164,7 @@ export function DiscoverView({ slug, ads: first, more: firstMore, source, total,
 
         {!ads.length ? <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>{filters.q || filters.format || filters.platform || filters.days || filters.source ? <><span className="sm i2">{filters.source === "tt" ? "No videos found" : "No ads match"}</span><button type="button" className="btn sm" onClick={() => { setQ(""); router.push(base); }}>Clear filters</button></> : <><span className="sm i2">No ads yet</span><span className="xs i3">Add this brand’s competitors, or search.</span><Link className="btn sm" href={`/brands/${slug}/competitors`} style={{ marginTop: 6 }}><Icon name="plus" size={13} />Add competitors</Link></>}</div> : (
           <>
-            <Masonry items={ads.slice(0, shown)} id={(a) => a.id} tall={tallOf} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
+            <Masonry items={wall.slice(0, shown)} id={(a) => a.id} tall={tallOf} render={(a) => <AdCard ad={a} saved={isSaved(a)} onOpen={() => { setErr(null); setOpen(a); }} />} />
             {(shown < ads.length || more) && (
               <div className="col g8" style={{ alignItems: "center", paddingTop: 8 }}>
                 {moreErr && <div className="notice red" role="alert">{moreErr}</div>}
