@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { FacebookLogo, InstagramLogo } from "@phosphor-icons/react";
+import { AmazonLogo, FacebookLogo, InstagramLogo } from "@phosphor-icons/react";
 import { GoogleLogo, MetaLogo, ShopifyLogo } from "@/components/logos";
 import { Stage, clamp, ease, reduced, rng, textPoints } from "./engine";
 import { filming } from "./film";
@@ -93,7 +93,7 @@ export function HeroLine() {
 /* ------------------------------------------------------------------ statement, pinned while it is read */
 
 const WORKS: { name: string; logo: React.ReactNode }[] = [
-  { name: "Instagram", logo: <InstagramLogo size={32} weight="fill" color="#E1306C" /> }, { name: "Meta Ads", logo: <MetaLogo size={32} /> }, { name: "Facebook", logo: <FacebookLogo size={32} weight="fill" color="#0866FF" /> },
+  { name: "Instagram", logo: <InstagramLogo size={32} weight="fill" color="#E1306C" /> }, { name: "Meta Ads", logo: <MetaLogo size={32} /> }, { name: "Amazon", logo: <AmazonLogo size={32} weight="fill" color="#FF9900" /> }, { name: "Facebook", logo: <FacebookLogo size={32} weight="fill" color="#0866FF" /> },
   { name: "Shopify", logo: <ShopifyLogo size={30} /> }, { name: "Google", logo: <GoogleLogo size={28} /> },
 ];
 

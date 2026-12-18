@@ -7,6 +7,7 @@ import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { RangeTabs } from "@/components/ui";
 import { deletePlan, switchPlan } from "./actions";
+import { AdNets, type AdNet } from "./channels";
 
 /**
  * Campaigns as an ad platform shows them: a filter for what is running, paused, still a draft or suggested by Kaviar, and one row a
@@ -34,8 +35,8 @@ type Tab = (typeof TABS)[number][0];
 const inTab = (r: Row, t: Tab) => t === "all" || (t === "draft" ? ["draft", "review", "ready"].includes(r.status) : r.status === t);
 const COLS = "40px minmax(220px, 2.6fr) 124px 56px 88px 80px 60px 88px 64px 140px";
 
-type Props = { slug: string; currency: string; days: number; rows: Row[]; hasMeta: boolean };
-export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
+type Props = { slug: string; currency: string; days: number; rows: Row[]; connected: Record<AdNet, boolean> };
+export function CampaignsView({ slug, currency, days, rows, connected }: Props) {
   const base = `/brands/${slug}`, router = useRouter();
   const [busy, start] = useTransition();
   const [tab, setTab] = useState<Tab>("all");
@@ -79,6 +80,7 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
           </div>
           <Link className="btn dark" href={`${base}/campaigns/new`}><Icon name="plus" size={13} color="#fff" />Create campaign</Link>
         </div>
+        <AdNets slug={slug} connected={connected} />
 
         <div className="card" style={{ overflow: "hidden" }}>
           <div className="row g10" style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
@@ -139,7 +141,7 @@ export function CampaignsView({ slug, currency, days, rows, hasMeta }: Props) {
           </div></div>
           </>}
         </div>
-        {!hasMeta && <Link href={`${base}/integrations`} className="row g8 sm i2" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--tray)" }}><Icon name="facebook" size={14} />Connect Meta to publish campaigns and see their results<Icon name="arrow-r" size={11} /></Link>}
+        {!connected.meta && <Link href={`${base}/integrations`} className="row g8 sm i2" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--tray)" }}><Icon name="facebook" size={14} />Connect Meta to publish campaigns and see their results<Icon name="arrow-r" size={11} /></Link>}
       </div>
 
       {del && <Modal icon={<Icon name="trash" size={16} color="var(--red)" />} title="Delete this campaign?" sub={del.name} onClose={() => setDel(null)} width={460}

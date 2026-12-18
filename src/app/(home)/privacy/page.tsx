@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Privacy", description: "What Kaviar 
  * Kaviar's privacy policy. Every statement here describes what the code does today: what is read from Shopify and Meta, what creators give, what is kept,
  * and which services handle it. Change the code and this page together.
  */
-const UPDATED = "17 December 2026";
+const UPDATED = "18 December 2026";
 
 function Part({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return <section id={id} className="v2-law-part"><h2 className="v2-law-h">{title}</h2><div>{children}</div></section>;
@@ -22,6 +22,7 @@ export default function Privacy() {
       <article className="v2-law">
         <header><h1 className="v2-big">Privacy</h1><p>Kaviar helps brands sell: it plans, makes and runs their advertising, and works with creators for them. This page says what Kaviar reads, what it keeps, who else handles it, and how to have it deleted.</p><span className="v2-label">Last updated {UPDATED}</span></header>
         <Part id="who" title="Who this covers">
+            <p>Kaviar is a service of Fast Fwd AI, Inc., a software provider registered in the United States. Its Amazon seller application is listed as “Kanco Store Manager” in the Amazon Selling Partner Appstore. Questions about this page go to sun@fastfwdai.com.</p>
             <p>People who sign in to Kaviar to work on a brand, the brands whose store or Meta ad account is connected to it, and creators who apply to make videos. Kaviar is not offered to shoppers, and shoppers do not sign in to it.</p>
         </Part>
 

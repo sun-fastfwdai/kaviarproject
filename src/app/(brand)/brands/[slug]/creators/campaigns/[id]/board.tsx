@@ -41,7 +41,7 @@ export function CampaignBoard(p: {
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
   drafts: DraftCard[]; stage: StageKey; roster: PersonCard[];
-  form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog"> | null;
+  form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog" | "brand"> | null;
   products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
 }) {
@@ -153,7 +153,7 @@ export function CampaignBoard(p: {
 
         {p.tab === "campaign" && (
           <div className="col g16" style={{ maxWidth: 720 }}>
-            {p.form && <BriefForm slug={p.slug} campaignId={p.id} brand={p.brand} catalog={p.products} {...p.form} />}
+            {p.form && <BriefForm {...p.form} slug={p.slug} campaignId={p.id} catalog={p.products} brand={p.brand} />}
             <CampaignAgreements slug={p.slug} id={p.id} items={join} agreed={p.agreed} people={p.assigned} brand={p.brand} offer={p.offer} />
           </div>
         )}

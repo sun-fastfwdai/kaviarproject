@@ -8,6 +8,7 @@ import { ShopifyLogo } from "@/components/logos";
 import type { Quote } from "@/lib/growth/reviews-rules";
 import { addReference, createOwnPlan, prefillMix, saveBrief } from "../actions";
 import { AdStyles, type AdStyle } from "../../creative/ad-styles";
+import { AdNets, AD_NETS, type AdNet } from "../channels";
 import { jobDismiss, jobEnd, jobStart, jobStep, jobWatch, keptValue, setKept, useKept } from "@/lib/jobs";
 import { autoName, dailyChoices, EMPTY, merge, MIN_TOTAL, nextField, readAsk, RUNS, type AdKind, type AskAudience, type Draft, type Field, type Read } from "@/lib/growth/campaign-ask";
 
@@ -44,12 +45,14 @@ const KINDS: { k: AdKind; label: string; sub: string; icon: IconName }[] = [
 const kindOf = (k: AdKind | null) => KINDS.find((x) => x.k === k) ?? null;
 const chip = { height: 32, padding: "0 12px", borderRadius: 99, background: "#fff", boxShadow: "0 0 0 1px var(--line-2)", fontSize: 13, whiteSpace: "nowrap" } as const;
 
-export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, characters, suggested, waiting, campaigns, styles, stylePrice }: {
+export function NewCampaign({ slug, brand, currency, minBudget, products, audiences, characters, suggested, waiting, campaigns, styles, stylePrice, connected }: {
   slug: string; brand: string; currency: string; minBudget: number; products: Product[]; audiences: Audience[]; characters: { id: string; name: string }[];
   suggested: { title: string; product: string; image: string | null; href: string }[]; waiting: { title: string; review: number; thumbs: string[]; image: string | null; href: string }[];
   campaigns: { key: string; title: string; product: string; ads: number; onMeta: boolean; own?: boolean }[]; styles: AdStyle[]; stylePrice: number | null;
+  connected: Record<AdNet, boolean>;
 }) {
   const router = useRouter();
+  const [channel, setChannel] = useState<AdNet | null>((["meta", "amazon", "tiktok"] as const).find((id) => connected[id]) ?? null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [asking, setAsking] = useState<Field | null>(null);
@@ -192,7 +195,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     setErr(null); setWorking("Creating the campaign…");
     try {
       const name = d.name.trim() || autoName(d, audiences);
-      const r = await createOwnPlan(slug, { name, product: p.title, audience: d.audience, budget: d.daily * d.days, days: d.days });
+      const r = await createOwnPlan(slug, { name, product: p.title, audience: d.audience, budget: d.daily * d.days, days: d.days, ads: channel });
       if (r.error || !r.key) { say({ who: "remy", text: r.error ?? "That didn’t go through — try again", bad: true }); setWorking(null); return; }
       const key = r.key;
       setCreated(key);
@@ -273,6 +276,10 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
           <h1 className="h1">New campaign for {brand}</h1>
           <p className="sm i3">Say what it’s for, or type <b className="i1 w5">@</b> to pick a product. Remy asks for the rest.</p>
         </div>
+        <div className="col g6" style={{ alignItems: "stretch" }}>
+          <span className="xs i3">Run the ads on</span>
+          <AdNets slug={slug} connected={connected} value={channel} onChange={setChannel} />
+        </div>
         {composer}
         {(suggested.length > 0 || products.length > 0) && <div className="row g8" style={{ flexWrap: "wrap", justifyContent: "center" }}>
           {suggested.map((x) => (
@@ -305,6 +312,10 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
     <div className="col" style={{ flex: 1, minHeight: 0, height: "100%", background: "var(--sheet)" }}>
       <div className="scroll" style={{ flex: 1, minHeight: 0 }}>
         <div className="col g12" style={{ width: "100%", maxWidth: W + 48, margin: "0 auto", padding: "20px 24px 12px" }}>
+          <div className="col g6">
+            <span className="xs i3">Run the ads on</span>
+            <AdNets slug={slug} connected={connected} value={channel} onChange={setChannel} />
+          </div>
           <div className="row between"><span className="row g6 sm w5"><AgentFace kind="builder" size={18} />Remy</span>
             <button type="button" className="lnk xs i3" disabled={busy} onClick={reset}>Start over</button></div>
           {turns.map((t, i) => t.who === "you"
@@ -323,7 +334,7 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
                 })()}
               </div>
             : t.who === "card"
-              ? <Card key={i} draft={draft} setDraft={setDraft} person={characters.find((c) => c.id === draft.person)?.name ?? null} product={prod(draft.product)} audience={aud(draft.audience)} usd={usd} auto={autoName(draft, audiences)}
+              ? <Card key={i} draft={draft} setDraft={setDraft} channel={channel} person={characters.find((c) => c.id === draft.person)?.name ?? null} product={prod(draft.product)} audience={aud(draft.audience)} usd={usd} auto={autoName(draft, audiences)}
                   pics={sent.map((x) => x.url)} busy={locked} occasion={occasion} onChange={change} onCreate={() => void create()} />
               : t.who === "sources"
                 ? <Sources key={i} slug={slug} planKey={t.key} pics={t.pics} sentHere={sent.length} usd={usd} onOpen={() => router.push(`/brands/${slug}/campaigns/${encodeURIComponent(t.key)}/create${draft.format === "video" && draft.person === "new" ? "?add=character" : ""}`)} />
@@ -363,9 +374,9 @@ export function NewCampaign({ slug, brand, currency, minBudget, products, audien
 }
 
 /** The campaign as it stands: the product on top, each setting a tile that asks again when pressed, the words for the ads, one button. */
-function Card({ draft, setDraft, product, audience, usd, auto, pics, busy, occasion, onChange, onCreate, person }: {
+function Card({ draft, setDraft, channel, product, audience, usd, auto, pics, busy, occasion, onChange, onCreate, person }: {
   person?: string | null; // the chosen character's name (video ads)
-  draft: Draft; setDraft: (d: Draft) => void; product: Product | null; audience: Audience | null; usd: (v: number) => string; auto: string; pics: string[];
+  channel: AdNet | null; draft: Draft; setDraft: (d: Draft) => void; product: Product | null; audience: Audience | null; usd: (v: number) => string; auto: string; pics: string[];
   busy: boolean; occasion: string | null; onChange: (f: Field) => void; onCreate: () => void;
 }) {
   const total = (draft.daily ?? 0) * (draft.days ?? 0);
@@ -387,7 +398,7 @@ function Card({ draft, setDraft, product, audience, usd, auto, pics, busy, occas
           <button type="button" disabled={busy} onClick={() => onChange("product")} className="xs i3" style={{ textAlign: "left", padding: 0, background: "none", lineHeight: "17px" }}>
             {product ? `${product.title} · ${product.price} · ${product.stock > 0 ? `${product.stock.toLocaleString("en-US")} in stock` : "out of stock"}` : "Pick a product"}</button>
         </div>
-        <span className="pill" style={{ flexShrink: 0 }}>Draft</span>
+        <span className="col g4" style={{ alignItems: "flex-end", flexShrink: 0 }}><span className="pill">{AD_NETS.find((n) => n.id === channel)?.name ?? "No ad account"}</span><span className="pill">Draft</span></span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) repeat(4, minmax(0, 1fr))", gap: 8, padding: "0 16px" }}>
         {tile("audience", "Who sees it", audience?.label.split(" · ")[0] ?? "—", audience ? `${whoSub(audience)}${audience.size ? ` · ${audience.size.toLocaleString("en-US")}` : ""}` : undefined)}

@@ -50,7 +50,7 @@ export default async function CampaignsPage({ params, searchParams }: PageProps<
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: base }, { label: "Ad Campaigns" }]} />
-      <CampaignsView slug={slug} currency={brand.currency ?? "USD"} days={days} rows={rows} hasMeta={Boolean(conns.meta)} />
+      <CampaignsView slug={slug} currency={brand.currency ?? "USD"} days={days} rows={rows} connected={{ meta: Boolean(conns.meta && ["connected", "sample"].includes(conns.meta.status)), amazon: false, tiktok: false }} />
     </>
   );
 }

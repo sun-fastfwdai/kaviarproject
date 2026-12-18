@@ -16,7 +16,7 @@ export const STAGE_NAME: Record<Stage, string> = { suggested: "Suggested", appro
 /** What Kaviar made on Meta for a plan. `placed` maps each of the plan's ads to its ad on Meta; `until` is when Meta stops it by itself. */
 export type OnMeta = { campaignId: string; account: string; at: string; daily: number; adset?: string; page?: string; pixel?: string; country?: string; placed?: Record<string, string>; onAt?: string; until?: string | null };
 /** A campaign the brand set up by hand: what to sell, to whom, and what to call it. */
-export type OwnPlan = { key: string; name: string; product: string; who: string; kind: "cold" | "lookalike" | "warm"; audience: number | null; at: string; by?: string };
+export type OwnPlan = { key: string; name: string; product: string; who: string; kind: "cold" | "lookalike" | "warm"; audience: number | null; at: string; by?: string; ads?: "meta" | "amazon" | "tiktok" };
 export type PlanAds = { batchId: string; review: number; approved: number; tested: boolean; thumbs: string[] };
 export type PlanCard = {
   key: string; reason: Reason; title: string; why: string; when?: string; // when: for a holiday, how soon ("in 4 days")

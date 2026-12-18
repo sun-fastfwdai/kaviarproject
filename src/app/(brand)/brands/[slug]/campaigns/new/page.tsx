@@ -1,4 +1,4 @@
-import { getBrand } from "@/lib/queries/brands";
+import { getBrand, getConnections } from "@/lib/queries/brands";
 import { getPlans } from "@/lib/growth/plans";
 import { money } from "@/lib/format";
 import { adStylesFor } from "@/lib/creative/ad-styles";
@@ -17,7 +17,8 @@ export const maxDuration = 800; // an ad style from the gallery is drawn while t
  */
 export default async function NewCampaignPage({ params }: PageProps<"/brands/[slug]/campaigns/new">) {
   const { slug } = await params;
-  const brand = await getBrand(slug), base = `/brands/${slug}`;
+  const brand = await getBrand(slug), conns = await getConnections(brand.id), base = `/brands/${slug}`;
+  const live = (status?: string) => status === "connected" || status === "sample";
   const A = schema.brandAssets;
   const [plans, gallery, people] = await Promise.all([getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }), adStylesFor(brand.id),
     db.select({ id: A.id, name: A.name }).from(A).where(and(eq(A.brandId, brand.id), eq(A.kind, "character"))).orderBy(desc(A.createdAt)).limit(6)]);
@@ -26,6 +27,7 @@ export default async function NewCampaignPage({ params }: PageProps<"/brands/[sl
     <>
       <Bar crumbs={[{ label: brand.name, href: base }, { label: "Ad Campaigns", href: `${base}/campaigns` }, { label: "New campaign" }]} />
       <NewCampaign slug={slug} brand={brand.name} currency={brand.currency ?? "USD"} minBudget={plans.minBudget} styles={gallery.styles} stylePrice={gallery.price}
+        connected={{ meta: live(conns.meta?.status), amazon: false, tiktok: false }}
         products={plans.options.products.map((x) => ({ title: x.title, price: money(x.price, plans.currency), stock: x.stock, image: x.image }))}
         audiences={plans.options.audiences} characters={people.map((c) => ({ id: c.id, name: c.name }))}
         suggested={plans.list.filter((q) => q.stage === "suggested" && q.reason !== "own" && !q.ads).slice(0, 2).map((q) => ({ title: q.title, product: q.c.product, image: q.image, href: `${page(q.key)}/create` }))}

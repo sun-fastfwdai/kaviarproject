@@ -28,7 +28,7 @@ export function HomePage({ lang }: { lang: Lang }) {
   return (
     <Shell key={lang} lang={lang}>
       <Hero home lang={lang} h1={h.h1} lead={h.lead} typed={h.typed} side={<Shelf />} foot={<Doors lang={lang} />} acts={<>{call}<Pix href="#offers" className="v2-btn">{h.offers}</Pix></>} />
-      <p className="v2-operator">Kaviar is operated by Fast Fwd AI, Inc., a software provider registered in the United States. Our Amazon seller application is listed as “Kanco Store Manager” in the Amazon Selling Partner Appstore.</p>
+      <p className="v2-operator">{OPERATOR}</p>
       <Ride lang={lang} />
       <Statement lang={lang} />
       <section id="offers"><div className="v2-head"><h2 className="v2-title" data-rv>{h.offers}</h2></div><Offers lang={lang} /></section>
@@ -131,6 +131,23 @@ export function RetailPage({ lang }: { lang: Lang }) {
       <section id="parts"><Cases title={o.parts} items={o.cases} /></section>
       <section id="faq" className="v2-faq"><i className="v2-corner a" /><i className="v2-corner b" /><h2 className="v2-h3p">{o.faq}</h2><Faq items={o.faqs} /></section>
       <LastCall text={o.cta}>{acts}</LastCall>
+      <Foot lang={lang} />
+    </Shell>
+  );
+}
+
+const OPERATOR = "Kaviar is operated by Fast Fwd AI, Inc., a software provider registered in the United States. Our Amazon seller application is listed as “Kanco Store Manager” in the Amazon Selling Partner Appstore.";
+
+/** The page an Amazon reviewer opens. The company name and the app name are both on it, in English, in either language. */
+export function AmazonSellersPage({ lang }: { lang: Lang }) {
+  return (
+    <Shell key={lang} lang={lang} still>
+      <article className="v2-law">
+        <header>
+          <h1 className="v2-big">Kaviar for Amazon sellers</h1>
+          <p>{OPERATOR}</p>
+        </header>
+      </article>
       <Foot lang={lang} />
     </Shell>
   );

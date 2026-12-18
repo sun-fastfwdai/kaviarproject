@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
-import { getBrand } from "@/lib/queries/brands";
+import { getBrand, getConnections } from "@/lib/queries/brands";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { layoutBatch } from "@/lib/creative/design";
@@ -297,7 +297,7 @@ export async function changeBudgetOnMeta(slug: string, key: string, budget: numb
 }
 
 /** A campaign of the brand's own: what to sell, to whom, for how much. Starting it approves it. */
-export async function createOwnPlan(slug: string, v: { name: string; product: string; audience: string; budget: number; days: number }): Promise<{ key?: string; error?: string }> {
+export async function createOwnPlan(slug: string, v: { name: string; product: string; audience: string; budget: number; days: number; ads?: "meta" | "amazon" | "tiktok" | null }): Promise<{ key?: string; error?: string }> {
   const me = await requireMember();
   const brand = await getBrand(slug);
   const plans = await getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone });
@@ -305,8 +305,15 @@ export async function createOwnPlan(slug: string, v: { name: string; product: st
   if (!product) return { error: "Pick a product." };
   if (!who) return { error: "Pick who should see it." };
   if (!(v.budget >= 50)) return { error: "Set a budget of at least 50." };
+  const ads = v.ads === "meta" || v.ads === "amazon" || v.ads === "tiktok" ? v.ads : undefined;
+  if (ads) {
+    const conns = await getConnections(brand.id);
+    const live = (status?: string) => status === "connected" || status === "sample";
+    const ok = ads === "meta" && live(conns.meta?.status);
+    if (!ok) return { error: "Connect that ad account first." };
+  }
   const name = v.name.trim().slice(0, 80) || `${product.title} · ${who.label.split(" · ")[0]}`;
-  const key = await addOwnPlan(brand.id, { name, product: product.title, who: who.label.split(" · ")[0], kind: who.kind, audience: who.size, by: me.name }, v.budget, v.days);
+  const key = await addOwnPlan(brand.id, { name, product: product.title, who: who.label.split(" · ")[0], kind: who.kind, audience: who.size, by: me.name, ...(ads ? { ads } : {}) }, v.budget, v.days);
   fresh(slug);
   return { key };
 }
