@@ -8,6 +8,7 @@ import { db, schema } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { createCreatorSession, destroyCreatorSession, requireCreator } from "@/lib/creators/auth";
 import { decline, mySend, received, sign, submit } from "@/lib/creators/data";
+import { okayCampaign } from "@/lib/creators/agreements";
 import { checkCode, sendCode } from "@/lib/creators/email";
 
 const C = schema.creators;
@@ -78,6 +79,17 @@ export async function markOpened(sendId: string) { const me = await requireCreat
 export async function declineAction(sendId: string): Promise<{ error?: string }> {
   const me = await requireCreator();
   if (!(await decline(me.id, sendId))) return { error: "This brief can’t be answered any more." };
+  revalidatePath("/creator", "layout");
+  return {};
+}
+
+/** Agree to every agreement on a campaign. That is what registers them, and opens the brief and shipping. */
+export async function okayCampaignAction(campaignId: string, name: string): Promise<{ error?: string }> {
+  const me = await requireCreator();
+  if (!/^[0-9a-f-]{36}$/i.test(campaignId)) return { error: "This campaign isn’t yours." };
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 60) || null;
+  const r = await okayCampaign(me.id, campaignId, name, ip);
+  if (r.error) return r;
   revalidatePath("/creator", "layout");
   return {};
 }

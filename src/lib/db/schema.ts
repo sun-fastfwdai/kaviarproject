@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Onboarding } from "../onboarding/types";
 import type { AdCheck } from "../creative/rubric";
 import type { AdsRead, Evidence, ManualAd, MarketReport, Positioning, RivalAds, Step, TestPlan } from "../research/types";
-import type { Agreement, BriefBody, BriefTerms, Handle, RefAd, SendEvent, SendStatus, Shipping, UploadNote, UploadStatus } from "../creators/types";
+import type { Agreement, BriefBody, BriefTerms, CampaignAgreement, Handle, RefAd, SendEvent, SendStatus, Shipping, UploadNote, UploadStatus } from "../creators/types";
 import type { Calibration, PanelBody, PanelKind, Persona, Reaction, TestItem, TestResult, TestSource } from "../audience/types";
 import {
   bigint,
@@ -1106,8 +1106,25 @@ export const kayCampaigns = pgTable(
     playbook: text("playbook").notNull().default("product_seeding"),
     callSchedulingUrl: text("call_scheduling_url"),
     firstTouchTemplate: jsonb("first_touch_template"),
+    /** The agreements a creator must okay before this campaign opens for them. */
+    agreements: jsonb("agreements").$type<CampaignAgreement[]>().notNull().default([]),
   },
   (t) => [index("campaigns_brand").on(t.brandId), index("campaigns_stage").on(t.stage), index("campaigns_status").on(t.status)],
+);
+
+/** The agreements a creator okayed for one campaign, as they stood that day. This is what registers them. */
+export const campaignAgreementSignatures = pgTable(
+  "campaign_agreement_signatures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    creatorId: uuid("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    ip: text("ip"),
+    items: jsonb("items").$type<CampaignAgreement[]>().notNull(),
+    signedAt: tz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("campaign_agreement_signatures_one").on(t.campaignId, t.creatorId)],
 );
 
 export const kayCampaignBriefs = pgTable("campaign_briefs", {

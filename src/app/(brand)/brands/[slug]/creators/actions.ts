@@ -6,14 +6,17 @@ import { getBrand } from "@/lib/queries/brands";
 import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, setShipping, updateBrief, type Sent } from "@/lib/creators/data";
 import { copyAsAd, publishUgcAd, removeUgcAd } from "@/lib/creators/ugc";
 import { addInfluencer, assignableCampaigns, assignBrief, createKayCampaign, creatorIdsOnCampaign, deleteKayCampaign, launchKayCampaign, placeOnCampaign, saveKaySetup, startKayCampaign, type AssignableCampaign } from "@/lib/creators/kay";
+import { openRegisteredSends, saveCampaignAgreements } from "@/lib/creators/agreements";
 import { queueCampaignReply } from "@/lib/mail/campaign";
 import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from "@/lib/creators/workflow";
 import { confirmCampaignBrief, listCampaign, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
 import { browsePool, creatorDetail, enlist, poolChoices } from "@/lib/creators/pool";
-import { CARRIERS, type RefAd } from "@/lib/creators/types";
+import { CARRIERS, type CampaignAgreement, type RefAd } from "@/lib/creators/types";
 import { discoverMore, type More } from "@/lib/creators/discover";
+import { refreshPosts } from "@/lib/creators/performance";
+import type { PostSnapshot } from "@/lib/tikhub/read-post";
 
 const fresh = (slug: string) => revalidatePath(`/brands/${slug}/creators`, "layout");
 async function ctx(slug: string) { const me = await requireTeam(); return { me, brand: await getBrand(slug) }; }
@@ -47,6 +50,32 @@ export async function startCampaignAction(slug: string, name: string): Promise<{
   const id = await startKayCampaign(brand.id, me.id, title);
   fresh(slug);
   return { id };
+}
+
+/** Read the live videos on this campaign again and store the current counts. A handful at a time, so a long roster can keep going. */
+export async function refreshPostsAction(slug: string, campaignId: string, postIds: string[]): Promise<{ stats: Record<string, PostSnapshot>; error?: string }> {
+  const { brand } = await ctx(slug);
+  const ids = postIds.filter((id) => z.string().uuid().safeParse(id).success).slice(0, 8);
+  if (!z.string().uuid().safeParse(campaignId).success || !ids.length) return { stats: {}, error: "Those posts aren’t on this campaign." };
+  try {
+    const stats = await refreshPosts(brand.id, campaignId, ids);
+    fresh(slug);
+    return { stats };
+  } catch (e) {
+    return { stats: {}, error: e instanceof Error ? e.message : "Couldn’t refresh these videos." };
+  }
+}
+
+const AgreementIn = z.object({ id: z.string().uuid(), title: z.string().trim().min(1, "Give each agreement a title").max(80), body: z.string().trim().min(1, "Write the terms of each agreement").max(4000) });
+
+/** The agreements stored on this creator campaign. A creator agrees to all of them before the campaign opens. */
+export async function saveCampaignAgreementsAction(slug: string, id: string, items: CampaignAgreement[]): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  const p = z.array(AgreementIn).max(12).safeParse(items);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the agreements." };
+  if (!(await saveCampaignAgreements(brand.id, id, p.data))) return { error: "That campaign isn’t on this brand." };
+  fresh(slug);
+  return {};
 }
 
 export async function deleteCampaignAction(slug: string, campaignId: string): Promise<{ error?: string }> {
@@ -93,7 +122,7 @@ export async function assignBriefAction(slug: string, campaignId: string, briefI
   if (!ok || !(await assignBrief(brand.id, campaignId, briefId))) return { error: "That brief couldn’t be assigned." };
   if (briefId) {
     const ids = await creatorIdsOnCampaign(campaignId);
-    if (ids.length) await sendBrief(brand, briefId, ids);
+    if (ids.length) { await sendBrief(brand, briefId, ids); await openRegisteredSends(briefId, ids); }
   }
   fresh(slug);
   return {};
@@ -190,7 +219,7 @@ export async function assignPoolCampaignAction(slug: string, poolId: string, cam
   if (!creatorId) return { error: "This creator has no email, so they can’t be assigned." };
   const placed = await placeOnCampaign(brand.id, campaignId, creatorId);
   if ("error" in placed) return placed;
-  if (placed.briefId) await sendBrief(brand, placed.briefId, [creatorId]);
+  if (placed.briefId) { await sendBrief(brand, placed.briefId, [creatorId]); await openRegisteredSends(placed.briefId, [creatorId]); }
   fresh(slug);
   return {};
 }
@@ -209,6 +238,7 @@ export async function sendAction(slug: string, id: string, creatorIds: string[])
   const people = await enlist(ids.data); // someone picked from the roster becomes a creator with a sign-in
   if (!people.length) return { error: "Those creators have no email." };
   const sent = await sendBrief(brand, id, people);
+  await openRegisteredSends(id, people);
   fresh(slug);
   return { sent };
 }

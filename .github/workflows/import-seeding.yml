@@ -1,0 +1,35 @@
+name: Import seeding sheet
+
+# One gifted seeding campaign, created the same way a new campaign is created, then every creator on the sheet is assigned.
+# The sheet is a base64 xlsx of handles, names, products, and post links. It is not stored in the repo.
+#   dev, develop → DEV_DIRECT_DATABASE_URL
+#   main         → PROD_DIRECT_DATABASE_URL
+on:
+  workflow_dispatch:
+    inputs:
+      sheet_b64:
+        description: Base64 of the xlsx
+        required: true
+        type: string
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ github.ref == 'refs/heads/main' && secrets.PROD_DIRECT_DATABASE_URL || secrets.DEV_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Import
+        env:
+          SHEET_B64: ${{ inputs.sheet_b64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$SHEET_B64" | base64 -d > "/tmp/Shipping Status tracker_ RAUME X Kay&co  (1).xlsx"
+          npx tsx --conditions=react-server scripts/import-seeding-sheet.ts "/tmp/Shipping Status tracker_ RAUME X Kay&co  (1).xlsx"
+          rm -f "/tmp/Shipping Status tracker_ RAUME X Kay&co  (1).xlsx"

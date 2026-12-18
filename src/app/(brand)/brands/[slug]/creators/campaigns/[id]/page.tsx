@@ -5,6 +5,7 @@ import { Bar } from "@/components/shell/parts";
 import { getKayBoard, listKayCampaigns } from "@/lib/creators/kay";
 import { campaignProducts, listBriefs } from "@/lib/creators/data";
 import { getCampaignBrief } from "@/lib/creators/form";
+import { agreementState } from "@/lib/creators/agreements";
 import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
 import type { StageKey } from "../funnel";
@@ -25,7 +26,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   await requireTeam();
   const brand = await getBrand(slug);
   const reply = typeof sp.reply === "string" && UUID.test(sp.reply) ? sp.reply : null;
-  const [board, all, replies, open, form, briefs, products] = await Promise.all([
+  const [board, all, replies, open, form, briefs, products, agreements] = await Promise.all([
     getKayBoard(brand.id, id),
     listKayCampaigns(brand.id),
     campaignWaiting(brand.id, id),
@@ -33,6 +34,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     getCampaignBrief(brand.id, id),
     listBriefs(brand.id),
     campaignProducts(brand.id),
+    agreementState(brand.id, id),
   ]);
   if (!board) notFound();
   const tab = (["brief", "people", "ops", "content", "performance"].includes(String(sp.tab)) ? sp.tab : board.stage === "live" ? "ops" : "brief") as CampaignTab;
@@ -80,6 +82,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         approved={board.people.filter((p) => p.lane === "review" && p.tone === "green").length}
         review={board.people.filter((p) => p.lane === "review" && p.tone !== "green").length}
         uploads={board.uploads}
+        posts={board.posts}
         replies={replies}
         open={open}
         drafts={board.drafts}
@@ -90,6 +93,10 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         weeks={form?.weeks ?? 4}
         offer={board.budget == null && !board.product ? "" : form?.offer ?? ""}
         fee={form?.fee ?? null}
+        agreements={agreements?.items ?? []}
+        agreed={agreements?.agreed ?? 0}
+        assigned={agreements?.people ?? 0}
+        agreedBy={Object.fromEntries((agreements?.byPerson ?? []).map((p) => [p.id, p.agreed]))}
       />
     </>
   );

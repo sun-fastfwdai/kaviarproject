@@ -2,10 +2,12 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCreator } from "@/lib/creators/auth";
-import { myCampaign } from "@/lib/creators/assigned";
+import { campaignAgreements } from "@/lib/creators/agreements";
+import { myCampaign, myCampaigns } from "@/lib/creators/assigned";
 import { mySend } from "@/lib/creators/data";
 import { BriefScreen } from "../../briefs/[id]/view";
 import { Icon } from "@/components/icon";
+import { AgreeScreen } from "./agree";
 
 export const metadata = { title: "Campaign" };
 
@@ -15,6 +17,9 @@ const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US"
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const me = await requireCreator();
+  const hit = (await myCampaigns(me.id)).find((c) => c.id === id);
+  if (!hit) notFound();
+  if (!hit.open) return <AgreeScreen campaignId={id} title={hit.title} brand={hit.brand} agreements={await campaignAgreements(id)} />;
   const campaign = await myCampaign(me.id, id);
   if (!campaign) notFound();
   const send = campaign.brief?.sendId ? await mySend(me.id, campaign.brief.sendId) : null;

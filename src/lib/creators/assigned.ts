@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import type { BriefBody, SendStatus, ShipStatus, Shipping } from "./types";
+import { agreementsCovered, type BriefBody, type CampaignAgreement, type SendStatus, type ShipStatus, type Shipping } from "./types";
 
 const BR = schema.creatorBriefs, S = schema.creatorSends, C = schema.creators;
 const shipOf = (ships: boolean, status: SendStatus, shipping: Shipping | null): ShipStatus | null => (!ships || status === "sent" || status === "opened" || status === "declined" ? null : shipping?.status ?? "preparing");
@@ -10,8 +10,8 @@ export type AssignedBrief = {
   sendId: string | null; title: string; product: string | null; status: SendStatus | null;
   fee: number | null; currency: string; due: string | null; tone: string | null; image: string | null; shipping: ShipStatus | null;
 };
-/** A campaign the admin assigned this creator to, and the brief once one is assigned to that campaign. */
-export type MyCampaign = { id: string; title: string; brand: string; product: string | null; brief: AssignedBrief | null };
+/** A campaign the admin assigned this creator to, and the brief once one is assigned to that campaign. `open` is false until they have agreed to the campaign's agreements. */
+export type MyCampaign = { id: string; title: string; brand: string; product: string | null; brief: AssignedBrief | null; open: boolean };
 
 export type MyCampaignDetail = {
   id: string; title: string; brand: string; product: string | null;
@@ -24,7 +24,7 @@ export type MyCampaignDetail = {
   };
 };
 
-type CampHit = { id: string; title: string; brand: string; product: string | null; briefId: string | null; at: Date };
+type CampHit = { id: string; title: string; brand: string; product: string | null; briefId: string | null; at: Date; agreements: CampaignAgreement[] };
 
 /** The campaign that owns this send, when the creator is on it. */
 export async function campaignOfSend(creatorId: string, sendId: string): Promise<string | null> {
@@ -58,7 +58,7 @@ export async function myCampaigns(creatorId: string): Promise<MyCampaign[]> {
   const [me] = await db.select({ email: C.email }).from(C).where(eq(C.id, creatorId)).limit(1);
   if (!me) return [];
   const email = me.email.trim().toLowerCase();
-  const cols = { id: Camp.id, title: Camp.name, brand: schema.brands.name, productInfo: KB.productInfo, briefId: KB.studioBriefId, at: Camp.updatedAt };
+  const cols = { id: Camp.id, title: Camp.name, brand: schema.brands.name, productInfo: KB.productInfo, briefId: KB.studioBriefId, at: Camp.updatedAt, agreements: Camp.agreements };
   const [byPerson, bySend] = await Promise.all([
     db.select(cols).from(P)
       .innerJoin(I, eq(I.id, P.influencerId))
@@ -75,10 +75,15 @@ export async function myCampaigns(creatorId: string): Promise<MyCampaign[]> {
   const campaigns = new Map<string, CampHit>();
   for (const row of [...byPerson, ...bySend]) {
     if (campaigns.has(row.id)) continue;
-    campaigns.set(row.id, { id: row.id, title: row.title, brand: row.brand, product: (row.productInfo as { name?: string } | null)?.name ?? null, briefId: row.briefId, at: row.at });
+    campaigns.set(row.id, { id: row.id, title: row.title, brand: row.brand, product: (row.productInfo as { name?: string } | null)?.name ?? null, briefId: row.briefId, at: row.at, agreements: row.agreements ?? [] });
   }
+  const Sig = schema.campaignAgreementSignatures;
+  const ids = [...campaigns.keys()];
+  const sigs = ids.length ? await db.select({ campaignId: Sig.campaignId, items: Sig.items }).from(Sig).where(and(eq(Sig.creatorId, creatorId), inArray(Sig.campaignId, ids))) : [];
+  const signed = new Map(sigs.map((s) => [s.campaignId, s]));
+  const openOf = (c: CampHit) => agreementsCovered(c.agreements, signed.get(c.id) ?? null);
   const briefIds = [...new Set([...campaigns.values()].flatMap((c) => (c.briefId ? [c.briefId] : [])))];
-  if (!briefIds.length) return [...campaigns.values()].sort((a, b) => b.at.getTime() - a.at.getTime()).map((c) => ({ id: c.id, title: c.title, brand: c.brand, product: c.product, brief: null }));
+  if (!briefIds.length) return [...campaigns.values()].sort((a, b) => b.at.getTime() - a.at.getTime()).map((c) => ({ id: c.id, title: c.title, brand: c.brand, product: c.product, brief: null, open: openOf(c) }));
   const [briefs, sends] = await Promise.all([
     db.select({ id: BR.id, title: BR.title, body: BR.body, terms: BR.terms, ad: BR.ad }).from(BR).where(inArray(BR.id, briefIds)),
     db.select({ id: S.id, briefId: S.briefId, status: S.status, fee: S.fee, shipping: S.shipping }).from(S).where(and(eq(S.creatorId, creatorId), inArray(S.briefId, briefIds))),
@@ -87,10 +92,10 @@ export async function myCampaigns(creatorId: string): Promise<MyCampaign[]> {
   const sendOf = new Map(sends.map((s) => [s.briefId, s]));
   return [...campaigns.values()].sort((a, b) => b.at.getTime() - a.at.getTime()).map((c) => {
     const b = c.briefId ? briefOf.get(c.briefId) : undefined;
-    if (!b) return { id: c.id, title: c.title, brand: c.brand, product: c.product, brief: null };
+    if (!b) return { id: c.id, title: c.title, brand: c.brand, product: c.product, brief: null, open: openOf(c) };
     const send = sendOf.get(b.id);
     return {
-      id: c.id, title: c.title, brand: c.brand, product: c.product ?? b.body.product?.name ?? null,
+      id: c.id, title: c.title, brand: c.brand, product: c.product ?? b.body.product?.name ?? null, open: openOf(c),
       brief: {
         sendId: send?.id ?? null, title: b.title, product: b.body.product?.name ?? null, status: send?.status ?? null,
         fee: send?.fee ?? b.terms.fee, currency: b.terms.currency, due: b.terms.due, tone: b.ad?.tone ?? null, image: b.ad?.image ?? null,
