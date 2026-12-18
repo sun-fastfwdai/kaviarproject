@@ -182,9 +182,10 @@ async function brandForSheet(campaign: string) {
 }
 
 async function memberId() {
-  const [row] = await db.select({ id: Member.id }).from(Member).where(sql`${Member.role} in ('owner', 'operator')`).limit(1);
-  if (!row) throw new Error("No team member to own the campaign.");
-  return row.id;
+  const [team] = await db.select({ id: Member.id }).from(Member).where(sql`${Member.role} in ('owner', 'operator')`).limit(1);
+  if (team) return team.id;
+  const [any] = await db.select({ id: Member.id }).from(Member).limit(1);
+  return any?.id ?? null;
 }
 
 async function campaignFor(brand: string, owner: string, name: string, product: string, gifted: boolean) {

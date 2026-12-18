@@ -46,7 +46,7 @@ export async function linkedStudioBriefs(brandId: string): Promise<Set<string>> 
 }
 
 /** A blank campaign. The name is set now; the product, budget and offer are filled in on the campaign, then it is launched. */
-export async function startKayCampaign(brandId: string, memberId: string, name: string): Promise<string> {
+export async function startKayCampaign(brandId: string, memberId: string | null, name: string): Promise<string> {
   const id = randomUUID();
   await db.insert(C).values({ id, brandId, createdBy: memberId, name: name.trim().slice(0, 80), stage: "draft", playbook: "product_seeding" });
   await db.insert(B).values({
