@@ -344,6 +344,13 @@
       "when": 1797405000000,
       "tag": "0042_creator_account",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797410000000,
+      "tag": "0043_campaign_agreements",
+      "breakpoints": true
     }
   ]
 }

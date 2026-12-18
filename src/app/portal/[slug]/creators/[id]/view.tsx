@@ -12,7 +12,8 @@ const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0
 /** Where a creator is, in the brand's words. */
 const WHERE: Record<BrandCreator["status"], [string, string]> = { sent: ["Invited", ""], opened: ["Viewed", "blue"], accepted: ["Filming", "blue"], changes: ["Revising", "amber"], submitted: ["In review", "amber"], approved: ["Approved", "green"], declined: ["Declined", ""] };
 const VIDEO: Record<UploadStatus, [string, string]> = { review: ["In review", "amber"], changes: ["Revising", ""], approved: ["Approved", "green"] };
-type Playing = { src: string; title: string; sub: string; mime: string; download?: string };
+type Playing = { src: string; title: string; sub: string; mime: string; download?: string; href?: string; cover?: string | null };
+const viewsOf = (n: number) => `${new Intl.NumberFormat("en-US").format(n)} views`;
 
 export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCampaignView; tab: Tab }) {
   const [tab, setTab] = useState<Tab>(tab0);
@@ -64,13 +65,20 @@ export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCam
 
           {tab === "content" && (!c.content.length ? <Empty text="No videos yet" /> : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 14 }}>
-              {c.content.map((v) => { const [label, tone] = VIDEO[v.status], src = `/api/creator/file/${v.id}`; return (
-                <button key={v.id} type="button" onClick={() => setPlay({ src, title: v.creator, sub: `${v.label} · ${label}`, mime: v.mime })} className="col g8 hv-card" style={{ textAlign: "left", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}>
+              {c.content.map((v) => {
+                const live = Boolean(v.href);
+                const [label, tone] = live ? ["Posted", "green"] : VIDEO[v.status];
+                const src = v.src || (live ? "" : `/api/creator/file/${v.id}`);
+                return (
+                <button key={v.id} type="button" onClick={() => setPlay({ src, title: v.creator, sub: [v.label, v.views != null ? viewsOf(v.views) : label].filter(Boolean).join(" · "), mime: v.mime, href: v.href ?? undefined, cover: v.cover })} className="col g8 hv-card" style={{ textAlign: "left", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}>
                   <div style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 10, overflow: "hidden", background: "#111" }}>
-                    {v.mime.startsWith("video/") ? <video src={`${src}#t=0.5`} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span className="row center" style={{ height: "100%" }}><Icon name="file" size={22} color="#8B8883" /></span>}
+                    {src && v.mime.startsWith("video/") ? <video src={live ? src : `${src}#t=0.5`} poster={v.cover ?? undefined} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      // eslint-disable-next-line @next/next/no-img-element -- the post's cover, from the platform
+                      : v.cover ? <img src={v.cover} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      : <span className="row center" style={{ height: "100%" }}><Icon name="file" size={22} color="#8B8883" /></span>}
                     <span className={`pill ${tone}`} style={{ position: "absolute", left: 8, top: 8, height: 20, fontSize: 11 }}>{label}</span>
                   </div>
-                  <div className="col g2" style={{ padding: "0 4px 4px", minWidth: 0 }}><span className="sm w5 i1 ell">{v.creator}</span><span className="xs i3 ell">{v.label} · {day(v.at)}</span></div>
+                  <div className="col g2" style={{ padding: "0 4px 4px", minWidth: 0 }}><span className="sm w5 i1 ell">{v.creator}</span><span className="xs i3 ell">{v.label}{v.views != null ? ` · ${viewsOf(v.views)}` : ` · ${day(v.at)}`}</span></div>
                 </button>); })}
             </div>))}
 
@@ -91,8 +99,10 @@ export function CampaignView({ slug, c, tab: tab0 }: { slug: string; c: BrandCam
 
       {play && (
         <Modal icon={<Icon name="play" size={16} />} title={play.title} sub={play.sub} onClose={() => setPlay(null)} width={420}
-          footer={<>{play.download && <a className="btn" href={play.download}><Icon name="download" size={13} />Download</a>}<span className="fill" /><button type="button" className="btn" onClick={() => setPlay(null)}>Close</button></>}>
-          {play.mime.startsWith("video/") ? <video src={play.src} controls autoPlay playsInline style={{ width: "100%", maxHeight: "62vh", borderRadius: 10, background: "#111" }} />
+          footer={<>{play.href && <a className="btn" href={play.href} target="_blank" rel="noreferrer">Open post<Icon name="external" size={13} /></a>}{play.download && <a className="btn" href={play.download}><Icon name="download" size={13} />Download</a>}<span className="fill" /><button type="button" className="btn" onClick={() => setPlay(null)}>Close</button></>}>
+          {play.src && play.mime.startsWith("video/") ? <video src={play.src} poster={play.cover ?? undefined} controls autoPlay playsInline style={{ width: "100%", maxHeight: "62vh", borderRadius: 10, background: "#111" }} />
+            // eslint-disable-next-line @next/next/no-img-element -- the post's cover, from the platform
+            : play.cover ? <img src={play.cover} alt="" style={{ width: "100%", borderRadius: 10 }} />
             // eslint-disable-next-line @next/next/no-img-element -- the file itself, from storage
             : <img src={play.src} alt="" style={{ width: "100%", borderRadius: 10 }} />}
         </Modal>)}

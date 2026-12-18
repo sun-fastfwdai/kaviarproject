@@ -1,7 +1,8 @@
 import "server-only";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { listUgcAds, ugcCounts, type UgcAd } from "./ugc";
+import { snapshotOf } from "../tikhub/read-post";
 import { stageOf, type Handle, type SendStatus, type ShipStatus, type Stage, type UploadStatus } from "./types";
 
 /**
@@ -21,6 +22,49 @@ async function videos(sendIds: string[]): Promise<UpRow[]> {
   return rows.filter((r) => { const k = `${r.sendId}:${r.slot}`; if (r.slot < 0 || seen.has(k)) return false; seen.add(k); return true; });
 }
 
+const Person = schema.campaignInfluencers, Inf = schema.influencers, Post = schema.contentPosts;
+
+async function assignedCounts(campaignIds: string[]): Promise<Map<string, number>> {
+  if (!campaignIds.length) return new Map();
+  const rows = await db.select({ id: Person.campaignId, n: sql<number>`count(*)::int` }).from(Person)
+    .where(and(inArray(Person.campaignId, campaignIds), sql`${Person.approvalStatus} <> 'dropped'`)).groupBy(Person.campaignId);
+  return new Map(rows.map((r) => [r.id, r.n]));
+}
+
+/** Live posts saved on a campaign, counted once per link. */
+async function postedCounts(campaignIds: string[]): Promise<Map<string, number>> {
+  if (!campaignIds.length) return new Map();
+  const rows = await db.select({ id: Person.campaignId, n: sql<number>`count(*)::int` }).from(Post)
+    .innerJoin(Person, eq(Person.id, Post.campaignInfluencerId))
+    .where(and(inArray(Person.campaignId, campaignIds), sql`${Post.postUrl} is not null`))
+    .groupBy(Person.campaignId);
+  return new Map(rows.map((r) => [r.id, r.n]));
+}
+
+const creatorStatus = (approval: string, posted: boolean): SendStatus =>
+  approval === "dropped" || approval === "rejected" || approval === "declined" ? "declined" : posted ? "approved" : approval === "approved" ? "accepted" : "sent";
+
+/** Creators assigned on the campaign itself, and the live TikTok or Instagram posts they put up. */
+async function liveRoster(campaignId: string): Promise<{ creators: BrandCreator[]; posts: BrandVideo[] }> {
+  const people = await db.select({ id: Person.id, approval: Person.approvalStatus, name: Inf.name, handle: Inf.handle, platform: Inf.platform, followers: Inf.followers })
+    .from(Person).innerJoin(Inf, eq(Inf.id, Person.influencerId)).where(and(eq(Person.campaignId, campaignId), sql`${Person.approvalStatus} <> 'dropped'`)).orderBy(asc(Inf.name));
+  const ids = people.map((p) => p.id);
+  const rows = ids.length ? await db.select({ id: Post.id, ci: Post.campaignInfluencerId, url: Post.postUrl, snapshot: Post.engagementSnapshot, at: Post.updatedAt }).from(Post).where(inArray(Post.campaignInfluencerId, ids)) : [];
+  const posted = new Set(rows.filter((r) => r.url).map((r) => r.ci));
+  return {
+    creators: people.map((p) => ({ id: p.id, name: p.name || p.handle, handle: p.handle, platform: p.platform, followers: p.followers, status: creatorStatus(p.approval, posted.has(p.id)), shipping: null, signed: false })),
+    posts: rows.filter((r) => r.url).map((r) => {
+      const who = people.find((p) => p.id === r.ci);
+      const snap = snapshotOf(r.snapshot);
+      return {
+        id: r.id, creator: who?.name || who?.handle || "Creator", label: who?.handle ? `@${who.handle.replace(/^@/, "")}` : "Live post",
+        status: "approved" as const, mime: snap?.video ? "video/mp4" : "text/uri-list", at: snap?.postedAt ?? r.at.toISOString(),
+        src: snap?.video ?? null, cover: snap?.cover ?? null, href: r.url, views: snap?.views ?? null, likes: snap?.likes ?? null,
+      };
+    }).sort((a, b) => (b.views ?? -1) - (a.views ?? -1)),
+  };
+}
+
 export type BrandCampaign = { id: string; title: string; product: string | null; image: string | null; tone: string | null; due: string | null; stage: Stage; invited: number; accepted: number; videos: number; approved: number; ads: number };
 
 /** The brand portal lists the same creator campaigns the admin runs, including ones that do not have a brief or an invite yet. */
@@ -35,7 +79,8 @@ export async function brandCampaigns(brandId: string): Promise<BrandCampaign[]> 
     briefIds.length ? db.select({ id: S.id, briefId: S.briefId, status: S.status }).from(S).innerJoin(C, eq(C.id, S.creatorId)).where(and(inArray(S.briefId, briefIds), eq(C.isSample, false))) : [] as SendRow[],
     ugcCounts(briefIds),
   ]);
-  const [ups] = await Promise.all([videos(sends.map((s) => s.id))]);
+  const ids = camps.map((c) => c.id);
+  const [ups, posted, assigned] = await Promise.all([videos(sends.map((s) => s.id)), postedCounts(ids), assignedCounts(ids)]);
   return camps.map((c) => {
     const brief = briefs.find((b) => b.id === c.briefId);
     const mine = sends.filter((s) => s.briefId === c.briefId);
@@ -46,13 +91,17 @@ export async function brandCampaigns(brandId: string): Promise<BrandCampaign[]> 
     const stage: Stage = mine.length ? stageOf(mine.map((s) => s.status)) : c.stage === "live" || c.stage === "recruiting" ? "sent" : "draft";
     return {
       id: c.id, title: c.title, product: product || null, image: brief?.body.product?.image ?? null, tone: brief?.ad?.tone ?? null, due: brief?.terms.due ?? time?.due ?? null, stage,
-      invited: mine.length, accepted: mine.filter((s) => IN.includes(s.status)).length, videos: v.length, approved: v.filter((u) => u.status === "approved").length, ads: c.briefId ? ads.get(c.briefId)?.published ?? 0 : 0,
+      invited: mine.length || assigned.get(c.id) || 0, accepted: mine.length ? mine.filter((s) => IN.includes(s.status)).length : 0, videos: v.length + (posted.get(c.id) ?? 0), approved: v.filter((u) => u.status === "approved").length, ads: c.briefId ? ads.get(c.briefId)?.published ?? 0 : 0,
     };
   });
 }
 
 export type BrandCreator = { id: string; name: string; handle: string | null; platform: string | null; followers: number | null; status: SendStatus; shipping: ShipStatus | null; signed: boolean };
-export type BrandVideo = { id: string; creator: string; label: string; status: UploadStatus; mime: string; at: string };
+export type BrandVideo = {
+  id: string; creator: string; label: string; status: UploadStatus; mime: string; at: string;
+  /** A live post's playable file and cover, when the video is on TikTok or Instagram rather than stored here. */
+  src?: string | null; cover?: string | null; href?: string | null; views?: number | null; likes?: number | null;
+};
 export type BrandCampaignView = BrandCampaign & { ships: boolean; creators: BrandCreator[]; content: BrandVideo[]; published: UgcAd[] };
 export async function brandCampaign(brandId: string, id: string): Promise<BrandCampaignView | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
@@ -61,9 +110,11 @@ export async function brandCampaign(brandId: string, id: string): Promise<BrandC
   if (camp) {
     const row = (await brandCampaigns(brandId)).find((c) => c.id === camp.id);
     if (!row) return null;
-    if (!camp.briefId) return { ...row, ships: false, creators: [], content: [], published: [] };
+    const live = await liveRoster(camp.id);
+    if (!camp.briefId) return { ...row, ships: false, creators: live.creators, content: live.posts, published: [] };
     const full = await briefCampaign(brandId, camp.briefId);
-    return full ? { ...full, id: camp.id, title: camp.title, product: row.product, due: row.due, stage: row.stage } : { ...row, ships: false, creators: [], content: [], published: [] };
+    if (!full) return { ...row, ships: false, creators: live.creators, content: live.posts, published: [] };
+    return { ...full, id: camp.id, title: camp.title, product: row.product, due: row.due, stage: row.stage, creators: full.creators.length ? full.creators : live.creators, content: [...live.posts, ...full.content], videos: full.videos + live.posts.length };
   }
   return briefCampaign(brandId, id);
 }

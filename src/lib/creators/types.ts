@@ -70,6 +70,16 @@ export function trackUrl(carrier: string | null, tracking: string | null): strin
 
 /** What a creator signed when they accepted: the terms as they stood that day, their typed name, and when. */
 export type Agreement = { name: string; at: string; lines: string[]; ip: string | null };
+
+/** Terms the team writes on a creator campaign. A creator agrees to every one before the campaign opens. */
+export type CampaignAgreement = { id: string; title: string; body: string };
+/** True when the creator has agreed to the agreements as they stand now. None written means nothing to agree to. */
+export function agreementsCovered(current: CampaignAgreement[], signed: { items: CampaignAgreement[] } | null): boolean {
+  if (!current.length) return true;
+  if (!signed) return false;
+  const have = new Map(signed.items.map((item) => [item.id, item.body]));
+  return current.every((item) => have.get(item.id) === item.body);
+}
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** The agreement for a brief, built from its terms; the team's own extra terms come last. */
 export function agreementLines(brand: string, title: string, body: BriefBody, terms: BriefTerms, fee: number | null): string[] {

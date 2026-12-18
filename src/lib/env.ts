@@ -48,4 +48,6 @@ export const env = {
   // Higgsfield Cloud API key: "<key id>:<key secret>" (or the two halves in HIGGSFIELD_API_KEY_ID / _SECRET).
   higgsfield: () => read("HIGGSFIELD_API") ?? (read("HIGGSFIELD_API_KEY_ID") && read("HIGGSFIELD_API_KEY_SECRET") ? `${read("HIGGSFIELD_API_KEY_ID")}:${read("HIGGSFIELD_API_KEY_SECRET")}` : null),
   metaConfigured: () => Boolean(read("META_APP_ID") && read("META_APP_SECRET")),
+  /** TikHub reads a live TikTok or Instagram post: the video file and its current counts. */
+  tikhubKey: () => read("TIKHUB_API_KEY") ?? null,
 };

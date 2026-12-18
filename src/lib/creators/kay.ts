@@ -6,6 +6,7 @@ import type { CreatorRow } from "./roster";
 import { playbookFor, type OfferKind } from "./form";
 import { deriveCreatorOps, type ActionKind, type Funnel, type StatusDetail } from "./status";
 import { SEND, type BriefBody, type BriefTerms, type Handle, type SendStatus } from "./types";
+import { snapshotOf, type PostSnapshot } from "../tikhub/read-post";
 
 const C = schema.kayCampaigns;
 const B = schema.kayCampaignBriefs;
@@ -137,6 +138,8 @@ export type KayBoard = {
   /** The Creative Studio brief this campaign runs. Its creators and their videos show on the board. */
   brief: { id: string; title: string; hooks: string[]; usage: string; usageDays: number | null } | null;
   uploads: { id: string; creator: string; name: string; status: string }[];
+  /** Every creator assigned to the campaign, and the live post — its video and last read counts — when they posted one. */
+  posts: { id: string; postId: string | null; creator: string; handle: string; url: string | null; stat: PostSnapshot | null }[];
 };
 
 const followers = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, "")}K` : String(n));
@@ -163,7 +166,7 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
     payStatus: Pay.status, payAmount: Pay.amount,
   }).from(P).innerJoin(I, eq(I.id, P.influencerId)).leftJoin(D, eq(D.campaignInfluencerId, P.id)).leftJoin(S, eq(S.campaignInfluencerId, P.id)).leftJoin(Pay, eq(Pay.campaignInfluencerId, P.id)).where(eq(P.campaignId, id));
   const ids = people.map((p) => p.id);
-  const posts = ids.length ? await db.select({ ci: Post.campaignInfluencerId, status: Post.status, deadline: Post.deadline }).from(Post).where(inArray(Post.campaignInfluencerId, ids)) : [];
+  const posts = ids.length ? await db.select({ id: Post.id, ci: Post.campaignInfluencerId, status: Post.status, deadline: Post.deadline, url: Post.postUrl, snapshot: Post.engagementSnapshot }).from(Post).where(inArray(Post.campaignInfluencerId, ids)) : [];
   const mail = ids.length ? await db.select({
     ci: Thread.campaignInfluencerId, direction: M.direction, at: M.receivedAt,
     body: sql<string>`case when ${M.direction} = 'inbound' then left(${M.bodyText}, 2000) else '' end`,
@@ -221,6 +224,12 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
     }),
     brief: studio?.brief ?? null,
     uploads: studio?.uploads ?? [],
+    posts: people.flatMap((p) => {
+      const mine = posts.filter((post) => post.ci === p.id && post.url);
+      const who = { creator: p.name || p.handle, handle: `@${p.handle}` };
+      if (!mine.length) return [{ id: p.id, postId: null, ...who, url: null, stat: null }];
+      return mine.map((post) => ({ id: post.id, postId: post.id, ...who, url: post.url, stat: snapshotOf(post.snapshot) }));
+    }),
   };
 }
 
