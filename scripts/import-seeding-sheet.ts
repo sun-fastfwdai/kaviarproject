@@ -166,10 +166,19 @@ const CR = schema.creators;
 const Brand = schema.brands;
 const Member = schema.members;
 
-async function brandId() {
-  const rows = await db.select({ id: Brand.id, name: Brand.name, slug: Brand.slug }).from(Brand).where(sql`${Brand.deletedAt} is null and (${Brand.name} ilike '%raume%' or ${Brand.slug} ilike '%raume%')`);
-  if (rows.length !== 1) throw new Error(rows.length ? `More than one Raume brand: ${rows.map((r) => r.slug).join(", ")}` : "No Raume brand.");
-  return rows[0];
+/** The brand named in the sheet. If that database does not have the brand yet, open one the same way a new brand is created. */
+async function brandForSheet(campaign: string) {
+  const name = campaign.split(/\s+x\s+/i)[0]?.trim() || campaign;
+  const needle = name.toLowerCase();
+  const rows = await db.select({ id: Brand.id, name: Brand.name, slug: Brand.slug }).from(Brand).where(sql`${Brand.deletedAt} is null and (${Brand.name} ilike ${"%" + needle + "%"} or ${Brand.slug} ilike ${"%" + needle + "%"})`);
+  if (rows.length > 1) throw new Error(`More than one brand matches ${name}: ${rows.map((r) => r.slug).join(", ")}`);
+  if (rows.length === 1) return rows[0];
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "brand";
+  const [made] = await db.insert(Brand).values({ name, slug }).onConflictDoNothing({ target: Brand.slug }).returning({ id: Brand.id, name: Brand.name, slug: Brand.slug });
+  if (made) return made;
+  const [have] = await db.select({ id: Brand.id, name: Brand.name, slug: Brand.slug }).from(Brand).where(eq(Brand.slug, slug)).limit(1);
+  if (!have) throw new Error(`The brand ${name} could not be created.`);
+  return have;
 }
 
 async function memberId() {
@@ -240,9 +249,9 @@ async function keepUrls(brand: string, person: string, urls: string[]) {
 async function main() {
   const { rows, product, gifted } = readSheet(file);
   if (!rows.length) throw new Error("The sheet has no creators.");
-  const brand = await brandId();
-  const owner = await memberId();
   const name = campaignName(file);
+  const brand = await brandForSheet(name);
+  const owner = await memberId();
   const campaign = await campaignFor(brand.id, owner, name, product, gifted);
   console.log(`${campaign.created ? "created" : "reused"} campaign ${name} on ${brand.name} (${brand.slug})`);
   let assigned = 0, posted = 0;
