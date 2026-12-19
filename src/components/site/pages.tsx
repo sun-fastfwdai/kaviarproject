@@ -149,6 +149,7 @@ export function AmazonSellersPage({ lang }: { lang: Lang }) {
       <article className="v2-law" lang="en">
         <header>
           <h1 className="v2-big">Amazon sellers</h1>
+          <p>Kaviar is the product. The Amazon Selling Partner application is listed as “Kanco Store Manager”. When you authorize access, Amazon shows the name Kanco Store Manager.</p>
           <p>Kanco Store Manager connects your Amazon seller account to Kaviar, so your listings, pricing and inventory are managed in the same place as your ads and creator videos.</p>
           <p>Kanco Store Manager is built and operated by Fast Fwd AI, Inc. We are a software provider, not a reseller. We never buy or sell on your account.</p>
           <p>{OPERATOR}</p>
@@ -173,14 +174,14 @@ export function AmazonSellersPage({ lang }: { lang: Lang }) {
           <p>We do not share one seller’s data with another seller, and we do not use it to advertise Kaviar.</p>
         </LawPart>
         <LawPart id="pricing" title="Pricing">
-          <p>Kanco Store Manager is sold as a monthly subscription, quoted per seller account based on catalog size and order volume.</p>
+          <p>Kanco Store Manager is sold as a monthly subscription.</p>
           <ul>
-            <li>Starter — up to 500 SKUs</li>
-            <li>Growth — up to 5,000 SKUs</li>
-            <li>Custom — above 5,000 SKUs, or multiple marketplaces</li>
+            <li>Starter — $99 a month, up to 500 SKUs</li>
+            <li>Growth — $299 a month, up to 5,000 SKUs</li>
+            <li>Custom — price on request, above 5,000 SKUs or multiple marketplaces</li>
           </ul>
           <p>There is no charge from Kaviar for connecting your Amazon seller account. Amazon’s own selling fees and advertising spend are billed by Amazon, not by us.</p>
-          <p>For a quote, use the <Link href="/#contact" prefetch={false}>contact form</Link> or email <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a>.</p>
+          <p>For a Custom quote, use the <Link href="/#contact" prefetch={false}>contact form</Link> or email <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a>.</p>
         </LawPart>
         <LawPart id="support" title="Support">
           <p>Questions about Kanco Store Manager: use the <Link href="/#contact" prefetch={false}>contact form</Link> or email <a href="mailto:sun@fastfwdai.com">sun@fastfwdai.com</a>.</p>
