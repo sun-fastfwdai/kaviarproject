@@ -112,7 +112,7 @@ export type Dropship = {
   approvedBy?: string;
   events: DropshipEvent[];
 };
-export type Provider = "shopify" | "meta" | "google" | "tiktok"; // google: Search Console, read-only. tiktok: TikTok Shop.
+export type Provider = "shopify" | "meta" | "google" | "tiktok" | "amazon" | "amazon_ads"; // google: Search Console, read-only. tiktok: TikTok Shop. amazon: Selling Partner. amazon_ads: Amazon Ads.
 export type ConnectionStatus = "connected" | "choose_account" | "needs_reauth" | "disconnected" | "sample";
 
 export const connections = pgTable(

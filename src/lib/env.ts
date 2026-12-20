@@ -51,6 +51,22 @@ export const env = {
     redirectUri: read("TIKTOK_SHOP_OAUTH_REDIRECT_URI") ?? `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/tiktok/shop/callback`,
   }),
   tiktokShopConfigured: () => Boolean(read("TIKTOK_SHOP_APP_KEY") && read("TIKTOK_SHOP_APP_SECRET") && read("TIKTOK_SHOP_SERVICE_ID")),
+  /** Login with Amazon for the Selling Partner app. The redirect URI is the Allowed Return URL registered on that app. */
+  amazon: () => ({
+    clientId: need("AMAZON_LWA_CLIENT_ID"),
+    clientSecret: need("AMAZON_LWA_CLIENT_SECRET"),
+    appId: need("AMAZON_SP_API_APP_ID"),
+    redirectUri: read("AMAZON_OAUTH_REDIRECT_URI") ?? `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/amazon/callback`,
+    draft: read("AMAZON_SP_API_PUBLISHED") !== "1",
+  }),
+  amazonConfigured: () => Boolean(read("AMAZON_LWA_CLIENT_ID") && read("AMAZON_LWA_CLIENT_SECRET") && read("AMAZON_SP_API_APP_ID")),
+  /** Login with Amazon for the Ads API. The return URL is the one registered on that security profile. */
+  amazonAds: () => ({
+    clientId: read("AMAZON_ADS_CLIENT_ID") ?? need("AMAZON_LWA_CLIENT_ID"),
+    clientSecret: read("AMAZON_ADS_CLIENT_SECRET") ?? need("AMAZON_LWA_CLIENT_SECRET"),
+    redirectUri: read("AMAZON_ADS_REDIRECT_URI") ?? (process.env.VERCEL_ENV === "production" ? "https://kaviarproject.com/api/amazon/ads/callback" : `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/amazon/ads/callback`),
+  }),
+  amazonAdsConfigured: () => Boolean((read("AMAZON_ADS_CLIENT_ID") || read("AMAZON_LWA_CLIENT_ID")) && (read("AMAZON_ADS_CLIENT_SECRET") || read("AMAZON_LWA_CLIENT_SECRET"))),
   aiConfigured: () => Boolean(read("ANTHROPIC_API_KEY")),
   // Higgsfield Cloud API key: "<key id>:<key secret>" (or the two halves in HIGGSFIELD_API_KEY_ID / _SECRET).
   higgsfield: () => read("HIGGSFIELD_API") ?? (read("HIGGSFIELD_API_KEY_ID") && read("HIGGSFIELD_API_KEY_SECRET") ? `${read("HIGGSFIELD_API_KEY_ID")}:${read("HIGGSFIELD_API_KEY_SECRET")}` : null),

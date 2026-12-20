@@ -21,7 +21,7 @@ export default async function NewCampaignPage({ params, searchParams }: PageProp
   const asked = sp.ads === "meta" || sp.ads === "amazon" || sp.ads === "tiktok" ? sp.ads : null;
   const brand = await getBrand(slug), conns = await getConnections(brand.id), base = `/brands/${slug}`;
   const live = (status?: string) => status === "connected" || status === "sample";
-  const connected = { meta: live(conns.meta?.status), amazon: false, tiktok: false };
+  const connected = { meta: live(conns.meta?.status), amazon: live(conns.amazonAds?.status), tiktok: false };
   const ads = asked && connected[asked] ? asked : (["meta", "amazon", "tiktok"] as const).find((id) => connected[id]) ?? null;
   const A = schema.brandAssets;
   const [plans, gallery, people] = await Promise.all([getPlans({ id: brand.id, currency: brand.currency ?? null, timezone: brand.timezone }), adStylesFor(brand.id),

@@ -36,7 +36,7 @@ export function AdNets({ slug, connected, value, onChange }: {
         );
         const box = { minHeight: 52, padding: "6px 14px 6px 8px", borderRadius: 12, background: picked ? "var(--tray)" : "#fff", boxShadow: picked ? "inset 0 0 0 1px var(--ink)" : "0 0 0 1px var(--line)", opacity: on || !onChange ? 1 : 0.55, textAlign: "left" as const };
         if (onChange) return <button key={n.id} type="button" role="radio" aria-checked={picked} disabled={!on} onClick={() => onChange(n.id)} className="row g8" style={{ ...box, cursor: on ? "pointer" : "not-allowed" }}>{body}</button>;
-        if (!on) return <Link key={n.id} href={`/brands/${slug}/integrations`} className="row g8" style={box}>{body}</Link>;
+        if (!on) return <Link key={n.id} href={n.id === "amazon" ? `/api/amazon/ads/connect?brand=${encodeURIComponent(slug)}&from=admin` : `/brands/${slug}/integrations`} className="row g8" style={box}>{body}</Link>;
         return <span key={n.id} className="row g8" style={box}>{body}</span>;
       })}
     </div>

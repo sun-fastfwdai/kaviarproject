@@ -309,7 +309,7 @@ export async function createOwnPlan(slug: string, v: { name: string; product: st
   if (ads) {
     const conns = await getConnections(brand.id);
     const live = (status?: string) => status === "connected" || status === "sample";
-    const ok = ads === "meta" && live(conns.meta?.status);
+    const ok = (ads === "meta" && live(conns.meta?.status)) || (ads === "amazon" && live(conns.amazonAds?.status));
     if (!ok) return { error: "Connect that ad account first." };
   }
   const name = v.name.trim().slice(0, 80) || `${product.title} · ${who.label.split(" · ")[0]}`;

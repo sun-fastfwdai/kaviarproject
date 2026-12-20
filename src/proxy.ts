@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { teamDoor } from "@/lib/door";
 
-const PUBLIC = [/^\/$/, /^\/ko(\/|$)/, /^\/for\//, /^\/(ugc|online-retail|robots\.txt|sitemap\.xml)$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/agency\/(login|join)(\/|$)/, /^\/creator\/(login|join)(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//, /^\/api\/mail\/gmail-push$/, /^\/api\/auth\/oauth\/google(\/|$)/, /^\/api\/access\/approve$/];
+const PUBLIC = [/^\/$/, /^\/ko(\/|$)/, /^\/for\//, /^\/(ugc|online-retail|robots\.txt|sitemap\.xml)$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/agency\/(login|join)(\/|$)/, /^\/creator\/(login|join)(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//, /^\/api\/mail\/gmail-push$/, /^\/api\/auth\/oauth\/google(\/|$)/, /^\/api\/access\/approve$/, /^\/api\/amazon\/(callback|login|connect)$/, /^\/api\/amazon\/ads\/(callback|connect)$/];
 
 /** Optimistic gate only: real checks happen next to the data (requireMember). */
 export function proxy(req: NextRequest) {
