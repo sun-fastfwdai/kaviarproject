@@ -62,11 +62,11 @@ export const env = {
   amazonConfigured: () => Boolean(read("AMAZON_LWA_CLIENT_ID") && read("AMAZON_LWA_CLIENT_SECRET") && read("AMAZON_SP_API_APP_ID")),
   /** Login with Amazon for the Ads API. The return URL is the one registered on that security profile. */
   amazonAds: () => ({
-    clientId: read("AMAZON_ADS_CLIENT_ID") ?? need("AMAZON_LWA_CLIENT_ID"),
-    clientSecret: read("AMAZON_ADS_CLIENT_SECRET") ?? need("AMAZON_LWA_CLIENT_SECRET"),
+    clientId: need("AMAZON_ADS_CLIENT_ID"),
+    clientSecret: need("AMAZON_ADS_CLIENT_SECRET"),
     redirectUri: read("AMAZON_ADS_REDIRECT_URI") ?? (process.env.VERCEL_ENV === "production" ? "https://kaviarproject.com/api/amazon/ads/callback" : `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/amazon/ads/callback`),
   }),
-  amazonAdsConfigured: () => Boolean((read("AMAZON_ADS_CLIENT_ID") || read("AMAZON_LWA_CLIENT_ID")) && (read("AMAZON_ADS_CLIENT_SECRET") || read("AMAZON_LWA_CLIENT_SECRET"))),
+  amazonAdsConfigured: () => Boolean(read("AMAZON_ADS_CLIENT_ID") && read("AMAZON_ADS_CLIENT_SECRET")),
   aiConfigured: () => Boolean(read("ANTHROPIC_API_KEY")),
   // Higgsfield Cloud API key: "<key id>:<key secret>" (or the two halves in HIGGSFIELD_API_KEY_ID / _SECRET).
   higgsfield: () => read("HIGGSFIELD_API") ?? (read("HIGGSFIELD_API_KEY_ID") && read("HIGGSFIELD_API_KEY_SECRET") ? `${read("HIGGSFIELD_API_KEY_ID")}:${read("HIGGSFIELD_API_KEY_SECRET")}` : null),
