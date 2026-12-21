@@ -16,6 +16,17 @@ name: Deploy web
 #   VERCEL_PROJECT_ID
 #   VERCEL_PREVIEW_DOMAIN       host aliased to the preview deployment
 #   VERCEL_PRODUCTION_DOMAIN    optional; defaults to kaviarproject.vercel.app
+#
+# Preview also runs a live Gmail send/reply between sun@kaviarproject.com and
+# jlee@kaviarproject.com. Those two mailboxes must already be connected on the
+# staging database with send and read. Extra secrets for that job:
+#   DEV_DIRECT_DATABASE_URL
+#   DEV_TOKEN_ENCRYPTION_KEY
+#   DEV_FIELD_ENCRYPTION_KEY
+#   DEV_GOOGLE_CLIENT_ID / DEV_GOOGLE_CLIENT_SECRET
+#   DEV_SESSION_SECRET
+#   ANTHROPIC_API_KEY
+# Optional: OUTREACH_SIM_AS if the approving member is not sun@kaviarproject.com
 
 on:
   push:
@@ -42,6 +53,9 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    outputs:
+      env: ${{ steps.target.outputs.env }}
+      domain: ${{ steps.target.outputs.domain }}
     steps:
       - uses: actions/checkout@v4
 
@@ -139,3 +153,47 @@ jobs:
             echo "::error::https://$DOMAIN answered $code"
             exit 1
           fi
+
+  # Real Gmail between two inboxes we own. Does not use Vercel cron or Pub/Sub.
+  # Production never runs this.
+  outreach-sim:
+    needs: deploy
+    if: needs.deploy.outputs.env == 'preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.DEV_DIRECT_DATABASE_URL }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.DEV_TOKEN_ENCRYPTION_KEY }}
+      FIELD_ENCRYPTION_KEY: ${{ secrets.DEV_FIELD_ENCRYPTION_KEY }}
+      GOOGLE_CLIENT_ID: ${{ secrets.DEV_GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.DEV_GOOGLE_CLIENT_SECRET }}
+      SESSION_SECRET: ${{ secrets.DEV_SESSION_SECRET }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      APP_URL: https://${{ needs.deploy.outputs.domain }}
+      OUTREACH_TEST_RECIPIENTS_ONLY: "1"
+      OUTREACH_SIM_FROM: sun@kaviarproject.com
+      OUTREACH_SIM_TO: jlee@kaviarproject.com
+      OUTREACH_SIM_AS: ${{ secrets.OUTREACH_SIM_AS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Send and reply on staging Gmail
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "DEV_DIRECT_DATABASE_URL is empty"; exit 1; }
+          test -n "$TOKEN_ENCRYPTION_KEY" || { echo "DEV_TOKEN_ENCRYPTION_KEY is empty"; exit 1; }
+          test -n "$GOOGLE_CLIENT_ID" || { echo "DEV_GOOGLE_CLIENT_ID is empty"; exit 1; }
+          test -n "$ANTHROPIC_API_KEY" || { echo "ANTHROPIC_API_KEY is empty"; exit 1; }
+          test -n "$SESSION_SECRET" || { echo "DEV_SESSION_SECRET is empty"; exit 1; }
+          if [ -z "${OUTREACH_SIM_AS:-}" ]; then
+            OUTREACH_SIM_AS="$OUTREACH_SIM_FROM"
+            export OUTREACH_SIM_AS
+          fi
+          npm run outreach:sim -- --confirm-send

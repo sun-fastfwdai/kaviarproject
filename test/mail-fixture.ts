@@ -23,6 +23,9 @@ export function mailEnv() {
   process.env.GMAIL_PUSH_SECRET = "test-push-secret";
   process.env.SESSION_SECRET ??= "test-session-secret-not-a-real-session-secret";
   process.env.LOCAL_MAIL_DIR ??= mkdtempSync(join(tmpdir(), "kaviar-mail-"));
+  delete process.env.AXIOM_TOKEN;
+  delete process.env.AXIOM_DATASET;
+  delete process.env.AXIOM_URL;
 }
 
 /** Mail drain sends every due job, so these files must not run against the same database at once. */

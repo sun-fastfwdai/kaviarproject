@@ -8,6 +8,7 @@ import { syncMailbox } from "../mail/inbound";
 import { newMessageId, postGmail } from "../mail/mime";
 import { drainMailQueue } from "../mail/queue";
 import { fetchGmailThread, findByMessageId } from "../mail/read";
+import { isAllowedTestCreatorEmail, testRecipientsOnly } from "../mail/testRecipients";
 import { gmailAccess } from "../mail/tokens";
 import { runDraftAgent } from "./agent";
 import { confirmCampaignBrief } from "./form";
@@ -38,6 +39,9 @@ type Setup = { from: string; to: string; as: string };
 export async function simProblems(v: Setup): Promise<string[]> {
   const out: string[] = [], boxes = await db.select({ email: C.email, status: C.status, scope: C.scope }).from(C), emails = [v.from, v.to].map((e) => e.trim().toLowerCase());
   if (emails[0] === emails[1]) out.push("Use two different mailboxes.");
+  if (testRecipientsOnly() && !isAllowedTestCreatorEmail(emails[1])) {
+    out.push(`${emails[1]} is not an owned test inbox — use sun@kaviarproject.com or jlee@kaviarproject.com`);
+  }
   for (const e of emails) {
     const box = boxes.find((b) => b.email.toLowerCase() === e);
     if (!box) out.push(`${e} is not connected. Connect it under Mail.`);

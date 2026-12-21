@@ -3,6 +3,7 @@
   "crons": [
     { "path": "/api/cron/sync", "schedule": "7 * * * *" },
     { "path": "/api/cron/mail", "schedule": "*/10 * * * *" },
+    { "path": "/api/cron/ready", "schedule": "3-59/10 * * * *" },
     { "path": "/api/cron/ugc", "schedule": "5-59/10 * * * *" },
     { "path": "/api/cron/mail-watch", "schedule": "15 8 * * *" },
     { "path": "/api/cron/campaign-tick", "schedule": "30 9 * * *" }

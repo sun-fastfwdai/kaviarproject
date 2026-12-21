@@ -1,4 +1,5 @@
 import "server-only";
+import { ingestAxiom } from "../axiom";
 
 /**
  * Email that goes to people outside the team (creators), sent through Resend. With no key set nothing is sent and callers keep the
@@ -22,10 +23,18 @@ export async function sendMail(m: Mail): Promise<{ id: string } | { error: strin
       signal: AbortSignal.timeout(15_000),
     });
     const j = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!res.ok || !j.id) { console.error(`[mail] ${res.status} ${String(j.message ?? "").slice(0, 200)}`); return { error: String(j.message ?? `Email service answered ${res.status}`).slice(0, 200) }; }
+    if (!res.ok || !j.id) {
+      const detail = String(j.message ?? `Email service answered ${res.status}`).slice(0, 200);
+      console.error(`[mail] ${res.status} ${detail}`);
+      await ingestAxiom([{ kind: "resend", ok: false, httpStatus: res.status, detail }]);
+      return { error: detail };
+    }
+    await ingestAxiom([{ kind: "resend", ok: true, httpStatus: res.status }]);
     return { id: j.id };
   } catch (e) {
-    console.error("[mail]", (e as Error).message.slice(0, 200));
+    const detail = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+    console.error("[mail]", detail);
+    await ingestAxiom([{ kind: "resend", ok: false, detail: "The email service didn’t answer." }]);
     return { error: "The email service didn’t answer." };
   }
 }

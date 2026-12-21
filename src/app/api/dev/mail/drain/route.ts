@@ -5,6 +5,8 @@ import { runCampaignTick } from "@/lib/creators/tick";
 import { catchUpMailboxes, drainInboundJobs, recoverStalePushes } from "@/lib/mail/inbound";
 import { drainMailQueue } from "@/lib/mail/queue";
 import { withMailRun } from "@/lib/mail/events";
+import { publishMailStatus } from "@/lib/mail/axiom";
+import { mailStatus } from "@/lib/mail/status";
 
 /** Local stand-in for Vercel Cron. Closed unless LOCAL_INFRA is on. */
 export async function POST() {
@@ -24,5 +26,6 @@ export async function POST() {
     lookback: result.lookback,
     drafted: result.tick.drafted,
   }));
+  await publishMailStatus(await mailStatus()).catch(() => undefined);
   return NextResponse.json({ ok: true, ...result.report, inbound: result.inbound, caughtUp: result.caughtUp, lookback: result.lookback, portal: result.portal, tick: result.tick });
 }

@@ -5,7 +5,10 @@ describe("test recipients", () => {
   it("allows owned plus-aliases only", () => {
     expect(isAllowedTestCreatorEmail("si.choi85@gmail.com")).toBe(true);
     expect(isAllowedTestCreatorEmail("sungiledev+sim-1@gmail.com")).toBe(true);
+    expect(isAllowedTestCreatorEmail("sun@kaviarproject.com")).toBe(true);
+    expect(isAllowedTestCreatorEmail("jlee+accepted-run@kaviarproject.com")).toBe(true);
     expect(isAllowedTestCreatorEmail("creator@example.com")).toBe(false);
+    expect(isAllowedTestCreatorEmail("other@kaviarproject.com")).toBe(false);
   });
 
   it("is off unless the env flag is 1", () => {

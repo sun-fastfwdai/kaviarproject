@@ -5,9 +5,15 @@
  *   npm run outreach:sim -- --from brand@ours.com --to creator@ours.com --as you@ours.com [--only accepted,declined] [--confirm-send]
  */
 import { runSim, SCENARIOS, simProblems, type Scenario } from "../src/lib/creators/sim";
+import { STAGING_SIM_FROM, STAGING_SIM_TO } from "../src/lib/mail/testRecipients";
 
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i > 0 && !process.argv[i + 1]?.startsWith("--") ? process.argv[i + 1] ?? "" : ""; };
-const v = { from: arg("from"), to: arg("to"), as: arg("as") }, only = arg("only").split(",").map((s) => s.trim()).filter((s): s is Scenario => s in SCENARIOS);
+const pick = (flag: string, envName: string, fallback = "") => arg(flag) || (process.env[envName] ?? "").trim() || fallback;
+const v = {
+  from: pick("from", "OUTREACH_SIM_FROM", STAGING_SIM_FROM),
+  to: pick("to", "OUTREACH_SIM_TO", STAGING_SIM_TO),
+  as: pick("as", "OUTREACH_SIM_AS", STAGING_SIM_FROM),
+}, only = arg("only").split(",").map((s) => s.trim()).filter((s): s is Scenario => s in SCENARIOS);
 
 async function main(): Promise<number> {
   if (!v.from || !v.to || !v.as) {

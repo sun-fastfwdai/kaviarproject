@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
 import { signedByResend, takeResendEvent } from "@/lib/mail/resend-events";
+import { ingestAxiom } from "@/lib/axiom";
 
 /** Delivery news from our email service. Only messages it signed are read. */
 export async function POST(req: NextRequest) {
@@ -9,5 +10,8 @@ export async function POST(req: NextRequest) {
   let event: unknown = null;
   try { event = JSON.parse(body); } catch { /* not ours */ }
   if (!event || typeof event !== "object") return NextResponse.json({ error: "empty" }, { status: 400 });
-  return NextResponse.json({ ok: true, known: await takeResendEvent(event) });
+  const known = await takeResendEvent(event);
+  const type = "type" in event && typeof event.type === "string" ? event.type : "unknown";
+  await ingestAxiom([{ kind: "resend_event", ok: known, step: type }]);
+  return NextResponse.json({ ok: true, known });
 }

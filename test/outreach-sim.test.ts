@@ -20,6 +20,18 @@ describe("outreach:sim", () => {
     expect(await sim.simProblems(who)).toEqual([]);
     expect(w.gmail.sends).toHaveLength(0);
   });
+  it("in test-recipient mode, only owned inboxes may play the creator", async () => {
+    process.env.OUTREACH_TEST_RECIPIENTS_ONLY = "1";
+    try {
+      expect(await sim.simProblems(who)).toEqual(["creator@ours.example is not an owned test inbox — use sun@kaviarproject.com or jlee@kaviarproject.com"]);
+      expect(await sim.simProblems({ from: "sun@kaviarproject.com", to: "jlee@kaviarproject.com", as: who.as })).toEqual([
+        "sun@kaviarproject.com is not connected. Connect it under Mail.",
+        "jlee@kaviarproject.com is not connected. Connect it under Mail.",
+      ]);
+    } finally {
+      delete process.env.OUTREACH_TEST_RECIPIENTS_ONLY;
+    }
+  });
   it("runs all four conversations on a campaign of its own, twice", async () => {
     const other = await w.brand("Real brand");
     await w.mailbox("real@brand.example", [other.id]);
