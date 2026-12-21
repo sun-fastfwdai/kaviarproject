@@ -5,10 +5,11 @@ import { requireTeam } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { addBoard, createBrief, deleteBrief, getBrief, moveAd, remind, removeAd, removeBoard, reviewUpload, saveAd, sendBrief, setShipping, updateBrief, type Sent } from "@/lib/creators/data";
 import { copyAsAd, publishUgcAd, removeUgcAd } from "@/lib/creators/ugc";
-import { addInfluencer, assignableCampaigns, assignBrief, createKayCampaign, creatorIdsOnCampaign, deleteKayCampaign, launchKayCampaign, placeOnCampaign, saveKaySetup, startKayCampaign, type AssignableCampaign } from "@/lib/creators/kay";
+import { addInfluencer, assignableCampaigns, assignBrief, createKayCampaign, creatorIdsOnCampaign, deleteKayCampaign, launchKayCampaign, placeOnCampaign, saveKaySetup, setAgent, startKayCampaign, type AssignableCampaign } from "@/lib/creators/kay";
 import { openRegisteredSends, saveCampaignAgreements } from "@/lib/creators/agreements";
 import { queueCampaignReply } from "@/lib/mail/campaign";
-import { approveDraft, markDelivered, markPaid, savePostUrl, saveTracking } from "@/lib/creators/workflow";
+import { approveDraft, decideApplicant, discardDraft, markDelivered, markPaid, readDraft, savePostUrl, saveTracking } from "@/lib/creators/workflow";
+import { GATE, launchGate, tickGate, type GateRow } from "@/lib/creators/gate";
 import { confirmCampaignBrief, listCampaign, saveCampaignBrief, type OfferKind } from "@/lib/creators/form";
 import { writeBrief } from "@/lib/creators/brief";
 import { resetLogin } from "@/lib/creators/roster";
@@ -348,11 +349,51 @@ export async function listCampaignAction(slug: string, campaignId: string, on: b
 }
 
 /** Approve a staged email. The deal changes only at this moment, then the send queue takes it. */
-export async function approveDraftAction(slug: string, draftId: string): Promise<{ ok: true } | { error: string }> {
+export async function approveDraftAction(slug: string, draftId: string, edit: { subject: string; body: string }): Promise<{ ok: true } | { error: string }> {
   const { me, brand } = await ctx(slug);
-  const r = await approveDraft(brand.id, me.id, draftId);
+  const p = z.object({ subject: z.string().max(200), body: z.string().max(20_000) }).safeParse(edit);
+  if (!Id.safeParse(draftId).success || !p.success) return { error: "That email is no longer here." };
+  const r = await approveDraft(brand.id, me.id, draftId, p.data);
   if ("ok" in r) fresh(slug);
   return r;
+}
+
+const Id = z.string().uuid();
+/** The whole email, for the person about to approve it. */
+export async function readDraftAction(slug: string, draftId: string): Promise<Awaited<ReturnType<typeof readDraft>>> {
+  const { brand } = await ctx(slug);
+  return Id.safeParse(draftId).success ? readDraft(brand.id, draftId) : null;
+}
+export async function discardDraftAction(slug: string, draftId: string): Promise<{ ok: true } | { error: string }> {
+  const { me, brand } = await ctx(slug);
+  if (!Id.safeParse(draftId).success) return { error: "That email is no longer here." };
+  const r = await discardDraft(brand.id, me.id, draftId);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+/** The agent may write drafts on this campaign, or not. */
+export async function setAgentAction(slug: string, campaignId: string, on: boolean): Promise<{ error?: string }> {
+  const { brand } = await ctx(slug);
+  if (!Id.safeParse(campaignId).success || !(await setAgent(brand.id, campaignId, on === true))) return { error: "That campaign isn’t on this brand." };
+  fresh(slug);
+  return {};
+}
+/** Put someone who applied on the campaign, or turn them down. */
+export async function applicantAction(slug: string, personId: string, yes: boolean): Promise<{ ok: true } | { error: string }> {
+  const { brand } = await ctx(slug);
+  if (!Id.safeParse(personId).success) return { error: "That creator is not on this campaign." };
+  const r = await decideApplicant(brand.id, personId, yes === true);
+  if ("ok" in r) fresh(slug);
+  return r;
+}
+export async function gateAction(slug: string, campaignId: string): Promise<GateRow[]> {
+  const { brand } = await ctx(slug);
+  return Id.safeParse(campaignId).success ? (await launchGate(brand.id, campaignId)) ?? [] : [];
+}
+export async function tickGateAction(slug: string, campaignId: string, key: string, on: boolean): Promise<GateRow[]> {
+  const { me, brand } = await ctx(slug), k = z.enum(GATE).safeParse(key);
+  if (Id.safeParse(campaignId).success && k.success) await tickGate(brand.id, campaignId, k.data, on === true, me.id);
+  return gateAction(slug, campaignId);
 }
 
 export async function saveTrackingAction(slug: string, personId: string, carrier: string, tracking: string): Promise<{ ok: true } | { error: string }> {

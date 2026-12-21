@@ -7,7 +7,9 @@ import type { Brand } from "../queries/brands";
 import { defaultTerms, writeBrief } from "./brief";
 import { copyStored } from "./files";
 import { inviteLogin } from "./roster";
-import { post, type Posted } from "./email";
+import { letIn, post, type Posted } from "./email";
+import { recordSend } from "./events";
+import { toCampaign } from "./parcel";
 import { emailReady } from "../mail/resend";
 import { onAssignedCampaign } from "./assigned";
 import { previewXlsx } from "../brand/sheet-preview";
@@ -213,15 +215,18 @@ export type Sent = { name: string; email: string; password: string | null; sampl
  * Put creators on a brief and email each one. With email connected the invite carries a link to their sign-in, where a one-time code
  * is emailed to them; without it, the email is kept on the brief and the team gets a one-time password to pass on by hand.
  */
-export async function sendBrief(brand: Brand, briefId: string, creatorIds: string[]): Promise<Sent[]> {
+export async function sendBrief(brand: Pick<Brand, "id" | "name">, briefId: string, creatorIds: string[], quiet = false): Promise<Sent[]> {
   const [brief] = await db.select().from(BR).where(and(eq(BR.brandId, brand.id), eq(BR.id, briefId))).limit(1);
   if (!brief || !creatorIds.length) return [];
   const people = await db.select({ id: C.id, name: C.name, email: C.email, sample: C.isSample }).from(C).where(inArray(C.id, creatorIds));
   const out: Sent[] = [];
+  await letIn(people.map((p) => p.id)); // the team chose them: their code has to let them in
   for (const p of people) {
     if (p.sample) continue;
     const [made] = await db.insert(S).values({ briefId, creatorId: p.id, status: "sent", fee: brief.terms.fee, events: [{ at: now(), kind: "sent" }] }).onConflictDoNothing().returning({ id: S.id });
     if (!made) { out.push({ name: p.name, email: p.email, password: null, sample: p.sample, again: true, mail: "held" }); continue; }
+    await recordSend(made.id, "guideline_sent");
+    if (quiet) { out.push({ name: p.name, email: p.email, password: null, sample: p.sample, again: false, mail: "held" }); continue; } // another email already tells them
     const password = p.sample || emailReady() ? null : await inviteLogin(p.id);
     const mail = await post({
       creatorId: p.id, sendId: made.id, kind: "invite", to: p.email, subject: `${brand.name} has a paid brief for you: ${brief.title}`, button: "Open the brief",
@@ -259,6 +264,7 @@ export async function setShipping(brand: Brand, sendId: string, v: { status: Shi
   if (sent && was === "preparing") events.push({ at: now(), kind: "shipped", note: [next.carrier, next.tracking].filter(Boolean).join(" ") || undefined });
   if (v.status === "delivered" && was !== "delivered") events.push({ at: now(), kind: "delivered" });
   await db.update(S).set({ shipping: next, events, updatedAt: new Date() }).where(eq(S.id, sendId));
+  await toCampaign(sendId);
   if (v.status === "shipped" && was === "preparing") {
     const link = trackUrl(next.carrier, next.tracking);
     await post({ creatorId: s.cid, sendId, kind: "shipped", to: s.email, subject: `Your product is on its way: ${s.title}`, button: "See the brief",
@@ -341,6 +347,7 @@ export async function mySend(creatorId: string, sendId: string, opened = false):
     status = "opened"; events = [...events, { at: now(), kind: "opened" }];
     await db.update(S).set({ status, events, updatedAt: new Date() }).where(eq(S.id, sendId));
   }
+  if (opened) await recordSend(sendId, "guideline_read");
   const a = r.ad;
   return {
     sendId: r.sendId, status, fee: r.fee ?? r.terms.fee, title: r.title, brand: r.brand, brandId: r.brandId, body: r.body, terms: r.terms, events,
@@ -379,6 +386,7 @@ export async function received(creatorId: string, sendId: string): Promise<boole
   const [s] = await db.select({ events: S.events, shipping: S.shipping }).from(S).where(and(eq(S.id, sendId), eq(S.creatorId, creatorId))).limit(1);
   if (!s || s.shipping?.status !== "shipped") return false;
   await db.update(S).set({ shipping: { ...s.shipping, status: "delivered", deliveredAt: now() }, events: [...s.events, { at: now(), kind: "delivered", note: "Creator has it" }], updatedAt: new Date() }).where(eq(S.id, sendId));
+  await toCampaign(sendId);
   return true;
 }
 
@@ -410,6 +418,7 @@ export async function submit(creatorId: string, sendId: string, note: string): P
   const again = s.events.some((e) => e.kind === "submitted");
   if (note.trim()) { const first = ups.find((u) => u.slot >= 0 && u.status === "review"); if (first) await db.update(U).set({ note: note.trim().slice(0, 600) }).where(eq(U.id, first.id)); }
   await db.update(S).set({ status: "submitted", events: [...s.events, { at: now(), kind: again ? "resubmitted" : "submitted" }], updatedAt: new Date() }).where(eq(S.id, sendId));
+  await recordSend(sendId, "ugc_submitted");
   return { ok: true };
 }
 

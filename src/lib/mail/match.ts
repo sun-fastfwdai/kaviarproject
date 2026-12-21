@@ -1,5 +1,5 @@
-/** A letter reduced to the addresses we match on. */
-export type MailLetter = { from: string | null; to: string | null };
+/** A letter reduced to the addresses we match on. `failed` is the address a bounce is about. */
+export type MailLetter = { from: string | null; to: string | null; failed?: string | null };
 
 export type KnownThread = { gmailThreadId: string; campaignInfluencerId: string };
 export type Recipient = { campaignInfluencerId: string; email: string };
@@ -24,6 +24,18 @@ export function ourAddressSet(emails: Iterable<string>): ReadonlySet<string> {
 }
 
 /**
+ * Our addresses, seen from one mailbox. An address we wrote to as a creator is that creator here, even when it is also one of our own
+ * mailboxes: that is how two of our mailboxes can play both sides of a test.
+ */
+export function oursFrom(mailbox: string, all: ReadonlySet<string>, recipients: Iterable<string>): ReadonlySet<string> {
+  const set = new Set(all), self = mailbox.trim().toLowerCase();
+  // Mail to "name+anything@" lands in "name@", and is answered from there.
+  for (const r of recipients) { const to = r.trim().toLowerCase(); set.delete(to); set.delete(to.replace(/\+[^@]*@/, "@")); }
+  set.add(self);
+  return set;
+}
+
+/**
  * Which creator a Gmail thread belongs to.
  * A thread we already stored wins, even if they replied from a new address.
  * Otherwise the From, then the To, has to be a creator on the campaign.
@@ -40,7 +52,7 @@ export function matchThreadToCreator(
 
   const recipientByEmail = new Map(recipients.map((r) => [r.email.toLowerCase(), r.campaignInfluencerId]));
   for (const message of messages) {
-    for (const raw of [message.from, message.to]) {
+    for (const raw of [message.from, message.to, message.failed ?? null]) {
       const addr = parseMailboxAddress(raw)?.toLowerCase();
       if (!addr || ourAddresses.has(addr)) continue;
       const campaignInfluencerId = recipientByEmail.get(addr);

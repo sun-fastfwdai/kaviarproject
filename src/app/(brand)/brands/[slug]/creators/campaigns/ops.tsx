@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { approveDraftAction, markDeliveredAction, markPaidAction, savePostAction, saveTrackingAction } from "../actions";
+import { markDeliveredAction, markPaidAction, savePostAction, saveTrackingAction } from "../actions";
 
 function useRun(act: () => Promise<{ ok: true } | { error: string }>) {
   const [error, setError] = useState<string | null>(null);
@@ -17,19 +17,8 @@ function useRun(act: () => Promise<{ ok: true } | { error: string }>) {
   return { error, done, pending, run };
 }
 
-export function ApproveButton({ slug, draftId }: { slug: string; draftId: string }) {
-  const { error, done, pending, run } = useRun(() => approveDraftAction(slug, draftId));
-  if (done) return <span className="xs i2">Queued to send</span>;
-  return (
-    <span className="col g4" style={{ alignItems: "flex-end" }}>
-      <button type="button" className="btn sm" disabled={pending} onClick={run}>{pending ? "Approving…" : "Approve"}</button>
-      {error && <span className="xs" style={{ color: "var(--red, #9b3a3a)" }}>{error}</span>}
-    </span>
-  );
-}
-
 /** Tracking, delivery, the live post, and payment. Each write is the row the board reads. */
-export function OpsForms({ slug, personId, action, funnel }: { slug: string; personId: string; action: string | null; funnel: string }) {
+export function OpsForms({ slug, personId, action, funnel, address }: { slug: string; personId: string; action: string | null; funnel: string; address: string | null }) {
   const [carrier, setCarrier] = useState("");
   const [tracking, setTracking] = useState("");
   const [url, setUrl] = useState("");
@@ -40,6 +29,7 @@ export function OpsForms({ slug, personId, action, funnel }: { slug: string; per
   if (action === "ship") {
     return (
       <form className="col g8" onSubmit={(e) => { e.preventDefault(); ship.run(); }}>
+        <span className="col g4"><span className="label">Ship to</span><span className="sm" style={{ whiteSpace: "pre-wrap" }}>{address ?? "No address yet"}</span></span>
         <span className="row g8">
           <label className="col g6 fill"><span className="label">Carrier</span><div className="input"><input value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="UPS" maxLength={40} /></div></label>
           <label className="col g6 fill"><span className="label">Tracking</span><div className="input"><input value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder="1Z…" maxLength={80} required /></div></label>

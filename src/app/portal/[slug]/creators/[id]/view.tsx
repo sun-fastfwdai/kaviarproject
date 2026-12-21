@@ -1,23 +1,24 @@
 "use client";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import type { BrandCampaignShown } from "@/lib/creators/brand-view";
 import { VideoLibrary, type LivePost } from "@/app/(brand)/brands/[slug]/creators/campaigns/[id]/posts";
-import { refreshPortalPosts } from "../../actions";
-import { STAGES } from "@/lib/creators/types";
+import type { BrandParcel } from "@/lib/creators/parcel";
+import { refreshPortalPosts, saveParcelAddress } from "../../actions";
+import { SHIP, STAGES, trackUrl } from "@/lib/creators/types";
 
-type Tab = "content" | "ads";
+type Tab = "content" | "shipping" | "ads";
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: iso.length === 10 ? "UTC" : undefined });
 type Playing = { src: string; title: string; sub: string; mime: string; download?: string; href?: string; cover?: string | null };
 
 /** One creator campaign as the brand sees it: progress as numbers, the posted videos and the published ads. Who the creators are stays internal. */
-export function CampaignView({ slug, c, posts, tab: tab0 }: { slug: string; c: BrandCampaignShown; posts: LivePost[]; tab: Tab }) {
+export function CampaignView({ slug, c, posts, parcels, tab: tab0 }: { slug: string; c: BrandCampaignShown; posts: LivePost[]; parcels: BrandParcel[] | null; tab: Tab }) {
   const [tab, setTab] = useState<Tab>(tab0);
   const [play, setPlay] = useState<Playing | null>(null);
   const st = STAGES.find((s) => s.key === c.stage)!;
-  const tabs: [Tab, string][] = [["content", "Content"], ["ads", "Ads"]];
+  const tabs: [Tab, string][] = [["content", "Content"], ...(parcels ? [["shipping", "Shipping"] as [Tab, string]] : []), ["ads", "Ads"]];
   const g = c.progress;
   const stats = ([["Creators", g.creators], ["Signed", g.signed], ...(g.delivered != null ? [["Product delivered", g.delivered]] : []), ["Videos approved", g.approved], ["Posted", g.posted]] as [string, number][]);
   return (
@@ -40,6 +41,8 @@ export function CampaignView({ slug, c, posts, tab: tab0 }: { slug: string; c: B
           </div>
 
           {tab === "content" && <VideoLibrary posts={posts} anonymous onRefresh={(ids) => refreshPortalPosts(slug, ids)} />}
+
+          {tab === "shipping" && parcels && <Parcels slug={slug} rows={parcels} />}
 
           {tab === "ads" && (!c.published.length ? <Empty text="No ads yet" /> : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 14 }}>
@@ -70,3 +73,41 @@ export function CampaignView({ slug, c, posts, tab: tab0 }: { slug: string; c: B
 }
 
 const Empty = ({ text }: { text: string }) => <div className="card col" style={{ padding: "48px 16px", alignItems: "center" }}><span className="sm i2">{text}</span></div>;
+
+/** Where each creator's product goes. The brand can correct an address until the parcel leaves. Creators are numbers here, never names. */
+function Parcels({ slug, rows }: { slug: string; rows: BrandParcel[] }) {
+  const [edit, setEdit] = useState<BrandParcel | null>(null);
+  if (!rows.length) return <Empty text="No addresses yet" />;
+  return (
+    <div className="card col" style={{ overflow: "hidden" }}>
+      {rows.map((r, i) => {
+        const s = SHIP[r.status], track = trackUrl(r.carrier, r.tracking);
+        return (
+          <div key={r.id} className="row g16" style={{ padding: "12px 16px", borderTop: i ? "1px solid var(--line)" : undefined, flexWrap: "wrap", alignItems: "flex-start" }}>
+            <span className="sm w5 i1" style={{ width: 96, flexShrink: 0 }}>{r.label}</span>
+            <span className={`sm fill ${r.address ? "i2" : "i3"}`} style={{ minWidth: 200, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.address ?? "No address yet"}</span>
+            <span className="row g10">
+              {r.tracking && (track ? <a className="sm" href={track} target="_blank" rel="noreferrer">{r.tracking}</a> : <span className="sm i3">{r.tracking}</span>)}
+              <span className={`pill ${s.tone}`}>{s.label}</span>
+              {!r.locked && <button type="button" className="btn sm" onClick={() => setEdit(r)}>{r.address ? "Edit" : "Add"}</button>}
+            </span>
+          </div>);
+      })}
+      {edit && <AddressModal slug={slug} parcel={edit} onClose={() => setEdit(null)} />}
+    </div>
+  );
+}
+
+function AddressModal({ slug, parcel, onClose }: { slug: string; parcel: BrandParcel; onClose: () => void }) {
+  const [text, setText] = useState(parcel.address ?? ""), [err, setErr] = useState<string | null>(null), [busy, start] = useTransition();
+  const save = () => start(async () => { setErr(null); const r = await saveParcelAddress(slug, parcel.id, text); if (r.error) setErr(r.error); else onClose(); });
+  return (
+    <Modal icon={<Icon name="box" size={16} />} title={`Ship to ${parcel.label}`} onClose={onClose} width={460}
+      footer={<><span className="fill" /><button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button><button type="button" className="btn dark" disabled={busy || text.trim().length < 8 || text.trim() === (parcel.address ?? "")} onClick={save}>{busy ? "Saving…" : "Save"}</button></>}>
+      <div className="col g12">
+        <label className="col g6"><span className="label">Address</span><textarea className="input" rows={4} maxLength={400} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Street, city, postal code, country" style={{ padding: "10px 12px", lineHeight: "20px", height: "auto", resize: "vertical" }} /></label>
+        {err && <div className="notice red" role="alert">{err}</div>}
+      </div>
+    </Modal>
+  );
+}

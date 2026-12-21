@@ -3,13 +3,19 @@ import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { MAILBOX_DAILY_CAP } from "./data";
 import { brandDay } from "./day";
-import { isGmailRateLimit, newMessageId, postGmail, stripRe } from "./mime";
+import { isGmailRateLimit, newMessageId, postGmail, stripRe, UnsureSendError } from "./mime";
 import { gmailAccess } from "./tokens";
+import { fetchGmailThread, findSentTo } from "./read";
+import { gmailCanRead } from "./gmail";
+import { optedOut, stopLine, stopPostUrl } from "./optout";
+import { env } from "../env";
+import { byAgent, record } from "../creators/events";
 import { firstTouchHasForm, replyFormUrl } from "../creators/form";
 
 const CREATOR_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const GMAIL_RATE_WAIT_MS = 70_000;
 const STALE_SENDING_MS = 2 * 60_000;
+const MAX_TRIES = 4;
 
 const D = schema.outreachDrafts;
 const J = schema.outreachSendJobs;
@@ -64,6 +70,8 @@ export async function enqueueOutreach(v: {
   if (!row) return { error: "That creator is not on a campaign." };
   if (!row.email) return { error: "This creator has no email address." };
   if (row.agreement === "unsubscribed" || row.agreement === "declined") return { error: "This creator is not taking mail." };
+  const off = await optedOut(row.email);
+  if (off) return { error: off === "bounced" ? "Mail to this address bounces." : "This creator asked us to stop." };
   const [box] = await db.select({ id: P.emailConnectionId }).from(P).innerJoin(C, eq(C.id, P.emailConnectionId)).where(and(eq(P.brandId, row.brandId), eq(C.status, "connected"))).limit(1);
   if (!box) return { error: "Assign a Gmail address to this brand before sending." };
   const now = new Date();
@@ -109,21 +117,34 @@ async function recentCold(connectionId: string, since: Date): Promise<number> {
   return row?.n ?? 0;
 }
 
+/** It didn't go. It returns to the emails waiting for a person, with the reason, instead of disappearing. */
+async function giveBack(jobId: string, draftId: string, why: string) {
+  await db.update(J).set({ status: "failed", lastError: why.slice(0, 500), updatedAt: new Date() }).where(eq(J.id, jobId));
+  await db.update(D).set({ status: "pending_approval", approvedAt: null, approvedBy: null, updatedAt: new Date() }).where(and(eq(D.id, draftId), eq(D.status, "queued")));
+}
+
+/** The last look before Gmail: a stop that came in after the job was queued still counts, and so does the approval. */
+class NotSent extends Error {}
+
 async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "rate"> {
   const [job] = await db.select().from(J).where(eq(J.id, jobId)).limit(1);
   const [draft] = job ? await db.select().from(D).where(eq(D.id, job.draftId)).limit(1) : [];
   if (!job || !draft) throw new Error("Draft no longer exists");
+  if (!draft.approvedAt || draft.status !== "queued") throw new NotSent(draft.approvedAt ? "This email was taken back" : "Nobody approved this email");
   const [person] = await db.select({
     email: I.email, influencerId: I.id, brandName: B.name,
   }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(B, eq(B.id, Camp.brandId)).where(eq(CI.id, draft.campaignInfluencerId)).limit(1);
   if (!person?.email) throw new Error("Creator has no email address");
   const to = person.email.trim().toLowerCase();
+  if (await optedOut(to)) throw new NotSent("This address asked us to stop, or does not exist");
   const [thread] = await db.select().from(T).where(eq(T.campaignInfluencerId, draft.campaignInfluencerId)).limit(1);
   const [assigned] = await db.select().from(A).where(and(eq(A.brandId, job.brandId), eq(A.creatorEmail, to))).limit(1);
   const day = brandDay(new Date(), (await db.select({ timezone: B.timezone }).from(B).where(eq(B.id, job.brandId)).limit(1))[0]?.timezone);
   const boxes = await boxesFor(job.brandId, day.start);
-  const stuck = assigned ? boxes.find((b) => b.id === assigned.emailConnectionId) ?? null : null;
-  if (assigned && !stuck) throw new Error("The mailbox that already wrote this creator can no longer send");
+  // The conversation's own mailbox first: a creator who gave a new address on the sign-up form keeps their thread.
+  const pin = thread?.gmailThreadId ? thread.emailConnectionId ?? assigned?.emailConnectionId : assigned?.emailConnectionId;
+  const stuck = pin ? boxes.find((b) => b.id === pin) ?? null : null;
+  if (pin && !stuck) throw new Error("The mailbox that already wrote this creator can no longer send");
   const box = stuck ?? pickBox(boxes);
   if (!box) throw new Error("No Gmail address is assigned to this brand");
   const prior = thread ? await db.select({ rfc: M.rfcMessageId, subject: M.subject }).from(M).where(eq(M.threadId, thread.id)).orderBy(asc(M.receivedAt)) : [];
@@ -132,38 +153,89 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const subject = join ? `Re: ${stripRe(canonical || draft.subject)}` : draft.subject;
   if (kind === "first_touch" && firstTouchHasForm(draft.body)) throw new Error("The first email cannot include the signup form.");
   const formUrl = kind === "reply" ? await replyFormUrl(draft.campaignInfluencerId) : null;
-  const text = formUrl && !firstTouchHasForm(draft.body) ? `${draft.body.trim()}\n\n${formUrl}` : draft.body;
+  const words = formUrl && !firstTouchHasForm(draft.body) ? `${draft.body.trim()}\n\n${formUrl}` : draft.body.trim();
+  const text = kind === "first_touch" ? `${words}\n\n${stopLine(draft.campaignInfluencerId, env.postalAddress())}` : words;
   const refs = prior.map((m) => m.rfc).filter((id): id is string => Boolean(id));
   const rfc = newMessageId();
   const live = await gmailAccess(box.id);
   const sent = await postGmail({
     accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text, messageId: rfc,
+    stopUrl: stopPostUrl(draft.campaignInfluencerId),
     threadId: join ? thread?.gmailThreadId : null, inReplyTo: join ? refs.at(-1) ?? null : null, references: join ? refs : undefined,
   });
+  // It has left. Everything about it is written down together, or not at all: half of it would send the email twice.
   const now = new Date();
-  const [savedThread] = thread
-    ? await db.update(T).set({ gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).where(eq(T.id, thread.id)).returning({ id: T.id })
-    : await db.insert(T).values({ campaignInfluencerId: draft.campaignInfluencerId, gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).returning({ id: T.id });
-  await db.insert(M).values({
-    threadId: savedThread.id, direction: "outbound", intent: kind, gmailMessageId: sent.id, rfcMessageId: rfc,
-    fromAddr: live.email, toAddr: to, subject, bodyText: text, emailConnectionId: box.id, receivedAt: now,
-  });
-  await db.update(CI).set({
-    contactStatus: sql`case when ${CI.contactStatus} in ('not_contacted', 'contacted') then 'contacted' else ${CI.contactStatus} end`,
-    lastContactedAt: now, updatedAt: now,
-  }).where(eq(CI.id, draft.campaignInfluencerId));
-  if (assigned) await db.update(A).set({ lastSentAt: now, emailConnectionId: box.id }).where(eq(A.id, assigned.id));
-  else await db.insert(A).values({ brandId: job.brandId, creatorEmail: to, influencerId: person.influencerId, emailConnectionId: box.id, lastSentAt: now });
-  if (kind === "first_touch") await db.update(C).set({ lastSentAt: now, updatedAt: now }).where(eq(C.id, box.id));
-  await db.update(D).set({ status: "sent", sentAt: now, gmailMessageId: sent.id, updatedAt: now }).where(eq(D.id, draft.id));
+  await db.transaction(async (tx) => {
+    const [savedThread] = thread
+      ? await tx.update(T).set({ gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).where(eq(T.id, thread.id)).returning({ id: T.id })
+      : await tx.insert(T).values({ campaignInfluencerId: draft.campaignInfluencerId, gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).returning({ id: T.id });
+    await tx.insert(M).values({
+      threadId: savedThread.id, direction: "outbound", intent: kind, gmailMessageId: sent.id, rfcMessageId: rfc,
+      fromAddr: live.email, toAddr: to, subject, bodyText: text, emailConnectionId: box.id, receivedAt: now,
+    });
+    await tx.update(CI).set({
+      contactStatus: sql`case when ${CI.contactStatus} in ('not_contacted', 'contacted') then 'contacted' else ${CI.contactStatus} end`,
+      lastContactedAt: now, updatedAt: now,
+    }).where(eq(CI.id, draft.campaignInfluencerId));
+    if (assigned) await tx.update(A).set({ lastSentAt: now, emailConnectionId: box.id }).where(eq(A.id, assigned.id));
+    else await tx.insert(A).values({ brandId: job.brandId, creatorEmail: to, influencerId: person.influencerId, emailConnectionId: box.id, lastSentAt: now });
+    if (kind === "first_touch") await tx.update(C).set({ lastSentAt: now, updatedAt: now }).where(eq(C.id, box.id));
+    await tx.update(D).set({ status: "sent", sentAt: now, gmailMessageId: sent.id, updatedAt: now }).where(eq(D.id, draft.id));
+    if (formUrl) await tx.update(Deal).set({ formSentAt: sql`coalesce(${Deal.formSentAt}, ${now.toISOString()}::timestamptz)`, updatedAt: now }).where(eq(Deal.campaignInfluencerId, draft.campaignInfluencerId));
+  }).catch((e: Error) => { throw new UnsureSendError(e.message); });
+  await record({ kind: "sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { kind, approvedBy: draft.approvedBy } });
+  if (await byAgent(draft.id)) await record({ kind: "agent_sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { approvedBy: draft.approvedBy } });
   return "sent";
 }
 
-async function drainKind(kind: Kind): Promise<MailQueueReport> {
+/**
+ * A job left at "sending" was cut off mid-send, and Gmail may have taken the mail before the server stopped. The mailbox's own Sent mail
+ * answers that: found there, it is kept as sent; not there, it goes back in the queue. A mailbox we can't read is never guessed at.
+ */
+async function settleStale(kind: Kind, before: Date, only?: string): Promise<void> {
+  const stale = await db.select().from(J).where(and(eq(J.kind, kind), eq(J.status, "sending"), lt(J.updatedAt, before), only ? eq(J.campaignId, only) : undefined)).limit(20);
+  for (const job of stale) {
+    const back = () => db.update(J).set({ status: "queued", updatedAt: new Date() }).where(and(eq(J.id, job.id), eq(J.status, "sending")));
+    const [draft] = await db.select().from(D).where(eq(D.id, job.draftId)).limit(1);
+    if (!draft) { await back(); continue; }
+    if (draft.status === "sent") { await db.update(J).set({ status: "sent", updatedAt: new Date() }).where(eq(J.id, job.id)); continue; }
+    const [who] = await db.select({ email: I.email }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).where(eq(CI.id, draft.campaignInfluencerId)).limit(1);
+    const to = who?.email?.trim().toLowerCase();
+    if (!to) { await back(); continue; }
+    const boxes = await db.select({ id: C.id, scope: C.scope }).from(P).innerJoin(C, eq(C.id, P.emailConnectionId)).where(and(eq(P.brandId, job.brandId), eq(C.status, "connected")));
+    try {
+      let found: { box: string; thread: string; id: string; rfc: string | null; at: Date; from: string | null; subject: string | null; body: string } | null = null;
+      for (const box of boxes) {
+        if (!gmailCanRead(box.scope)) throw new Error("This mailbox can’t be read");
+        const live = await gmailAccess(box.id);
+        for (const thread of await findSentTo(live.token, to, new Date(job.updatedAt.getTime() - 60_000))) {
+          const ours = (await fetchGmailThread(live.token, thread)).filter((l) => l.from === live.email.toLowerCase() && l.to === to && l.internalDate.getTime() >= job.updatedAt.getTime() - 60_000);
+          for (const l of ours) if (!(await db.select({ id: M.id }).from(M).where(eq(M.gmailMessageId, l.id)).limit(1)).length) found = { box: box.id, thread, id: l.id, rfc: l.rfcMessageId, at: l.internalDate, from: l.from, subject: l.subject, body: l.bodyText };
+        }
+      }
+      if (!found) { if (job.attempts >= MAX_TRIES) await giveBack(job.id, draft.id, "Gmail isn’t answering. Try again later."); else await back(); continue; }
+      await db.insert(T).values({ campaignInfluencerId: draft.campaignInfluencerId, gmailThreadId: found.thread, emailConnectionId: found.box, lastMessageAt: found.at }).onConflictDoUpdate({ target: T.campaignInfluencerId, set: { gmailThreadId: found.thread, emailConnectionId: found.box, lastMessageAt: found.at } });
+      const [thread] = await db.select({ id: T.id }).from(T).where(eq(T.campaignInfluencerId, draft.campaignInfluencerId)).limit(1);
+      await db.insert(M).values({ threadId: thread.id, direction: "outbound", intent: kind, gmailMessageId: found.id, rfcMessageId: found.rfc, fromAddr: found.from, toAddr: to, subject: found.subject, bodyText: found.body, emailConnectionId: found.box, receivedAt: found.at }).onConflictDoNothing();
+      await db.insert(A).values({ brandId: job.brandId, creatorEmail: to, emailConnectionId: found.box, lastSentAt: found.at }).onConflictDoNothing();
+      await db.update(CI).set({ contactStatus: sql`case when ${CI.contactStatus} = 'not_contacted' then 'contacted' else ${CI.contactStatus} end`, lastContactedAt: found.at, updatedAt: new Date() }).where(eq(CI.id, draft.campaignInfluencerId));
+      await db.update(D).set({ status: "sent", sentAt: found.at, gmailMessageId: found.id, updatedAt: new Date() }).where(eq(D.id, draft.id));
+      await db.update(J).set({ status: "sent", lastError: null, updatedAt: new Date() }).where(eq(J.id, job.id));
+      await record({ kind: "sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { kind, approvedBy: draft.approvedBy, recovered: true } });
+      if (await byAgent(draft.id)) await record({ kind: "agent_sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { approvedBy: draft.approvedBy } });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      console.error("[mail queue] settle", job.id, why.slice(0, 200));
+      await giveBack(job.id, draft.id, "This may have been sent already. Check the mailbox before you send it again.");
+    }
+  }
+}
+
+async function drainKind(kind: Kind, only?: string): Promise<MailQueueReport> {
   const now = new Date();
   const report = empty();
-  await db.update(J).set({ status: "queued", updatedAt: now }).where(and(eq(J.kind, kind), eq(J.status, "sending"), lt(J.updatedAt, new Date(now.getTime() - STALE_SENDING_MS))));
-  const jobs = await db.select().from(J).where(and(eq(J.kind, kind), eq(J.status, "queued"), lte(J.availableAt, now))).orderBy(asc(J.availableAt)).limit(kind === "reply" ? 50 : 20);
+  await settleStale(kind, new Date(now.getTime() - STALE_SENDING_MS), only);
+  const jobs = await db.select().from(J).where(and(eq(J.kind, kind), eq(J.status, "queued"), lte(J.availableAt, now), only ? eq(J.campaignId, only) : undefined)).orderBy(asc(J.availableAt)).limit(kind === "reply" ? 50 : 20);
   const brandsOut = new Set<string>();
 
   for (let i = 0; i < jobs.length; i += 1) {
@@ -172,6 +244,7 @@ async function drainKind(kind: Kind): Promise<MailQueueReport> {
     const [ci] = draft ? await db.select({ email: I.email, agreement: Deal.agreementStatus }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).leftJoin(Deal, eq(Deal.campaignInfluencerId, CI.id)).where(eq(CI.id, draft.ci)).limit(1) : [];
     if (!draft || !ci) { await cancel(job.id, draft ? "Creator is no longer on this campaign" : "Draft no longer exists"); report.cancelled += 1; continue; }
     if (ci.agreement === "unsubscribed" || ci.agreement === "declined") { await cancel(job.id, "Creator has unsubscribed"); report.cancelled += 1; continue; }
+    if (await optedOut(ci.email)) { await cancel(job.id, "This address asked us to stop, or does not exist"); report.cancelled += 1; continue; }
     if (!ci.email) { await cancel(job.id, "Creator has no email address"); report.cancelled += 1; continue; }
 
     if (kind === "first_touch") {
@@ -224,17 +297,26 @@ async function drainKind(kind: Kind): Promise<MailQueueReport> {
         break;
       }
       const message = error instanceof Error ? error.message : String(error);
-      await db.update(J).set({ status: "failed", lastError: message.slice(0, 500), updatedAt: new Date() }).where(eq(J.id, job.id));
-      await db.update(D).set({ status: "failed", updatedAt: new Date() }).where(eq(D.id, job.draftId));
+      if (error instanceof NotSent) {
+        await db.update(J).set({ status: "cancelled", lastError: message, updatedAt: new Date() }).where(eq(J.id, job.id));
+        report.cancelled += 1;
+        continue;
+      }
+      if (error instanceof UnsureSendError) { // left as "sending": the next runs look in Sent mail before doing anything
+        await db.update(J).set({ lastError: message.slice(0, 500) }).where(eq(J.id, job.id)); // updatedAt stays: it says when the send began, which is where the search starts
+        report.deferred += 1;
+        continue;
+      }
+      await giveBack(job.id, job.draftId, message);
       report.failed += 1;
     }
   }
   return report;
 }
 
-/** Send every due first touch, then every due reply. */
-export async function drainMailQueue(): Promise<{ firstTouch: MailQueueReport; reply: MailQueueReport }> {
-  const firstTouch = await drainKind("first_touch");
-  const reply = await drainKind("reply");
+/** Send every due first touch, then every due reply. `only` keeps to one campaign: the simulation never sends anyone else's mail. */
+export async function drainMailQueue(only?: string): Promise<{ firstTouch: MailQueueReport; reply: MailQueueReport }> {
+  const firstTouch = await drainKind("first_touch", only);
+  const reply = await drainKind("reply", only);
   return { firstTouch, reply };
 }

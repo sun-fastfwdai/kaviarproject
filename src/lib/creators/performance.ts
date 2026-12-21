@@ -38,6 +38,13 @@ export async function readLivePost(url: string): Promise<PostSnapshot> {
   }
 }
 
+/** A new read on top of the last one. A count the new read is missing keeps its last value, and a read that failed changes nothing but the note. */
+export function keepCounts(had: PostSnapshot | null, now: PostSnapshot): PostSnapshot {
+  if (!had) return now;
+  if (now.error) return had.error ? now : { ...had, error: now.error };
+  return { ...now, views: now.views ?? had.views, likes: now.likes ?? had.likes, comments: now.comments ?? had.comments, shares: now.shares ?? had.shares, saves: now.saves ?? had.saves, caption: now.caption ?? had.caption, postedAt: now.postedAt ?? had.postedAt };
+}
+
 /**
  * Read the given posts on this brand's campaign and store what TikHub returned.
  * Posts that are not on the campaign are skipped. One failure does not stop the rest.
@@ -46,15 +53,16 @@ async function refreshOwned(brandId: string, postIds: string[], campaignId?: str
   const ids = [...new Set(postIds)].slice(0, 8);
   if (!ids.length) return {};
   if (!env.tikhubKey()) throw new Error("TikHub isn’t configured.");
-  const rows = await db.select({ id: Post.id, url: Post.postUrl }).from(Post)
+  const rows = await db.select({ id: Post.id, url: Post.postUrl, had: Post.engagementSnapshot }).from(Post)
     .innerJoin(Person, eq(Person.id, Post.campaignInfluencerId))
     .innerJoin(Campaign, eq(Campaign.id, Person.campaignId))
     .where(and(eq(Campaign.brandId, brandId), campaignId ? eq(Campaign.id, campaignId) : sql`true`, inArray(Post.id, ids)));
   const out: Record<string, PostSnapshot> = {};
   await Promise.all(rows.map(async (row) => {
-    const snap = row.url ? await readLivePost(row.url) : failed("No post link.");
-    await db.update(Post).set({ engagementSnapshot: snap, updatedAt: new Date() }).where(eq(Post.id, row.id));
-    out[row.id] = snap;
+    const snap = row.url ? await readLivePost(row.url) : failed("No post link."), had = snapshotOf(row.had);
+    out[row.id] = keepCounts(had, snap);
+    if (snap.error && had && !had.error) return; // couldn't be read this time: what we saved last time stays
+    await db.update(Post).set({ engagementSnapshot: out[row.id], updatedAt: new Date() }).where(eq(Post.id, row.id));
   }));
   return out;
 }

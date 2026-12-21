@@ -12,4 +12,4 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ ok: true, ...report });
 }
 
-export const maxDuration = 60;
+export const maxDuration = 300;

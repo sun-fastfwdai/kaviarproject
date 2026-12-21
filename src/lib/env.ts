@@ -24,6 +24,10 @@ export const env = {
   /** Pub/Sub topic Gmail users.watch pushes to. Unset means watch is not registered. */
   gmailPubSubTopic: () => read("GMAIL_PUBSUB_TOPIC") ?? null,
   gmailPushSecret: () => read("GMAIL_PUSH_SECRET"),
+  /** The postal address under a first email to someone new. US law asks for one in commercial mail. */
+  postalAddress: () => read("OUTREACH_POSTAL_ADDRESS") ?? null,
+  /** Signs the email service's delivery news (delivered, opened, clicked, bounced). */
+  resendWebhookSecret: () => read("RESEND_WEBHOOK_SECRET") ?? null,
   shopify: () => ({
     apiKey: need("SHOPIFY_API_KEY"),
     apiSecret: need("SHOPIFY_API_SECRET"),

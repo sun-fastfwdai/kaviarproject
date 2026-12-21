@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ask } from "../ai/client";
 import { getIdentity } from "../brand/identity";
-import { layout, sendMail } from "../mail/resend";
+import { layout } from "../mail/layout";
+import { sendMail } from "../mail/resend";
 import { read, write } from "../seo/run";
 import type { SupportBox, SupportMessage, SupportThread } from "./types";
 
@@ -87,7 +88,7 @@ async function deliver(brandName: string, thread: SupportThread, reply: string, 
   const sent = await sendMail({
     to: thread.email,
     subject,
-    ...layout({ lines: [reply], foot: `${brandName} · Customer service` }),
+    ...layout({ from: brandName, lines: [reply], foot: `${brandName} · Customer service` }),
   });
   if (!sent) return { error: "Email isn’t connected, so the reply was not sent." };
   if ("error" in sent) return { error: "The reply didn’t send. Try again." };

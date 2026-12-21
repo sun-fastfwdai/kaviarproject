@@ -95,7 +95,8 @@ function deriveLifecycle(input: Omit<Built, "lifecycle" | "sentence">): { lifecy
   if (ships && shipment?.deliveryStatus === "delivered") return { lifecycle: "delivered", sentence: "Product received · content window started" };
   if (ships && shipment?.trackingNumber) return { lifecycle: "shipped", sentence: `In transit · ${shipment.carrier ?? "carrier"} ${shipment.trackingNumber}` };
   if (input.approval === "dropped") return { lifecycle: "dropped", sentence: "Removed from the campaign" };
-  if (input.contact === "declined" || declined) {
+  if (input.contact === "bounced") return { lifecycle: "dropped", sentence: "Email bounced · this address does not exist" };
+  if (input.contact === "declined" || declined || (read === "declined" && !weSentLast && !formIn && deal?.agreementStatus !== "agreed")) {
     return { lifecycle: "declined", sentence: deal?.agreementStatus === "unsubscribed" ? "Unsubscribed — do not contact" : "Declined the collaboration" };
   }
   if (posts.some((p) => p.status === "submitted")) return { lifecycle: "content_in_review", sentence: "Draft submitted · waiting for your review" };
@@ -140,14 +141,14 @@ function funnelOf(b: Built): Funnel {
 }
 
 function detailOf(b: Built, funnel: Funnel): StatusDetail | null {
-  if (funnel === "closed") return b.approval === "dropped" ? "dropped" : "declined";
+  if (funnel === "closed") return b.approval === "dropped" || b.contact === "bounced" ? "dropped" : "declined";
   if (funnel !== "awaiting_reply") return null;
   if (b.deal?.agreementStatus === "verbally_agreed") return "verbal_yes";
   return lastOf(b.thread, "inbound") ? "negotiating" : "silent";
 }
 
 function removed(b: Built): boolean {
-  return b.approval === "dropped" || b.lifecycle === "dropped" || b.lifecycle === "declined" || b.contact === "declined" || b.deal?.agreementStatus === "declined" || b.deal?.agreementStatus === "unsubscribed";
+  return b.approval === "dropped" || b.contact === "bounced" || b.lifecycle === "dropped" || b.lifecycle === "declined" || b.contact === "declined" || b.deal?.agreementStatus === "declined" || b.deal?.agreementStatus === "unsubscribed";
 }
 
 function refused(b: Built): boolean {
@@ -198,6 +199,10 @@ export function deriveCreatorOps(input: Omit<Built, "lifecycle" | "sentence">): 
     action = "select";
     rowLabel = "Review application";
     next = "Your turn — applied through the form. Decide whether to add them.";
+  } else if (!blocked && !signedUp(b) && b.lifecycle === "collecting_requirements") {
+    action = "review_reply";
+    rowLabel = "Said yes";
+    next = "Your turn — they said yes. Answer them: the sign-up link goes out with the reply.";
   } else if (!blocked && b.lifecycle === "in_conversation") {
     const read = inbound ? readInboundReply(inbound.body) : "unclear";
     action = "review_reply";
@@ -237,7 +242,7 @@ export function deriveCreatorOps(input: Omit<Built, "lifecycle" | "sentence">): 
     else if (funnel === "delivered") next = "Waiting — product received. Filming.";
     else if (funnel === "posted") next = "Waiting — posted.";
     else if (funnel === "completed") next = "Done. Posted and paid.";
-    else next = b.approval === "dropped" ? "Done. Dropped from the campaign." : "Done. Declined.";
+    else next = b.contact === "bounced" ? "Done. The email address does not exist." : b.approval === "dropped" ? "Done. Dropped from the campaign." : b.deal?.agreementStatus === "unsubscribed" ? "Done. They asked us to stop writing." : "Done. Declined.";
     rowLabel = FUNNEL_LABEL[funnel];
   }
 

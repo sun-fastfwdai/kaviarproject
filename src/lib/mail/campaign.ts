@@ -56,7 +56,7 @@ export async function campaignThread(brandId: string, campaignId: string, person
   if (!who) return null;
   const messages = await db.select({
     id: M.id, direction: M.direction, body: M.bodyText, subject: M.subject, at: M.receivedAt,
-  }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(eq(T.campaignInfluencerId, personId)).orderBy(asc(M.receivedAt));
+  }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(and(eq(T.campaignInfluencerId, personId), sql`${M.direction} <> 'system'`)).orderBy(asc(M.receivedAt));
   if (!messages.length) return null;
   const last = [...messages].reverse().find((m) => m.subject)?.subject ?? "";
   return {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", async () => ({ db: {}, schema: await vi.importActual("@/lib/db/schema") }));
 const { shownToBrand, unnamedPost } = await import("@/lib/creators/brand-view");
+const { withoutName } = await import("@/lib/creators/parcel");
 type View = Parameters<typeof shownToBrand>[0];
 
 // The creator list is internal: a brand that has it can hire the creators around Kaviar. Nothing that names a creator may reach a brand.
@@ -24,5 +25,13 @@ describe("what a brand sees of its creators", () => {
     const c = shownToBrand(view, 1);
     expect(c.progress).toEqual({ creators: 2, signed: 2, delivered: 1, approved: 1, posted: 1 });
     expect(JSON.stringify(c)).not.toMatch(/katia|followers|52000|tiktok\.com/i);
+  });
+  it("an address is only a place: no name, handle or email, however they wrote it", () => {
+    const who = ["Katia Pool", "Katia Pool", "katia.pool", "katia@pool.example"];
+    for (const line of ["Katia Pool\n12 Elm Street, Austin, TX 78701", "KATIA POOL, 12 Elm Street, Austin, TX 78701", "12 Elm Street, Austin, TX 78701 (@katia.pool, katia@pool.example)", "c/o Katia Pool\n12 Elm Street, Austin, TX 78701"]) {
+      const shown = withoutName(line, who);
+      expect(shown).toContain("12 Elm Street, Austin, TX 78701");
+      expect(shown).not.toMatch(/katia|@/i);
+    }
   });
 });

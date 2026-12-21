@@ -11,7 +11,9 @@ const en = {
   creatorJoin: "Join as a creator", handle: "Instagram or TikTok", country: "Country", addressHint: "Street, city, postal code, country", joinFree: "Join free",
   held: "Request sent", heldText: "Kaviar reviews new accounts. You’ll get an email when you can sign in.",
   who: { brands: "Your brand’s dashboard", agencies: "Your clients", creators: "Your briefs and videos" },
-  apply: { send: "Send application", sending: "Sending", sent: "Application sent", sentText: "If you are picked, we email you and send the product.", phone: "Phone", payment: "How you’d like to be paid", paymentHint: "PayPal, bank or other", address: "Where to send the product", timeline: "Can you make the dates?", yes: "Yes", no: "No", note: "Anything about the dates", agree: "I agree to these terms", more: "Join Kaviar", failed: "Couldn’t send the form." },
+  apply: { send: "Send application", sending: "Sending", sent: "Application sent", sentText: "If you are picked, we email you and send the product.", phone: "Phone", payment: "How you’d like to be paid", paymentHint: "PayPal, bank or other", address: "Where to send the product", timeline: "Can you make the dates?", yes: "Yes", no: "No", note: "Anything about the dates", agree: "I agree to these terms", more: "Join Kaviar", failed: "Couldn’t send the form.",
+    inTitle: "You’re in", inText: "We emailed you a link to your portal. You sign in with a 6-digit code.", portal: "Open your portal", closed: "This campaign is closed", closedText: "It isn’t taking anyone else right now." },
+  stop: { ask: "Stop these emails?", text: "We won’t write to this address again:", go: "Stop emails", going: "Stopping", done: "You won’t hear from us again", back: "Changed your mind? Reply to any of our emails.", bad: "This link doesn’t work", badText: "Reply “stop” to the email instead.", failed: "That didn’t work. Try again." },
 };
 export type AuthCopy = typeof en;
 const ko: AuthCopy = {
@@ -24,7 +26,9 @@ const ko: AuthCopy = {
   creatorJoin: "크리에이터로 가입하기", handle: "Instagram 또는 TikTok", country: "국가", addressHint: "도로명, 도시, 우편번호, 국가", joinFree: "무료로 가입",
   held: "신청이 접수되었습니다", heldText: "Kaviar가 계정을 확인합니다. 승인되면 이메일로 알려 드리고, 그때 로그인할 수 있습니다.",
   who: { brands: "브랜드 대시보드", agencies: "내 고객사", creators: "브리프와 영상" },
-  apply: { send: "지원서 보내기", sending: "보내는 중", sent: "지원이 완료되었습니다", sentText: "선정되면 이메일로 알리고 제품을 보내 드립니다.", phone: "전화번호", payment: "보수 받을 방법", paymentHint: "PayPal, 은행 계좌 등", address: "제품 받을 주소", timeline: "일정이 가능한가요?", yes: "네", no: "아니요", note: "일정 관련 메모", agree: "위 조건에 동의합니다", more: "Kaviar 가입하기", failed: "지원서를 보내지 못했습니다." },
+  apply: { send: "지원서 보내기", sending: "보내는 중", sent: "지원이 완료되었습니다", sentText: "선정되면 이메일로 알리고 제품을 보내 드립니다.", phone: "전화번호", payment: "보수 받을 방법", paymentHint: "PayPal, 은행 계좌 등", address: "제품 받을 주소", timeline: "일정이 가능한가요?", yes: "네", no: "아니요", note: "일정 관련 메모", agree: "위 조건에 동의합니다", more: "Kaviar 가입하기", failed: "지원서를 보내지 못했습니다.",
+    inTitle: "참여가 확정되었습니다", inText: "포털 링크를 이메일로 보냈습니다. 6자리 코드로 로그인합니다.", portal: "포털 열기", closed: "마감된 캠페인입니다", closedText: "지금은 더 이상 신청을 받지 않습니다." },
+  stop: { ask: "이메일을 그만 받으시겠어요?", text: "이 주소로 더 이상 연락하지 않습니다:", go: "그만 받기", going: "처리 중", done: "더 이상 연락하지 않습니다", back: "마음이 바뀌면 받은 이메일에 답장해 주세요.", bad: "사용할 수 없는 링크입니다", badText: "받은 이메일에 “그만”이라고 답장해 주세요.", failed: "처리하지 못했습니다. 다시 시도하세요." },
 };
 export const AUTH: Record<Lang, AuthCopy> = { en, ko };
 
@@ -63,5 +67,7 @@ const SAID: Record<string, string> = {
   "Agree to the terms to send the form.": "조건에 동의해야 보낼 수 있습니다.",
   "This form is not open.": "마감된 캠페인입니다.",
   "Add your name and email.": "이름과 이메일을 입력하세요.",
+  "Add your handle.": "계정 이름을 입력하세요.",
+  "This account signs in with a code we email you.": "이메일로 받은 코드로 로그인하는 계정입니다.",
 };
 export const said = (lang: Lang, text: string | undefined) => (text && lang === "ko" ? (SAID[text] ?? text) : text);

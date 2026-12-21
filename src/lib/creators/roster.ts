@@ -25,7 +25,7 @@ export async function listCreators(): Promise<CreatorRow[]> {
 export async function addCreator(v: { name: string; email: string; niche: string | null; country: string | null; rate: number | null; handles: Handle[] }): Promise<{ id: string } | { error: string }> {
   const [hit] = await db.select({ id: C.id }).from(C).where(eq(C.email, v.email)).limit(1);
   if (hit) return { error: "That email is already on the list." };
-  const [row] = await db.insert(C).values({ ...v, isSample: false }).returning({ id: C.id });
+  const [row] = await db.insert(C).values({ ...v, isSample: false, approvedAt: new Date() }).returning({ id: C.id });
   return row;
 }
 

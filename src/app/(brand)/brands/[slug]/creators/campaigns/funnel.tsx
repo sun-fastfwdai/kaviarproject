@@ -2,16 +2,18 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Funnel } from "@/lib/creators/status";
-import { ApproveButton, OpsForms } from "./ops";
+import { useState } from "react";
+import type { Applicant } from "@/lib/creators/kay";
+import { OpsForms } from "./ops";
+import { Applicants, OpsBar, ReviewModal, type ReviewItem } from "./outreach";
 import { ReplyForm } from "./reply";
 
 export const STAGE_KEYS = ["sent", "replied", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
 export type StageKey = (typeof STAGE_KEYS)[number];
 
 export type FunnelPerson = {
-  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number;
+  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null;
 };
-export type FunnelDraft = { id: string; personId: string };
 export type FunnelOpen = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
 const COPY: Record<StageKey, { label: string; blurb: string }> = {
@@ -46,9 +48,10 @@ const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` :
 /** The campaign funnel: open a card to see who is sitting in that stage. */
 export function CampaignFunnel(p: {
   slug: string; id: string; ships: boolean; stage: StageKey;
-  roster: FunnelPerson[]; drafts: FunnelDraft[]; open: FunnelOpen | null;
+  roster: FunnelPerson[]; drafts: ReviewItem[]; open: FunnelOpen | null; applicants: Applicant[]; agentOn: boolean;
 }) {
   const router = useRouter();
+  const [review, setReview] = useState<{ first: string | null } | null>(null);
   const order = STAGE_KEYS.filter((key) => p.ships || (key !== "shipped" && key !== "delivered"));
   const stage = order.includes(p.stage) ? p.stage : "sent";
   const place = (person: FunnelPerson) => cell(person, p.ships);
@@ -85,6 +88,9 @@ export function CampaignFunnel(p: {
 
   return (
     <>
+      <OpsBar slug={p.slug} id={p.id} agentOn={p.agentOn} drafts={p.drafts.length} onReview={() => setReview({ first: null })} />
+      {review && <ReviewModal slug={p.slug} items={p.drafts} first={review.first} onClose={() => setReview(null)} />}
+      <Applicants slug={p.slug} people={p.applicants} />
       <div style={{ overflowX: "auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length}, minmax(112px, 1fr))`, gap: 8, minWidth: order.length * 120 }}>
           {order.map((key) => {
@@ -124,7 +130,7 @@ export function CampaignFunnel(p: {
             ))}
           </div>
           {openPerson?.action === "review_reply" && <ReplyForm slug={p.slug} personId={p.open.id} subject={p.open.subject} />}
-          <OpsForms slug={p.slug} personId={p.open.id} action={openPerson?.action ?? null} funnel={openPerson?.funnel ?? ""} />
+          <OpsForms slug={p.slug} personId={p.open.id} action={openPerson?.action ?? null} funnel={openPerson?.funnel ?? ""} address={openPerson?.address ?? null} />
         </div>
       )}
       {groups.map((group) => (
@@ -140,10 +146,10 @@ export function CampaignFunnel(p: {
             return (
               <div key={person.id} className="row g12" style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
                 <span className="col fill" style={{ minWidth: 0 }}>
-                  <span className="sm w5 ell">{draft ? `Emails to review · ${person.name}` : person.name}</span>
+                  <span className="sm w5 ell">{person.name}</span>
                   <span className="xs i3 ell">{draft ? person.next : person.sentence}</span>
                 </span>
-                {draft && <ApproveButton slug={p.slug} draftId={draft} />}
+                {draft && <button type="button" className="btn sm" onClick={() => setReview({ first: draft })}>Review email</button>}
                 <Link className="sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stage}&reply=${person.id}`}>Open</Link>
               </div>
             );

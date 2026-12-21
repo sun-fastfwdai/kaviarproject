@@ -1,6 +1,6 @@
 import "server-only";
 import { Pool } from "pg";
-import { desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { thPhoto } from "../research/tikhub";
 import { listCreators, type CreatorRow } from "./roster";
@@ -232,11 +232,13 @@ export async function listPool(o: { emailOnly?: boolean; limit?: number; source?
   return listRoster(o);
 }
 
+/** Not people to pick from: someone still waiting on an application, and the made-up creators of a test run. */
+const inPool = notInArray(I.platform, ["applied", "test"]);
 async function listRoster(o: { emailOnly?: boolean; limit?: number } = {}): Promise<PoolRow[]> {
   const [mine, rows] = await Promise.all([
     listCreators(),
     db.select({ id: I.id, handle: I.handle, platform: I.platform, name: I.name, email: I.email, followers: I.followers, niche: I.niche, country: I.locationCountry })
-      .from(I).where(o.emailOnly ? isNotNull(I.email) : undefined).orderBy(desc(I.followers)).limit(o.limit ?? 5000),
+      .from(I).where(and(inPool, o.emailOnly ? isNotNull(I.email) : undefined)).orderBy(desc(I.followers)).limit(o.limit ?? 5000),
   ]);
   const taken = new Set(mine.map((c) => mail(c.email)));
   const byMail = new Map<string, PoolRow>(), roster: PoolRow[] = [];
@@ -275,7 +277,7 @@ async function enlistAffiliate(ids: string[]): Promise<string[]> {
     const [have] = await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1);
     if (have) { out.push(have.id); continue; }
     const [made] = await db.insert(C).values({
-      email: e, name: r.nickname.trim() || r.username, niche: `L${r.level}`, country: r.region, isSample: false,
+      approvedAt: new Date(), email: e, name: r.nickname.trim() || r.username, niche: `L${r.level}`, country: r.region, isSample: false,
       handles: [{ platform: "tiktok", handle: r.username, followers: r.followers ?? 0 }],
     }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
     const id = made?.id ?? (await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1))[0]?.id;
@@ -298,7 +300,7 @@ async function enlistOwn(usernames: string[]): Promise<string[]> {
     const [have] = await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1);
     if (have) { out.push(have.id); continue; }
     const [made] = await db.insert(C).values({
-      email: e, name: r.name.trim() || r.username, niche: r.is_ugc ? "UGC" : "Beauty", country: r.region, isSample: false,
+      approvedAt: new Date(), email: e, name: r.name.trim() || r.username, niche: r.is_ugc ? "UGC" : "Beauty", country: r.region, isSample: false,
       handles: [{ platform: "tiktok", handle: r.username, followers: r.followers }],
     }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
     const id = made?.id ?? (await db.select({ id: C.id }).from(C).where(eq(sql`lower(${C.email})`, e)).limit(1))[0]?.id;
@@ -388,7 +390,7 @@ export async function enlist(ids: string[]): Promise<string[]> {
     const own = rows.filter((r) => mail(r.email) === e), top = own[0];
     if (!top) continue;
     const [made] = await db.insert(C).values({
-      email: e, name: top.name || top.handle, niche: top.niche?.[0] ?? null, country: top.country, isSample: false,
+      approvedAt: new Date(), email: e, name: top.name || top.handle, niche: top.niche?.[0] ?? null, country: top.country, isSample: false,
       handles: own.map((r) => ({ platform: r.platform, handle: r.handle, followers: r.followers })),
     }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
     const id = made?.id ?? (await db.select({ id: C.id }).from(C).where(eq(C.email, e)).limit(1))[0]?.id;

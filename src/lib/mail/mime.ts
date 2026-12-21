@@ -18,6 +18,8 @@ export interface SendGmailArgs {
   inReplyTo?: string | null;
   references?: string[];
   messageId: string;
+  /** Where a mail app's own Unsubscribe button posts. */
+  stopUrl?: string;
   attachments?: GmailAttachment[];
 }
 
@@ -68,6 +70,7 @@ export function buildGmailRaw(args: SendGmailArgs): string {
   ];
   if (args.inReplyTo) headers.push(`In-Reply-To: ${args.inReplyTo}`);
   if (args.references?.length) headers.push(`References: ${args.references.join(" ")}`);
+  if (args.stopUrl) headers.push(`List-Unsubscribe: <${args.stopUrl}>`, "List-Unsubscribe-Post: List-Unsubscribe=One-Click");
   const alt = `kaviar_alt_${randomBytes(8).toString("hex")}`;
   const html = args.html ?? htmlBody(args.text);
   const primary = [`Content-Type: multipart/alternative; boundary="${alt}"`, "", `--${alt}\r\n${base64Part("text/plain", args.text)}`, "", `--${alt}\r\n${base64Part("text/html", html)}`, "", `--${alt}--`].join("\r\n");
@@ -93,18 +96,29 @@ export function stripRe(subject: string): string {
   return subject.replace(/^(\s*re:\s*)+/i, "").trim();
 }
 
+/** No clear answer came back, so Gmail may have taken it. The mailbox's Sent mail settles it; it is never just sent again. */
+export class UnsureSendError extends Error {}
+
 export async function postGmail(args: SendGmailArgs): Promise<SendGmailResult> {
   const payload: { raw: string; threadId?: string } = { raw: buildGmailRaw(args) };
   if (args.threadId) payload.threadId = args.threadId;
-  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-    method: "POST",
-    headers: { authorization: `Bearer ${args.accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify(payload),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Gmail send failed (${res.status}): ${await res.text()}`);
-  return (await res.json()) as SendGmailResult;
+  try {
+    const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: { authorization: `Bearer ${args.accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    });
+    if (res.ok) return (await res.json()) as SendGmailResult;
+    const said = `Gmail send failed (${res.status}): ${await res.text()}`;
+    throw res.status >= 500 ? new UnsureSendError(said) : new RefusedSend(said);
+  } catch (e) {
+    if (e instanceof RefusedSend || e instanceof UnsureSendError) throw e;
+    throw new UnsureSendError((e as Error).message);
+  }
 }
+
+class RefusedSend extends Error {}
 
 export function isGmailRateLimit(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);

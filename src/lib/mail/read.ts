@@ -12,7 +12,11 @@ export type GmailLetter = {
   subject: string | null;
   rfcMessageId: string | null;
   bodyText: string;
+  /** person: someone wrote it. bounce: the address is dead. refused: this one was turned away. delay: still trying. auto: an out-of-office. */
+  kind: LetterKind;
+  failed: string | null; // the address a bounce is about
 };
+export type LetterKind = "person" | "bounce" | "refused" | "delay" | "auto";
 
 type Header = { name: string; value: string };
 type Part = { mimeType?: string; headers?: Header[]; body?: { data?: string }; parts?: Part[] };
@@ -82,17 +86,34 @@ function plain(part: Part | undefined): string {
   return part.body?.data ? decode(part.body.data).trim() : "";
 }
 
+/** Mail nobody typed. Without this a bounce counts as a reply, and the agent answers it. */
+export function letterKind(v: { from: string | null; subject: string | null; body: string; auto?: string | null; failed?: string | null; type?: string | null }): LetterKind {
+  const subject = v.subject ?? "", text = `${subject}\n${v.body.slice(0, 4000)}`;
+  const machine = /^(?:mailer-daemon|postmaster)@/i.test(v.from ?? "") || /report-type="?delivery-status/i.test(v.type ?? "") || Boolean(v.failed);
+  if (machine) {
+    if (/\(delay\)|\bdelayed\b|will (?:retry|keep trying|be retried)|still trying|temporar(?:y|ily)|\bstatus:\s*4\.\d/i.test(text) && !/\bstatus:\s*5\.\d|\(failure\)/i.test(text)) return "delay";
+    // A full inbox or a refused message is not a dead address: only an address that does not exist stops mail for good.
+    if (/\b5\.2\.2\b|over ?quota|mailbox (?:is )?full|\b5\.7\.\d+\b|blocked|spam|policy/i.test(text) && !/\b5\.1\.[0-3]\b|address not found|does(?: not|n['’]t) exist|user unknown|no such user/i.test(text)) return "refused";
+    return "bounce";
+  }
+  if ((v.auto && !/^no$/i.test(v.auto.trim())) || /^\s*(?:automatic reply|auto(?:matic)?[ -]?(?:reply|response)|out of (?:the )?office|부재중)/i.test(subject)) return "auto";
+  return "person";
+}
+
 function parseMessage(message: { id: string; threadId: string; internalDate?: string; payload?: Part }): GmailLetter {
-  const ms = message.internalDate ? Number(message.internalDate) : Date.now();
+  const ms = message.internalDate ? Number(message.internalDate) : Date.now(), head = message.payload?.headers;
+  const from = address(header(head, "From")), subject = header(head, "Subject"), body = plain(message.payload).slice(0, 50_000);
   return {
     id: message.id,
     threadId: message.threadId,
     internalDate: new Date(Number.isFinite(ms) ? ms : Date.now()),
-    from: address(header(message.payload?.headers, "From")),
-    to: address(header(message.payload?.headers, "To")),
-    subject: header(message.payload?.headers, "Subject"),
-    rfcMessageId: header(message.payload?.headers, "Message-ID"),
-    bodyText: plain(message.payload).slice(0, 50_000),
+    from,
+    to: address(header(head, "To")),
+    subject,
+    rfcMessageId: header(head, "Message-ID"),
+    bodyText: body,
+    kind: letterKind({ from, subject, body, auto: header(head, "Auto-Submitted") ?? header(head, "X-Autoreply"), failed: header(head, "X-Failed-Recipients"), type: header(head, "Content-Type") }),
+    failed: address(header(head, "X-Failed-Recipients")),
   };
 }
 
@@ -127,6 +148,28 @@ export async function listGmailThreadIdsSince(accessToken: string, since: Date):
     pages += 1;
   } while (pageToken && pages < 20);
   return [...threadIds];
+}
+
+/** Mail this mailbox already sent to one address since a moment: how a send that was cut off is recognised instead of repeated. */
+export async function findSentTo(accessToken: string, to: string, since: Date): Promise<string[]> {
+  const url = new URL(MESSAGES);
+  url.searchParams.set("q", `in:sent to:${to} after:${Math.max(0, Math.floor(since.getTime() / 1000))}`);
+  url.searchParams.set("maxResults", "10");
+  const res = await gmailGet(url.toString(), accessToken);
+  if (!res.ok) throw new Error(`Gmail sent search failed (${res.status})`);
+  const data = (await res.json()) as { messages?: { id?: string; threadId?: string }[] };
+  return (data.messages ?? []).map((m) => m.threadId).filter((id): id is string => Boolean(id));
+}
+
+/** The thread holding one exact message, by its Message-ID, or null when this mailbox doesn't have it yet. */
+export async function findByMessageId(accessToken: string, messageId: string): Promise<string | null> {
+  const url = new URL(MESSAGES);
+  url.searchParams.set("q", `rfc822msgid:${messageId.replace(/[<>]/g, "")}`);
+  url.searchParams.set("includeSpamTrash", "true"); // a test email that landed in spam still arrived
+  const res = await gmailGet(url.toString(), accessToken);
+  if (!res.ok) throw new Error(`Gmail search failed (${res.status})`);
+  const data = (await res.json()) as { messages?: { threadId?: string }[] };
+  return data.messages?.[0]?.threadId ?? null;
 }
 
 /** Threads that gained a message since `startHistoryId`. A 404 means the cursor is too old. */

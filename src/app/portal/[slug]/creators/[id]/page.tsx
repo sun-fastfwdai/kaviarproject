@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
 import { brandCampaign, brandLiveVideos, shownToBrand, unnamedPost } from "@/lib/creators/brand-view";
+import { brandParcels } from "@/lib/creators/parcel";
 import { CampaignView } from "./view";
 import "../../../portal.css";
 
@@ -12,10 +13,11 @@ async function Campaign({ params, searchParams }: { params: Promise<{ slug: stri
   const { slug, id } = await params, t = (await searchParams).tab;
   await requireMember("/portal/login");
   const brand = await getBrand(slug);
-  const [c, videos] = await Promise.all([brandCampaign(brand.id, id), brandLiveVideos(brand.id)]);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const [c, videos, parcels] = await Promise.all([brandCampaign(brand.id, id), brandLiveVideos(brand.id), brandParcels(brand.id, id)]);
   if (!c) notFound();
   const posts = videos.filter((p) => p.campaignId === id).map(unnamedPost);
-  return <CampaignView slug={slug} c={shownToBrand(c, posts.length)} posts={posts} tab={t === "ads" ? "ads" : "content"} />;
+  return <CampaignView slug={slug} c={shownToBrand(c, posts.length)} posts={posts} parcels={parcels} tab={t === "ads" ? "ads" : t === "shipping" && parcels ? "shipping" : "content"} />;
 }
 
 /** Brand portal · one creator campaign: how far it has got (numbers only), the videos posted and the ads published to the brand. */

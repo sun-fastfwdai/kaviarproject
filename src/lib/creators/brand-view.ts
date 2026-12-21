@@ -4,6 +4,7 @@ import { db, schema } from "../db";
 import { listUgcAds, ugcCounts, type UgcAd } from "./ugc";
 import { snapshotOf } from "../tikhub/read-post";
 import { uniqueVideos } from "./post-url";
+import { onCampaign } from "./on";
 import { stageOf, type Handle, type SendStatus, type ShipStatus, type Stage, type UploadStatus } from "./types";
 
 /**
@@ -28,7 +29,7 @@ const Person = schema.campaignInfluencers, Inf = schema.influencers, Post = sche
 async function assignedCounts(campaignIds: string[]): Promise<Map<string, number>> {
   if (!campaignIds.length) return new Map();
   const rows = await db.select({ id: Person.campaignId, n: sql<number>`count(*)::int` }).from(Person)
-    .where(and(inArray(Person.campaignId, campaignIds), sql`${Person.approvalStatus} <> 'dropped'`)).groupBy(Person.campaignId);
+    .where(and(inArray(Person.campaignId, campaignIds), onCampaign)).groupBy(Person.campaignId);
   return new Map(rows.map((r) => [r.id, r.n]));
 }
 
@@ -48,7 +49,7 @@ const creatorStatus = (approval: string, posted: boolean): SendStatus =>
 /** Creators assigned on the campaign itself, and the live TikTok or Instagram posts they put up. */
 async function liveRoster(campaignId: string): Promise<{ creators: BrandCreator[]; posts: BrandVideo[] }> {
   const people = await db.select({ id: Person.id, approval: Person.approvalStatus, name: Inf.name, handle: Inf.handle, platform: Inf.platform, followers: Inf.followers })
-    .from(Person).innerJoin(Inf, eq(Inf.id, Person.influencerId)).where(and(eq(Person.campaignId, campaignId), sql`${Person.approvalStatus} <> 'dropped'`)).orderBy(asc(Inf.name));
+    .from(Person).innerJoin(Inf, eq(Inf.id, Person.influencerId)).where(and(eq(Person.campaignId, campaignId), onCampaign)).orderBy(asc(Inf.name));
   const ids = people.map((p) => p.id);
   const rows = ids.length ? await db.select({ id: Post.id, ci: Post.campaignInfluencerId, url: Post.postUrl, snapshot: Post.engagementSnapshot, at: Post.updatedAt }).from(Post).where(inArray(Post.campaignInfluencerId, ids)) : [];
   const posted = new Set(rows.filter((r) => r.url).map((r) => r.ci));

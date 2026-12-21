@@ -1,7 +1,8 @@
 "use server";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
-import { layout, sendMail } from "@/lib/mail/resend";
+import { layout } from "@/lib/mail/layout";
+import { sendMail } from "@/lib/mail/resend";
 
 /** A website call request is mailed to the team. */
 const CALL_TO = ["sun@kaviarproject.com", "jlee@kaviarproject.com", "kris@kaviarproject.com"];
@@ -30,6 +31,7 @@ export async function submitLead(_: LeadState, form: FormData): Promise<LeadStat
     to: CALL_TO,
     subject: `Call request · ${p.data.brand}`,
     ...layout({
+      art: "mail",
       lines: [
         `${p.data.name} (${p.data.email}) asked for a call.`,
         `Brand: ${p.data.brand}`,

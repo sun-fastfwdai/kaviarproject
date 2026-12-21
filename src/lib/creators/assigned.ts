@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
+import { onCampaign } from "./on";
 import { agreementsCovered, type BriefBody, type CampaignAgreement, type SendStatus, type ShipStatus, type Shipping } from "./types";
 
 const BR = schema.creatorBriefs, S = schema.creatorSends, C = schema.creators;
@@ -65,7 +66,7 @@ export async function myCampaigns(creatorId: string): Promise<MyCampaign[]> {
       .innerJoin(Camp, eq(Camp.id, P.campaignId))
       .innerJoin(schema.brands, eq(schema.brands.id, Camp.brandId))
       .leftJoin(KB, eq(KB.campaignId, Camp.id))
-      .where(and(sql`lower(${I.email}) = ${email}`, eq(Camp.status, "active"), sql`${P.approvalStatus} <> 'dropped'`, sql`${P.contactStatus} <> 'declined'`)),
+      .where(and(sql`lower(${I.email}) = ${email}`, eq(Camp.status, "active"), onCampaign, sql`${P.contactStatus} <> 'declined'`)),
     db.select(cols).from(S)
       .innerJoin(KB, eq(KB.studioBriefId, S.briefId))
       .innerJoin(Camp, eq(Camp.id, KB.campaignId))

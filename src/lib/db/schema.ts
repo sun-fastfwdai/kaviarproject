@@ -1020,22 +1020,28 @@ export const ugcAds = pgTable(
 );
 
 /** Every email to a creator. Until sending is connected a row is "held": written, shown to the team, not sent. */
-export type CreatorEmailStatus = "held" | "sent" | "delivered" | "opened" | "clicked" | "bounced";
+export type CreatorEmailStatus = "held" | "failed" | "sent" | "delivered" | "opened" | "clicked" | "bounced";
+export type CreatorEmailKind = "invite" | "reminder" | "changes" | "approved" | "shipped" | "joined" | "applied";
+export type CreatorEventKind =
+  | "sent" | "delivered" | "bounced" | "opened" | "clicked" | "landed" | "signed_up" | "confirmed" | "guideline_sent" | "guideline_read" | "ugc_submitted"
+  | "agent_drafted" | "agent_sent" | "reply_read" | "unsubscribed" | "address_changed" | "checked";
 export const creatorEmails = pgTable(
   "creator_emails",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     creatorId: uuid("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
     sendId: uuid("send_id").references(() => creatorSends.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"invite" | "reminder" | "changes" | "approved" | "shipped">().notNull(),
+    kind: text("kind").$type<CreatorEmailKind>().notNull(),
     toEmail: text("to_email").notNull(),
     subject: text("subject").notNull(),
     body: text("body").notNull(),
+    button: text("button"), // the label on the link to their portal, kept so a retry sends the same email
+    providerId: text("provider_id"), // the email service's id for it: delivery news is matched on this
     status: text("status").$type<CreatorEmailStatus>().notNull().default("held"),
     events: jsonb("events").$type<{ at: string; kind: CreatorEmailStatus }[]>().notNull().default([]),
     createdAt: tz("created_at").notNull().defaultNow(),
   },
-  (t) => [index("creator_emails_send").on(t.sendId), index("creator_emails_creator").on(t.creatorId, t.createdAt)],
+  (t) => [index("creator_emails_send").on(t.sendId), index("creator_emails_creator").on(t.creatorId, t.createdAt), index("creator_emails_provider").on(t.providerId)],
 );
 
 // ---------------------------------------------------------------- Kay & Co creator system. Roster and campaigns live here; Creative Studio briefs stay in creator_briefs.
@@ -1113,6 +1119,8 @@ export const kayCampaigns = pgTable(
     firstTouchTemplate: jsonb("first_touch_template"),
     /** The agreements a creator must okay before this campaign opens for them. */
     agreements: jsonb("agreements").$type<CampaignAgreement[]>().notNull().default([]),
+    /** The agent writes drafts for this campaign. A person approves every one of them. */
+    agentOn: boolean("agent_on").notNull().default(true),
   },
   (t) => [index("campaigns_brand").on(t.brandId), index("campaigns_stage").on(t.stage), index("campaigns_status").on(t.status)],
 );
@@ -1526,6 +1534,30 @@ export const outreachInboundJobs = pgTable(
   },
   (t) => [index("outreach_inbound_jobs_status").on(t.status, t.createdAt)],
 );
+
+/** One step one creator reached, once. The launch check counts these; `dedupe_key` is what makes a repeat harmless. */
+export const creatorEvents = pgTable(
+  "creator_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id").references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    campaignInfluencerId: uuid("campaign_influencer_id").references(() => campaignInfluencers.id, { onDelete: "cascade" }),
+    creatorId: uuid("creator_id").references(() => creators.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<CreatorEventKind>().notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
+    at: tz("at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creator_events_dedupe").on(t.dedupeKey), index("creator_events_campaign").on(t.campaignId, t.kind), index("creator_events_person").on(t.campaignInfluencerId), index("creator_events_creator").on(t.creatorId)],
+);
+
+/** Addresses that never get outreach again: they asked us to stop, reported us, or the address does not exist. */
+export const emailOptouts = pgTable("email_optouts", {
+  email: text("email").primaryKey(), // lower case
+  reason: text("reason").$type<"unsubscribed" | "bounced" | "complained">().notNull(),
+  source: text("source").notNull(), // reply | link | bounce | provider
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
 
 /** Hermes agent chat. The Python process owns the rows; the app only stores them. */
 export const gatewaySessions = pgTable(

@@ -23,6 +23,7 @@ import { readSocial } from "@/lib/portal/social-read";
 import { draftVoice, runScan, scanRunning, setScanPart, startScan, VOICE_KEYS, type Voice } from "@/lib/portal/scan";
 import { toUrl } from "@/lib/ai/site";
 import { refreshBrandPosts } from "@/lib/creators/performance";
+import { setAddress } from "@/lib/creators/parcel";
 import type { PostSnapshot } from "@/lib/tikhub/read-post";
 import type { Field, Profile } from "@/lib/onboarding/types";
 
@@ -540,6 +541,16 @@ export async function productPicture(slug: string, ref: string, form: FormData):
 }
 
 /** Read the current counts for live creator videos on this brand. A handful at a time. */
+/** The brand corrects where a creator's product goes, until it ships. */
+export async function saveParcelAddress(slug: string, parcel: string, address: string): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const r = await setAddress(brand.id, String(parcel), String(address), me.id);
+  if ("error" in r) return { error: r.error };
+  done(slug);
+  revalidatePath(`/brands/${slug}/creators`, "layout");
+  return {};
+}
+
 export async function refreshPortalPosts(slug: string, postIds: string[]): Promise<{ stats: Record<string, PostSnapshot>; error?: string }> {
   const { brand } = await brandFor(slug);
   const ids = postIds.filter((id) => z.string().uuid().safeParse(id).success).slice(0, 8);

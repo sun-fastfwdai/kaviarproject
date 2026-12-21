@@ -7,6 +7,10 @@ import { db, schema } from "../db";
 import { encrypt } from "../crypto";
 import { env } from "../env";
 import { inviteQuery, inviteSignatureValid, publicFormPath, signInvite, type FormInvite } from "./form-url";
+import { accountFor, welcome } from "./account";
+import { signInLink } from "./email";
+import { record } from "./events";
+import { welcomeBack } from "../mail/optout";
 
 const C = schema.kayCampaigns;
 const B = schema.kayCampaignBriefs;
@@ -175,6 +179,21 @@ export async function confirmCampaignBrief(brandId: string, campaignId: string, 
   return { ok: true, path: publicFormPath(token!) };
 }
 
+const plain = (handle: string | null | undefined) => (handle ?? "").trim().replace(/^@/, "").toLowerCase();
+
+/**
+ * Who a signed link was sent to. The signature covers their handle, so the handle is enough: they may have given us a new email since.
+ * Without a valid signature this is nobody, whatever the link says.
+ */
+async function invitedPerson(form: { campaignId: string; inviteSecret: string | null }, token: string, invite: FormInvite): Promise<string | null> {
+  if (!inviteSignatureValid(form.inviteSecret, token, invite)) return null;
+  const handle = plain(invite.handle), email = invite.email?.trim().toLowerCase() ?? "";
+  if (!handle && !email) return null;
+  const [row] = await db.select({ id: CI.id }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).where(and(eq(CI.campaignId, form.campaignId), handle ? sql`lower(${I.handle}) = ${handle}` : sql`lower(${I.email}) = ${email}`))
+    .orderBy(sql`(lower(${I.email}) = ${email}) desc nulls last`).limit(1);
+  return row?.id ?? null;
+}
+
 export type PublicForm = {
   title: string;
   memo: string;
@@ -184,15 +203,27 @@ export type PublicForm = {
   fields: { phone: boolean; payment: boolean; address: boolean; timeline: boolean };
   handle: string;
   email: string;
+  /** open: fill it in. done: this person already has, and `portal` is their way in. closed: the campaign takes no one else. */
+  state: "open" | "done" | "closed";
+  portal: string | null;
 };
 
 export async function readPublicForm(token: string, invite: FormInvite): Promise<PublicForm | null> {
-  const [form] = await db.select().from(F).where(and(eq(F.token, token), eq(F.active, true))).limit(1);
-  if (!form) return null;
+  const [hit] = await db.select({ form: F, status: C.status, stage: C.stage }).from(F).innerJoin(C, eq(C.id, F.campaignId)).where(eq(F.token, token)).limit(1);
+  if (!hit) return null;
+  const form = hit.form, closed = !form.active || hit.status !== "active" || hit.stage === "complete";
   await db.insert(V).values({ kind: "shared", token });
   const copy = (form.copy ?? {}) as Partial<Copy>;
   const fields = { ...DEFAULT_FIELDS, ...(form.fields as Partial<typeof DEFAULT_FIELDS> | null) };
-  const signed = inviteSignatureValid(form.inviteSecret, token, invite);
+  const signed = inviteSignatureValid(form.inviteSecret, token, invite), person = await invitedPerson(form, token, invite);
+  let portal: string | null = null;
+  if (person) {
+    await record({ kind: "clicked", key: `form:${person}`, person, campaignId: form.campaignId });
+    await record({ kind: "landed", key: `form:${person}`, person, campaignId: form.campaignId });
+    const [done] = await db.select({ id: schema.creators.id }).from(Deal).innerJoin(CI, eq(CI.id, Deal.campaignInfluencerId)).innerJoin(I, eq(I.id, CI.influencerId)).innerJoin(schema.creators, sql`lower(${schema.creators.email}) = lower(trim(${I.email}))`)
+      .where(and(eq(Deal.campaignInfluencerId, person), sql`${Deal.formCompletedAt} is not null`)).limit(1);
+    if (done) portal = signInLink(done.id);
+  }
   return {
     title: copy.title || form.title || "Sign up",
     memo: copy.memo || "",
@@ -202,6 +233,8 @@ export async function readPublicForm(token: string, invite: FormInvite): Promise
     fields,
     handle: signed ? invite.handle?.replace(/^@/, "") ?? "" : "",
     email: signed ? invite.email ?? "" : "",
+    state: portal ? "done" : closed ? "closed" : "open",
+    portal,
   };
 }
 
@@ -217,51 +250,74 @@ export type FormSubmit = {
   agreed: boolean;
 };
 
-/** Record a signup. A signed invite that matches a sourced creator settles their deal. */
-export async function submitCampaignForm(token: string, invite: FormInvite, input: FormSubmit): Promise<{ ok: true } | { error: string }> {
+/**
+ * Record a sign-up. Someone we wrote to, by their signed link or by the email and handle we know, is on the campaign straight away and
+ * gets their portal by email. Anyone else has applied: the team sees them on the campaign and picks. Sending it twice changes the
+ * answers, never the number of people.
+ */
+export async function submitCampaignForm(token: string, invite: FormInvite, input: FormSubmit): Promise<{ ok: true; portal: string | null } | { error: string }> {
   if (!input.agreed) return { error: "Agree to the terms to send the form." };
-  const [form] = await db.select().from(F).where(and(eq(F.token, token), eq(F.active, true))).limit(1);
-  if (!form) return { error: "This form is not open." };
-  const email = input.email.trim().toLowerCase();
-  const handle = input.handle.trim().replace(/^@/, "").toLowerCase();
-  if (!email || !input.fullName.trim()) return { error: "Add your name and email." };
-  const via = inviteSignatureValid(form.inviteSecret, token, invite) ? "invite" : "open";
-  const [match] = email && handle
-    ? await db.select({ id: CI.id }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).where(and(
-      eq(CI.campaignId, form.campaignId),
-      sql`lower(${I.email}) = ${email}`,
-      sql`lower(${I.handle}) = ${handle}`,
-    )).limit(1)
-    : [];
-  const now = new Date();
-  const payment = input.payment.trim() ? { sealed: encrypt(input.payment.trim()) } : null;
-  await db.insert(S).values({
-    campaignFormId: form.id,
-    campaignId: form.campaignId,
-    campaignInfluencerId: match?.id ?? null,
-    fullName: input.fullName.trim().slice(0, 200),
-    email,
-    phone: input.phone.trim().slice(0, 40) || null,
-    handle: handle || null,
-    paymentDetails: payment,
-    address: input.address.trim() ? { line: input.address.trim().slice(0, 500) } : null,
-    timelineOk: input.timelineOk,
-    timelineNote: input.timelineNote.trim().slice(0, 500) || null,
-    compensationSnapshot: form.compensation ?? form.copy,
-    agreed: true,
-    via,
-  });
-  if (match) {
-    const [deal] = await db.select({ id: Deal.id }).from(Deal).where(eq(Deal.campaignInfluencerId, match.id)).limit(1);
-    if (deal) await db.update(Deal).set({ agreementStatus: "agreed", formCompletedAt: now, timelineOk: input.timelineOk, timelineNote: input.timelineNote.trim() || null, updatedAt: now }).where(eq(Deal.id, deal.id));
-    else await db.insert(Deal).values({ campaignInfluencerId: match.id, agreementStatus: "agreed", formCompletedAt: now, timelineOk: input.timelineOk, timelineNote: input.timelineNote.trim() || null });
-    if (input.address.trim()) {
-      const [box] = await db.select({ id: Ship.id }).from(Ship).where(eq(Ship.campaignInfluencerId, match.id)).limit(1);
-      if (box) await db.update(Ship).set({ address: { line: input.address.trim().slice(0, 500) }, updatedAt: now }).where(eq(Ship.id, box.id));
-      else await db.insert(Ship).values({ campaignInfluencerId: match.id, address: { line: input.address.trim().slice(0, 500) } });
+  const [hit] = await db.select({ form: F, status: C.status, stage: C.stage }).from(F).innerJoin(C, eq(C.id, F.campaignId)).where(eq(F.token, token)).limit(1);
+  const form = hit?.form;
+  if (!form || !form.active || hit.status !== "active" || hit.stage === "complete") return { error: "This form is not open." };
+  const email = input.email.trim().toLowerCase(), handle = plain(input.handle), name = input.fullName.trim().slice(0, 200);
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Add your name and email." };
+  const invited = await invitedPerson(form, token, invite), via = invited ? "invite" : "open";
+  if (!invited && !/^[a-z0-9._]{2,40}$/.test(handle)) return { error: "Add your handle." };
+  const line = input.address.trim().slice(0, 500), note = input.timelineNote.trim().slice(0, 500) || null, now = new Date();
+
+  const person = await db.transaction(async (tx) => {
+    // Two presses of the button arrive together: the second waits here, then finds the first one's row.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${form.campaignId}:${invited ?? email}`}))`);
+    let ci = invited;
+    if (!ci) [{ id: ci } = { id: null }] = await tx.select({ id: CI.id }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).where(and(eq(CI.campaignId, form.campaignId), sql`lower(${I.email}) = ${email}`, sql`lower(${I.handle}) = ${handle}`)).limit(1);
+    let known = Boolean(ci);
+    if (ci) {
+      const [row] = await tx.select({ approval: CI.approvalStatus, appliedAt: CI.appliedAt }).from(CI).where(eq(CI.id, ci)).limit(1);
+      if (!invited && row?.appliedAt && row.approval !== "approved") known = false; // an applicant sending the form again is still an applicant
+    } else {
+      // Their own row, never one we already keep under that handle: anyone can type a handle.
+      await tx.insert(I).values({ handle, platform: "applied", name, email, followers: 0 }).onConflictDoNothing({ target: [I.platform, I.handle] });
+      const [them] = await tx.select({ id: I.id, email: I.email }).from(I).where(and(eq(I.platform, "applied"), eq(I.handle, handle))).limit(1);
+      if (them && them.email?.toLowerCase() === email) {
+        await tx.insert(CI).values({ campaignId: form.campaignId, influencerId: them.id, approvalStatus: "pending", appliedAt: now, applicationData: { via } }).onConflictDoNothing({ target: [CI.campaignId, CI.influencerId] });
+        ci = (await tx.select({ id: CI.id }).from(CI).where(and(eq(CI.campaignId, form.campaignId), eq(CI.influencerId, them.id))).limit(1))[0]?.id ?? null;
+      }
     }
-  }
-  return { ok: true };
+
+    const answers = {
+      fullName: name, email, phone: input.phone.trim().slice(0, 40) || null, handle: handle || null,
+      paymentDetails: input.payment.trim() ? { sealed: encrypt(input.payment.trim()) } : null, address: line ? { line } : null,
+      timelineOk: input.timelineOk, timelineNote: note, compensationSnapshot: form.compensation ?? form.copy, agreed: true, via,
+    };
+    const [before] = await tx.select({ id: S.id }).from(S).where(and(eq(S.campaignId, form.campaignId), ci ? eq(S.campaignInfluencerId, ci) : sql`lower(${S.email}) = ${email}`)).limit(1);
+    if (before) await tx.update(S).set({ ...answers, submittedAt: now }).where(eq(S.id, before.id));
+    else await tx.insert(S).values({ ...answers, campaignFormId: form.id, campaignId: form.campaignId, campaignInfluencerId: ci });
+    if (!ci) return null;
+
+    if (known) {
+      const yes = { agreementStatus: "agreed", formCompletedAt: now, timelineOk: input.timelineOk, timelineNote: note };
+      await tx.insert(Deal).values({ campaignInfluencerId: ci, ...yes }).onConflictDoUpdate({ target: Deal.campaignInfluencerId, set: { ...yes, formCompletedAt: sql`coalesce(${Deal.formCompletedAt}, ${now.toISOString()}::timestamp)`, updatedAt: now } });
+      if (invited) {
+        // The link reached them, so the address they type now is the one to use from here on: mail, sign-in and portal all follow it.
+        const [cur] = await tx.select({ id: I.id, email: I.email }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).where(eq(CI.id, ci)).limit(1);
+        if (cur && cur.email?.trim().toLowerCase() !== email) await tx.update(I).set({ email }).where(eq(I.id, cur.id));
+      }
+    }
+    // Once a parcel is on its way the label can't change, so the address on it stays.
+    if (line) await tx.insert(Ship).values({ campaignInfluencerId: ci, address: { line } }).onConflictDoUpdate({ target: Ship.campaignInfluencerId, set: { address: { line }, updatedAt: now }, setWhere: sql`${Ship.trackingNumber} is null and ${Ship.deliveryStatus} = 'pending'` });
+    return { ci, known };
+  });
+
+  if (!person?.known) return { ok: true, portal: null };
+  await welcomeBack(email);
+  const [who] = await db.select({ handle: I.handle, platform: I.platform, followers: I.followers, approval: CI.approvalStatus }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).where(eq(CI.id, person.ci)).limit(1);
+  await record({ kind: "signed_up", key: person.ci, person: person.ci, campaignId: form.campaignId, meta: { via } });
+  if (who?.approval === "dropped") return { ok: true, portal: null };
+  const creatorId = await accountFor({ email, name, handle: who?.handle ?? handle, platform: who?.platform ?? null, followers: who?.followers, address: line || null, picked: true });
+  if (!creatorId) return { ok: true, portal: null };
+  await welcome(person.ci, creatorId);
+  return { ok: true, portal: signInLink(creatorId) };
 }
 
 /** The signed signup link for a reply. Empty until the brief is confirmed, and unchanged after they submit. */

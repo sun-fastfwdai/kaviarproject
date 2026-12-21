@@ -4,12 +4,15 @@ import { db, schema } from "../db";
 import { safeEqual } from "../crypto";
 import { env } from "../env";
 import { gmailCanRead } from "./gmail";
-import { matchThreadToCreator, ourAddressSet, type KnownThread, type Recipient } from "./match";
+import { matchThreadToCreator, oursFrom, ourAddressSet, type KnownThread, type Recipient } from "./match";
+import { stopMail } from "./optout";
+import { readInboundReply, wantsOut } from "../creators/inbound-read";
+import { record } from "../creators/events";
 import { fetchGmailThread, GmailHistoryGapError, GmailNotFoundError, listGmailHistory, listGmailThreadIdsSince, watchGmailMailbox, type GmailLetter } from "./read";
 import { gmailAccess } from "./tokens";
 
 const LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
-const RENEW_BEFORE_MS = 24 * 60 * 60 * 1000;
+const RENEW_BEFORE_MS = 48 * 60 * 60 * 1000; // renewed daily, so one bad day still leaves a second try before replies stop arriving
 const STALE_RUNNING_MS = 10 * 60 * 1000;
 
 const C = schema.emailConnections;
@@ -30,7 +33,7 @@ async function booksFor(connectionId: string): Promise<BrandBook[]> {
   if (!brandIds.length) return [];
   const people = await db.select({
     id: CI.id, brandId: Camp.brandId, email: I.email,
-  }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(I, eq(I.id, CI.influencerId)).where(inArray(Camp.brandId, brandIds));
+  }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(I, eq(I.id, CI.influencerId)).where(inArray(Camp.brandId, brandIds)).orderBy(sql`${CI.lastContactedAt} asc nulls first`); // the campaign that wrote last wins an address on several
   return brandIds.map((brandId) => ({
     brandId,
     known: threads.filter((t) => t.brandId === brandId && t.gmailThreadId).map((t) => ({ gmailThreadId: t.gmailThreadId!, campaignInfluencerId: t.campaignInfluencerId })),
@@ -38,12 +41,13 @@ async function booksFor(connectionId: string): Promise<BrandBook[]> {
   }));
 }
 
+/** Every address of ours, disconnected ones too: what they sent is still ours. */
 async function ours(): Promise<ReadonlySet<string>> {
-  const rows = await db.select({ email: C.email }).from(C).where(eq(C.status, "connected"));
+  const rows = await db.select({ email: C.email }).from(C);
   return ourAddressSet(rows.map((r) => r.email));
 }
 
-async function storeThread(connectionId: string, gmailThreadId: string, messages: GmailLetter[], campaignInfluencerId: string, our: ReadonlySet<string>, now: Date) {
+async function storeThread(connectionId: string, gmailThreadId: string, messages: GmailLetter[], campaignInfluencerId: string, creatorEmail: string | null, our: ReadonlySet<string>, now: Date) {
   const [existing] = await db.select({ id: T.id, emailConnectionId: T.emailConnectionId }).from(T).where(eq(T.campaignInfluencerId, campaignInfluencerId)).limit(1);
   const thread = existing
     ? existing
@@ -56,7 +60,9 @@ async function storeThread(connectionId: string, gmailThreadId: string, messages
     const outbound = Boolean(message.from) && our.has(message.from!.toLowerCase());
     return {
       threadId: thread.id,
-      direction: outbound ? "outbound" : "inbound",
+      // Bounces and out-of-office mail are kept as "system": the thread shows them to nobody and the agent never answers them.
+      direction: outbound ? "outbound" : message.kind === "person" ? "inbound" : "system",
+      kind: outbound ? "person" as const : message.kind,
       gmailMessageId: message.id,
       rfcMessageId: message.rfcMessageId,
       fromAddr: message.from,
@@ -73,17 +79,23 @@ async function storeThread(connectionId: string, gmailThreadId: string, messages
     : [];
   const have = new Set(existingMessages.map((m) => m.gmailMessageId));
   const fresh = rows.filter((r) => !have.has(r.gmailMessageId));
-  if (fresh.length) await db.insert(M).values(fresh).onConflictDoNothing();
+  // Only what this run stored is acted on, so the same reply arriving through two pushes is read once.
+  const kept = fresh.length ? new Set((await db.insert(M).values(fresh.map(({ kind: _, ...row }) => row)).onConflictDoNothing().returning({ id: M.gmailMessageId })).map((r) => r.id)) : new Set<string | null>();
   for (const row of rows) {
     if (!have.has(row.gmailMessageId) || !row.rfcMessageId) continue;
     await db.update(M).set({ rfcMessageId: row.rfcMessageId }).where(and(eq(M.gmailMessageId, row.gmailMessageId), isNull(M.rfcMessageId)));
   }
   const last = messages.at(-1)?.internalDate ?? null;
   await db.update(T).set({ lastCheckedAt: now, ...(last ? { lastMessageAt: last } : {}) }).where(eq(T.id, thread.id));
-  if (rows.some((r) => r.direction === "inbound")) {
-    await db.update(CI).set({ contactStatus: "replied", updatedAt: now }).where(eq(CI.id, campaignInfluencerId));
+  const news = fresh.filter((r) => kept.has(r.gmailMessageId)), replies = news.filter((r) => r.direction === "inbound");
+  if (replies.length) await db.update(CI).set({ contactStatus: "replied", updatedAt: now }).where(eq(CI.id, campaignInfluencerId));
+  for (const r of replies) await record({ kind: "reply_read", key: r.gmailMessageId, person: campaignInfluencerId, meta: { read: readInboundReply(r.bodyText) }, at: r.receivedAt });
+  if (creatorEmail) {
+    if (replies.some((r) => wantsOut(r.bodyText))) await stopMail(creatorEmail, "unsubscribed", "reply");
+    else if (news.some((r) => r.kind === "bounce")) await stopMail(creatorEmail, "bounced", "bounce");
   }
-  return fresh.filter((r) => r.direction === "inbound").length;
+  if (news.some((r) => r.kind === "refused")) await record({ kind: "bounced", key: `${campaignInfluencerId}:refused`, person: campaignInfluencerId, meta: { refused: true } });
+  return replies.length;
 }
 
 /**
@@ -92,7 +104,7 @@ async function storeThread(connectionId: string, gmailThreadId: string, messages
  * A history push fetches only the thread ids Gmail named.
  */
 export async function syncMailbox(connectionId: string, options: { lookback?: boolean; onlyThreadIds?: string[] } = {}): Promise<{ threads: number; inbound: number }> {
-  const [conn] = await db.select({ id: C.id, status: C.status, scope: C.scope }).from(C).where(eq(C.id, connectionId)).limit(1);
+  const [conn] = await db.select({ id: C.id, email: C.email, status: C.status, scope: C.scope }).from(C).where(eq(C.id, connectionId)).limit(1);
   if (!conn || conn.status !== "connected") throw new Error("That mailbox is not connected");
   if (!gmailCanRead(conn.scope)) throw new Error("This mailbox can't read mail. Connect it again.");
   const books = await booksFor(connectionId);
@@ -100,7 +112,7 @@ export async function syncMailbox(connectionId: string, options: { lookback?: bo
 
   const owned = await db.select({ gmailThreadId: T.gmailThreadId, lastMessageAt: T.lastMessageAt }).from(T).where(eq(T.emailConnectionId, connectionId));
   const live = await gmailAccess(connectionId);
-  const our = await ours();
+  const all = await ours();
   let ids: string[];
   if (options.onlyThreadIds) ids = [...new Set(options.onlyThreadIds)];
   else {
@@ -127,9 +139,11 @@ export async function syncMailbox(connectionId: string, options: { lookback?: bo
     }
     seen.add(gmailThreadId);
     for (const book of books) {
+      const our = oursFrom(conn.email, all, book.recipients.map((r) => r.email));
       const match = matchThreadToCreator(gmailThreadId, messages, book.known, book.recipients, our);
       if (!match) continue;
-      inbound += await storeThread(connectionId, gmailThreadId, messages, match.campaignInfluencerId, our, now);
+      const email = book.recipients.find((r) => r.campaignInfluencerId === match.campaignInfluencerId)?.email ?? null;
+      inbound += await storeThread(connectionId, gmailThreadId, messages, match.campaignInfluencerId, email, our, now);
       threads += 1;
       if (match.matchedBy === "address") {
         book.known.push({ gmailThreadId, campaignInfluencerId: match.campaignInfluencerId });
@@ -202,6 +216,31 @@ export async function acceptGmailPush(input: { body: string; authorization: stri
   }
 }
 
+const CATCH_UP_MS = 60 * 60 * 1000;
+/**
+ * Read a mailbox whose pushes have stopped. A watch lasts about seven days and a push can be lost, so a connected mailbox with a lapsed
+ * watch, or a conversation nobody has looked at for an hour, is read directly. Without this, replies sent while it was down never show.
+ */
+export async function catchUpMailboxes(): Promise<{ read: number; failed: number }> {
+  const now = new Date(), boxes = await db.select({ id: C.id, scope: C.scope, ends: C.gmailWatchExpiresAt, history: C.gmailHistoryId }).from(C).where(eq(C.status, "connected"));
+  let read = 0, failed = 0;
+  for (const box of boxes) {
+    if (!gmailCanRead(box.scope) || (box.ends && box.ends > now)) continue;
+    const [t] = await db.select({ seen: sql<string | null>`max(${T.lastCheckedAt})`, n: sql<number>`count(*)::int` }).from(T).where(eq(T.emailConnectionId, box.id));
+    if (!t?.n || (t.seen && now.getTime() - new Date(t.seen).getTime() < CATCH_UP_MS)) continue;
+    try {
+      if (box.history) await applyGmailHistory(box.id, box.history);
+      else await syncMailbox(box.id, { lookback: true });
+      await db.update(T).set({ lastCheckedAt: now }).where(eq(T.emailConnectionId, box.id));
+      read += 1;
+    } catch (error) {
+      failed += 1;
+      console.error("[mailbox catch-up]", box.id, (error instanceof Error ? error.message : String(error)).slice(0, 200));
+    }
+  }
+  return { read, failed };
+}
+
 /** Work through queued Gmail pushes. */
 export async function drainInboundJobs(): Promise<{ done: number; failed: number }> {
   const now = new Date();
@@ -253,8 +292,9 @@ export async function renewDueGmailWatches(): Promise<{ renewed: number; failed:
         updatedAt: new Date(),
       }).where(eq(C.id, row.id));
       renewed += 1;
-    } catch {
+    } catch (error) {
       failed += 1;
+      console.error("[gmail watch] renewal failed", row.id, (error instanceof Error ? error.message : String(error)).slice(0, 200));
     }
   }
   return { renewed, failed, skipped };

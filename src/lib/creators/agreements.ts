@@ -5,6 +5,7 @@ import { db, schema } from "../db";
 import { agreementsCovered, type AgreementArea, type AgreementSigner, type CampaignAgreement } from "./types";
 import { myCampaigns } from "./assigned";
 import { sign } from "./data";
+import { onCampaign } from "./on";
 
 const C = schema.kayCampaigns;
 const P = schema.campaignInfluencers;
@@ -63,7 +64,7 @@ export async function agreementState(brandId: string, campaignId: string): Promi
   const [camp] = await db.select({ agreements: C.agreements }).from(C).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
   if (!camp) return null;
   const items = kept(camp.agreements ?? []).map(({ id, title, body, area }) => ({ id, title, body, ...(area ? { area } : {}) }));
-  const members = await db.select({ id: P.id, email: I.email, name: I.name, handle: I.handle }).from(P).innerJoin(I, eq(I.id, P.influencerId)).where(and(eq(P.campaignId, campaignId), sql`${P.approvalStatus} <> 'dropped'`));
+  const members = await db.select({ id: P.id, email: I.email, name: I.name, handle: I.handle }).from(P).innerJoin(I, eq(I.id, P.influencerId)).where(and(eq(P.campaignId, campaignId), onCampaign));
   const emails = [...new Set(members.map((m) => (m.email ?? "").trim().toLowerCase()).filter(Boolean))];
   const people = members.length;
   const creators = emails.length ? await db.select({ id: CR.id, email: CR.email }).from(CR).where(inArray(sql`lower(${CR.email})`, emails)) : [];

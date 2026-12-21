@@ -275,6 +275,17 @@ export async function pickUp(brand: Brand, post: string): Promise<Job | null> {
   return (await claim(brand.id, job)) ? job : null;
 }
 
+/** Find one job that stopped halfway, on any brand, and work on it. One a run: a job can fill the whole time a server has. */
+export async function resumeStuck(): Promise<number> {
+  const N = schema.agentNotes, BRANDS = schema.brands;
+  const rows = await db.select({ brand: BRANDS, body: N.body }).from(N).innerJoin(BRANDS, eq(BRANDS.id, N.brandId)).where(sql`${N.key} like 'ugc-job:%' and ${N.body}->>'step' not in ('choose', 'done') and ${N.body}->>'error' is null`).orderBy(N.createdAt).limit(50);
+  for (const r of rows) {
+    const job = await pickUp(r.brand, (r.body as unknown as Job).post);
+    if (job) { await workOn(r.brand, job); return 1; }
+  }
+  return 0;
+}
+
 export type PlanItem = {
   i: number; kind: Kind; name: string; why: string; hook: string; seconds: number; parts: Part[]; opens: string | null; thumb: string | null; basis: { label: string; text: string } | null;
   state: "ready" | "waiting" | "cutting" | "made" | "failed"; note: string | null; ad: { id: string; video: string; cover: string | null; status: UgcAdRow["status"] } | null;

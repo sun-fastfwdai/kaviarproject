@@ -10,6 +10,7 @@ import { createCreatorSession, destroyCreatorSession, requireCreator } from "@/l
 import { decline, mySend, received, sign, submit } from "@/lib/creators/data";
 import { okayCampaign, signSharedAgreement } from "@/lib/creators/agreements";
 import { checkCode, sendCode } from "@/lib/creators/email";
+import { moveAddress } from "@/lib/creators/parcel";
 import { askApproval } from "@/lib/access/request";
 
 const C = schema.creators;
@@ -20,7 +21,7 @@ export async function creatorLogin(_: CreatorState, form: FormData): Promise<Cre
   const p = Login.safeParse(Object.fromEntries(form));
   if (!p.success) return { at: Date.now(), error: "Enter your email and password.", email: String(form.get("email") ?? "") };
   const [c] = await db.select({ id: C.id, hash: C.passwordHash, sample: C.isSample, approvedAt: C.approvedAt }).from(C).where(eq(C.email, p.data.email)).limit(1);
-  if (!c || c.sample || !c.hash || !(await verifyPassword(p.data.password, c.hash))) return { at: Date.now(), error: c && !c.sample && !c.hash ? "This account signs in with Google." : "That email and password don’t match.", email: p.data.email };
+  if (!c || c.sample || !c.hash || !(await verifyPassword(p.data.password, c.hash))) return { at: Date.now(), error: c && !c.sample && !c.hash ? "This account signs in with a code we email you." : "That email and password don’t match.", email: p.data.email };
   if (!c.approvedAt) return { at: Date.now(), error: "Kaviar is reviewing this account. You’ll be able to sign in once it’s approved.", email: p.data.email };
   await db.update(C).set({ seenAt: new Date() }).where(eq(C.id, c.id));
   await createCreatorSession(c.id);
@@ -30,7 +31,7 @@ export async function creatorLogin(_: CreatorState, form: FormData): Promise<Cre
 export type CreatorJoin = { at: number; error?: string; ok?: boolean; name: string; email: string; instagram: string; tiktok: string; address: string } | undefined;
 const Join = z.object({
   name: z.string().trim().min(1, "Add your name").max(80), email: z.string().trim().toLowerCase().email("Enter a valid email").max(200),
-  instagram: z.string().trim().max(120), tiktok: z.string().trim().max(120), password: z.string().min(10, "Use at least 10 characters"),
+  instagram: z.string().trim().max(120), tiktok: z.string().trim().max(120),
   address: z.string().trim().min(1, "Add your shipping address").max(400),
 });
 /** "@name", "name" or the profile's address, as just the name. */
@@ -45,7 +46,7 @@ export async function joinCreator(_: CreatorJoin, form: FormData): Promise<Creat
   const handles = (["instagram", "tiktok"] as const).map((platform) => ({ platform, handle: handleOf(p.data[platform]), followers: null })).filter((h) => /^[a-z0-9._]{2,40}$/.test(h.handle));
   if (!handles.length) return { ...keep, error: "Add your Instagram or TikTok" };
   const now = new Date();
-  const [made] = await db.insert(C).values({ name: p.data.name, email: p.data.email, handles, address: p.data.address, passwordHash: await hashPassword(p.data.password), appliedAt: now, seenAt: now, approvedAt: null }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
+  const [made] = await db.insert(C).values({ name: p.data.name, email: p.data.email, handles, address: p.data.address, appliedAt: now, seenAt: now, approvedAt: null }).onConflictDoNothing({ target: C.email }).returning({ id: C.id });
   if (!made) return { ...keep, error: "You’re already on our list. Sign in instead." };
   const handlesLine = handles.map((h) => `${h.platform}: @${h.handle}`).join(", ");
   await askApproval({ kind: "creator", id: made.id, title: `Approve creator · ${p.data.name}`, lines: [`${p.data.name} (${p.data.email}) asked to join as a creator.`, handlesLine, `Ships to: ${p.data.address}`] });
@@ -140,6 +141,7 @@ export async function saveProfile(_: CreatorState, form: FormData): Promise<Crea
   const me = await requireCreator(), p = Profile.safeParse(Object.fromEntries(form));
   if (!p.success) return { at: Date.now(), error: p.error.issues[0]?.message ?? "Check the form." };
   await db.update(C).set({ name: p.data.name, address: p.data.address || null }).where(eq(C.id, me.id));
+  await moveAddress(me.id, p.data.address || null);
   revalidatePath("/creator", "layout");
   return { at: Date.now(), ok: "Saved" };
 }

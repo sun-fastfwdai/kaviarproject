@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Select } from "@/components/select";
 import type { Funnel } from "@/lib/creators/status";
+import type { Applicant } from "@/lib/creators/kay";
 import { assignBriefAction, assignPoolCampaignAction, deleteCampaignAction, launchCampaignAction, searchPoolAction } from "../../actions";
 import { BriefForm } from "../brief-form";
 import { CampaignSetup } from "../setup";
@@ -18,7 +19,7 @@ export type CampaignTab = "overview" | "people" | "ops" | "campaign" | "creator"
 export type Lane = "outreach" | "contract" | "seed" | "review";
 export type PersonCard = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue"; waiting?: boolean;
-  funnel: Funnel; sentence: string; action: string | null; next: string; inbounds: number;
+  funnel: Funnel; sentence: string; action: string | null; next: string; inbounds: number; address: string | null;
 };
 export type DraftCard = { id: string; personId: string; name: string; handle: string; group: string; subject: string; preview: string };
 export type WaitingReply = { id: string; name: string; handle: string; preview: string };
@@ -40,7 +41,7 @@ export function CampaignBoard(p: {
   uploads: { id: string; creator: string; name: string; status: string }[];
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
-  drafts: DraftCard[]; stage: StageKey; roster: PersonCard[];
+  drafts: DraftCard[]; stage: StageKey; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
   form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog" | "brand"> | null;
   products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
@@ -148,7 +149,7 @@ export function CampaignBoard(p: {
         )}
 
         {p.tab === "ops" && launched && (
-          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} />
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} agentOn={p.agentOn} />
         )}
 
         {p.tab === "campaign" && (

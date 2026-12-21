@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { CreatorRow } from "./roster";
 import { playbookFor, type OfferKind } from "./form";
@@ -8,6 +8,7 @@ import { deriveCreatorOps, type ActionKind, type Funnel, type StatusDetail } fro
 import { SEND, type BriefBody, type BriefTerms, type Handle, type SendStatus } from "./types";
 import { snapshotOf, type PostSnapshot } from "../tikhub/read-post";
 import { uniqueVideos } from "./post-url";
+import { applicant, onCampaign } from "./on";
 
 const C = schema.kayCampaigns;
 const B = schema.kayCampaignBriefs;
@@ -16,6 +17,7 @@ const P = schema.campaignInfluencers;
 const D = schema.campaignInfluencerDeals;
 const S = schema.shipments;
 const Post = schema.contentPosts;
+const Sub = schema.campaignFormSubmissions;
 
 export type KayCampaignRow = {
   id: string; title: string; product: string | null; stage: string; creators: number; due: string | null; fee: number | null; budget: number | null;
@@ -29,7 +31,7 @@ export async function listKayCampaigns(brandId: string): Promise<KayCampaignRow[
     budget: B.budget, productInfo: B.productInfo, timeline: B.timeline, compensation: B.compensation,
   }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(eq(C.brandId, brandId)).orderBy(desc(C.updatedAt));
   const counts = rows.length
-    ? await db.select({ id: P.campaignId, n: sql<number>`count(*)::int` }).from(P).where(sql`${P.campaignId} in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)})`).groupBy(P.campaignId)
+    ? await db.select({ id: P.campaignId, n: sql<number>`count(*)::int` }).from(P).where(sql`${P.campaignId} in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) and ${onCampaign}`).groupBy(P.campaignId)
     : [];
   const nOf = new Map(counts.map((c) => [c.id, c.n]));
   return rows.map((r) => {
@@ -91,7 +93,7 @@ export async function saveKaySetup(brandId: string, campaignId: string, v: { nam
 /** Portal creators already placed on this campaign, so a brief assigned later still reaches them. */
 export async function creatorIdsOnCampaign(campaignId: string): Promise<string[]> {
   const CR = schema.creators;
-  const rows = await db.select({ email: I.email }).from(P).innerJoin(I, eq(I.id, P.influencerId)).where(and(eq(P.campaignId, campaignId), sql`${P.approvalStatus} <> 'dropped'`));
+  const rows = await db.select({ email: I.email }).from(P).innerJoin(I, eq(I.id, P.influencerId)).where(and(eq(P.campaignId, campaignId), onCampaign));
   const emails = [...new Set(rows.map((r) => (r.email ?? "").trim().toLowerCase()).filter(Boolean))];
   if (!emails.length) return [];
   const people = await db.select({ id: CR.id, email: CR.email }).from(CR).where(inArray(sql`lower(${CR.email})`, emails));
@@ -107,7 +109,7 @@ export async function launchKayCampaign(brandId: string, campaignId: string): Pr
   if (!product || !(Number(row.budget) > 0) || !offer || !row.ready) return { error: "Save the campaign brief and confirm it to open the form." };
   if (!(row.agreements ?? []).some((a) => !a.area && a.title.trim() && a.body.trim())) return { error: "Write the usage rights creators agree to before this opens." };
   if (!row.briefId) return { error: "Assign a creator brief, or make one." };
-  const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(P).where(and(eq(P.campaignId, campaignId), sql`${P.approvalStatus} <> 'dropped'`));
+  const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(P).where(and(eq(P.campaignId, campaignId), onCampaign));
   if (!n?.n) return { error: "Find at least one creator and assign them." };
   await db.update(C).set({ stage: "live", updatedAt: new Date() }).where(eq(C.id, campaignId));
   return { ok: true };
@@ -136,12 +138,19 @@ export type BoardPerson = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue";
   lane: "outreach" | "contract" | "seed" | "review" | null;
   funnel: Funnel; detail: StatusDetail | null; sentence: string; action: ActionKind | null; rowLabel: string; next: string; inbounds: number;
+  /** Where their product goes, for the person shipping it. */
+  address: string | null;
 };
+/** Someone who applied through the open form and is waiting for a yes or no. */
+export type Applicant = { id: string; name: string; handle: string; email: string; at: string | null; timelineOk: boolean | null; note: string | null };
 export type BoardDraft = { id: string; personId: string; name: string; handle: string; group: string; subject: string; preview: string };
 export type KayBoard = {
   id: string; title: string; stage: string; product: string | null; goal: string; offer: string; due: string | null; fee: number | null; budget: number | null; ships: boolean;
   people: BoardPerson[];
   drafts: BoardDraft[];
+  applicants: Applicant[];
+  /** Whether the agent may write drafts here. It never sends either way. */
+  agentOn: boolean;
   /** The Creative Studio brief this campaign runs. Its creators and their videos show on the board. */
   brief: { id: string; title: string; hooks: string[]; usage: string; usageDays: number | null } | null;
   uploads: { id: string; creator: string; name: string; status: string }[];
@@ -162,22 +171,24 @@ const toneOf = (funnel: Funnel, action: ActionKind | null): BoardPerson["tone"] 
 
 export async function getKayBoard(brandId: string, id: string): Promise<KayBoard | null> {
   const [row] = await db.select({
-    id: C.id, title: C.name, stage: C.stage, budget: B.budget, productInfo: B.productInfo, timeline: B.timeline, compensation: B.compensation, objective: B.objective, playbook: C.playbook, briefId: B.studioBriefId,
+    id: C.id, title: C.name, stage: C.stage, budget: B.budget, productInfo: B.productInfo, timeline: B.timeline, compensation: B.compensation, objective: B.objective, playbook: C.playbook, briefId: B.studioBriefId, agentOn: C.agentOn,
   }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, id), eq(C.brandId, brandId))).limit(1);
   if (!row) return null;
   const people = await db.select({
     id: P.id, approval: P.approvalStatus, contact: P.contactStatus, appliedAt: P.appliedAt,
-    handle: I.handle, name: I.name, followers: I.followers,
+    handle: I.handle, name: I.name, email: I.email, followers: I.followers,
     agreement: D.agreementStatus, formCompletedAt: D.formCompletedAt,
     tracking: S.trackingNumber, carrier: S.carrier, delivery: S.deliveryStatus, deliveredAt: S.deliveredAt, address: S.address,
     payStatus: Pay.status, payAmount: Pay.amount,
-  }).from(P).innerJoin(I, eq(I.id, P.influencerId)).leftJoin(D, eq(D.campaignInfluencerId, P.id)).leftJoin(S, eq(S.campaignInfluencerId, P.id)).leftJoin(Pay, eq(Pay.campaignInfluencerId, P.id)).where(eq(P.campaignId, id));
+  }).from(P).innerJoin(I, eq(I.id, P.influencerId)).leftJoin(D, eq(D.campaignInfluencerId, P.id)).leftJoin(S, eq(S.campaignInfluencerId, P.id)).leftJoin(Pay, eq(Pay.campaignInfluencerId, P.id)).where(and(eq(P.campaignId, id), sql`not ${applicant}`));
   const ids = people.map((p) => p.id);
+  const applied = await db.select({ id: P.id, name: I.name, handle: I.handle, email: I.email, at: P.appliedAt, timelineOk: Sub.timelineOk, note: Sub.timelineNote })
+    .from(P).innerJoin(I, eq(I.id, P.influencerId)).leftJoin(Sub, eq(Sub.campaignInfluencerId, P.id)).where(and(eq(P.campaignId, id), applicant)).orderBy(asc(P.appliedAt));
   const posts = ids.length ? await db.select({ id: Post.id, ci: Post.campaignInfluencerId, status: Post.status, deadline: Post.deadline, url: Post.postUrl, snapshot: Post.engagementSnapshot }).from(Post).where(inArray(Post.campaignInfluencerId, ids)) : [];
   const mail = ids.length ? await db.select({
     ci: Thread.campaignInfluencerId, direction: M.direction, at: M.receivedAt,
     body: sql<string>`case when ${M.direction} = 'inbound' then left(${M.bodyText}, 2000) else '' end`,
-  }).from(M).innerJoin(Thread, eq(Thread.id, M.threadId)).where(inArray(Thread.campaignInfluencerId, ids)).orderBy(asc(M.receivedAt)) : [];
+  }).from(M).innerJoin(Thread, eq(Thread.id, M.threadId)).where(and(inArray(Thread.campaignInfluencerId, ids), inArray(M.direction, ["inbound", "outbound"]))).orderBy(asc(M.receivedAt)) : [];
   const drafts = await db.select({
     id: Draft.id, personId: Draft.campaignInfluencerId, group: Draft.uiGroup, subject: Draft.subject, body: Draft.body,
     mode: Draft.threadMode, at: Draft.createdAt, focus: Draft.focusKeys,
@@ -204,6 +215,9 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   const ships = row.playbook !== "paid_direct" && row.playbook !== "affiliate";
   const named = new Map(people.map((p) => [p.id, p]));
   const studio = row.briefId ? await studioSide(brandId, row.briefId, usd) : null;
+  // The same person can be here twice: on the campaign, and in their portal with the brief. They are one row, as far along as either says.
+  const sideOf = new Map((studio?.people ?? []).map((p) => [p.email, p])), mailOfPerson = (e: string | null) => (e ?? "").trim().toLowerCase();
+  const onList = new Set(people.map((p) => mailOfPerson(p.email)));
   return {
     id: row.id, title: row.title, stage: row.stage, product: (row.productInfo as { name?: string } | null)?.name ?? null,
     goal: row.objective ?? "", offer: pay?.offer ?? row.playbook, due: time?.due ?? null, fee, budget: row.budget, ships,
@@ -218,13 +232,16 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
         payment: p.payStatus ? { status: p.payStatus, amount: Number(p.payAmount ?? 0) } : null,
         ships,
       });
-      return {
+      return ahead({
         id: p.id, name: p.name || p.handle, handle: `@${p.handle}`, followers: followers(p.followers), fee: usd(fee),
         status: ops.rowLabel, tone: toneOf(ops.funnel, ops.action), lane: laneOf(ops.funnel),
         funnel: ops.funnel, detail: ops.detail, sentence: ops.sentence, action: ops.action, rowLabel: ops.rowLabel, next: ops.next,
         inbounds: (mailOf.get(p.id) ?? []).filter((m) => m.direction === "inbound").length,
-      };
-    }).concat(studio?.people ?? []),
+        address: (p.address as { line?: string } | null)?.line?.trim() || null,
+      }, sideOf.get(mailOfPerson(p.email)));
+    }).concat((studio?.people ?? []).filter((p) => !onList.has(p.email)).map(({ email: _, ...p }) => p)),
+    applicants: applied.map((a) => ({ id: a.id, name: a.name || a.handle, handle: `@${a.handle}`, email: a.email ?? "", at: a.at?.toISOString() ?? null, timelineOk: a.timelineOk, note: a.note })),
+    agentOn: row.agentOn,
     drafts: drafts.map((d) => {
       const who = named.get(d.personId);
       return { id: d.id, personId: d.personId, name: who?.name || who?.handle || "Creator", handle: who ? `@${who.handle}` : "", group: d.group, subject: d.subject, preview: d.body.replace(/\s+/g, " ").trim().slice(0, 140) };
@@ -240,9 +257,19 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   };
 }
 
+const FAR: Record<Funnel, number> = { closed: -1, not_contacted: 0, awaiting_reply: 1, accepted: 2, shipped: 3, delivered: 4, posted: 5, completed: 6 };
+/** Their campaign row, moved on to where their portal says they are when that is further. */
+function ahead(p: BoardPerson, side: BoardPerson | undefined): BoardPerson {
+  if (!side || p.funnel === "closed") return p;
+  const saidNo = side.funnel === "closed" && FAR[p.funnel] < FAR.accepted; // turned the brief down in their portal
+  if (!saidNo && FAR[side.funnel] <= FAR[p.funnel]) return p;
+  const action = p.action === "review_reply" ? p.action : null;
+  return { ...p, funnel: side.funnel, status: side.status, tone: side.tone, lane: side.lane, sentence: `${side.status} in their portal`, action, next: action ? p.next : "" };
+}
+
 const BR = schema.creatorBriefs, SD = schema.creatorSends, CR = schema.creators, UP = schema.creatorUploads;
 /** The brief a campaign runs: the creators it was sent to, placed in the same four lanes, and the videos they sent in. */
-async function studioSide(brandId: string, briefId: string, usd: (n: number | null) => string): Promise<Pick<KayBoard, "people" | "uploads"> & { brief: NonNullable<KayBoard["brief"]> } | null> {
+async function studioSide(brandId: string, briefId: string, usd: (n: number | null) => string): Promise<Pick<KayBoard, "uploads"> & { people: (BoardPerson & { email: string })[] } & { brief: NonNullable<KayBoard["brief"]> } | null> {
   const [b] = await db.select({ id: BR.id, title: BR.title, body: BR.body, terms: BR.terms }).from(BR).where(and(eq(BR.id, briefId), eq(BR.brandId, brandId))).limit(1);
   if (!b) return null;
   const body = b.body as BriefBody, terms = b.terms as BriefTerms;
@@ -258,7 +285,7 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
       const top = [...(s.handles as Handle[])].sort((x, y) => (y.followers ?? 0) - (x.followers ?? 0))[0];
       const funnel: Funnel = s.status === "declined" ? "closed" : s.status === "sent" || s.status === "opened" ? "awaiting_reply" : s.status === "accepted" ? "accepted" : "posted";
       return {
-        id: s.id, name: s.name, handle: top ? `@${top.handle}` : s.email, followers: top?.followers != null ? followers(top.followers) : "—", fee: usd(s.fee ?? terms.fee),
+        id: s.id, email: s.email.trim().toLowerCase(), address: null, name: s.name, handle: top ? `@${top.handle}` : s.email, followers: top?.followers != null ? followers(top.followers) : "—", fee: usd(s.fee ?? terms.fee),
         status: SEND[s.status].label, tone: SEND[s.status].tone, lane: laneOf(s.status, Boolean(s.agreement), s.shipping?.status === "delivered"),
         funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0,
       };
@@ -349,10 +376,15 @@ export async function addInfluencer(v: { name: string; email: string; niche: str
 export async function listInfluencers(limit = 10000): Promise<CreatorRow[]> {
   const rows = await db.select({
     id: I.id, handle: I.handle, platform: I.platform, name: I.name, email: I.email, followers: I.followers, niche: I.niche, country: I.locationCountry,
-  }).from(I).orderBy(desc(I.followers)).limit(limit);
+  }).from(I).where(notInArray(I.platform, ["applied", "test"])).orderBy(desc(I.followers)).limit(limit);
   return rows.map((r) => ({
     id: r.id, name: r.name || r.handle, email: r.email || "", niche: r.niche?.[0] ?? r.platform, country: r.country,
     handles: [{ platform: r.platform, handle: r.handle, followers: r.followers }] satisfies Handle[],
     rate: null, address: null, sample: false, invited: false, applied: false, seenAt: null, active: 0, approved: 0,
   }));
+}
+
+/** Let the agent write drafts on this campaign, or stop it. */
+export async function setAgent(brandId: string, campaignId: string, on: boolean): Promise<boolean> {
+  return (await db.update(C).set({ agentOn: on, updatedAt: new Date() }).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).returning({ id: C.id })).length > 0;
 }

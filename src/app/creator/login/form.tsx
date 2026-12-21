@@ -18,7 +18,7 @@ export function CreatorLoginForm({ lang, email: given, googleError }: { lang: La
   const t = AUTH[lang], email = asked?.email ?? checked?.email ?? logged?.email ?? given ?? "";
   const entering = asked?.step === "code" && asked.at !== left;
   const google = <a className="btn lg" href="/api/auth/oauth/google?from=creator">{t.google}</a>;
-  const foot = <>{google}<button type="button" className="btn lg" onClick={() => setMode(mode === "code" ? "password" : "code")}>{mode === "code" ? t.usePassword : t.codeAsk}</button><Swap ask={t.newHere} href="/creator/join">{t.joinFree}</Swap></>;
+  const foot = <>{google}<button type="button" className="sm i2 v2-quiet" onClick={() => setMode(mode === "code" ? "password" : "code")}>{mode === "code" ? t.usePassword : t.codeAsk}</button><Swap ask={t.newHere} href="/creator/join">{t.joinFree}</Swap></>;
 
   if (mode === "password") return (
     <form key="password" action={login} className="col g16">

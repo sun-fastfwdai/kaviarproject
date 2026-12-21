@@ -1,8 +1,13 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { applyDealPatch, asDealPatch, isNoEmailPatch } from "./deal";
 import { shippingUpdateObjective } from "./objective";
+import { firstTouchHasForm } from "./form";
+import { openPortalFor } from "./account";
+import { toPortal } from "./parcel";
+import { record } from "./events";
+import { optedOut } from "../mail/optout";
 
 const D = schema.outreachDrafts;
 const J = schema.outreachSendJobs;
@@ -13,22 +18,74 @@ const Post = schema.contentPosts;
 const Pay = schema.creatorPayments;
 const I = schema.influencers;
 const Deal = schema.campaignInfluencerDeals;
+const Box = schema.brandOutreachMailboxes;
+const Conn = schema.emailConnections;
 
 async function owned(brandId: string, campaignInfluencerId: string) {
   const [row] = await db.select({
-    id: CI.id, campaignId: CI.campaignId, platform: I.platform, agreement: Deal.agreementStatus,
+    id: CI.id, campaignId: CI.campaignId, platform: I.platform, email: I.email, approval: CI.approvalStatus, agreement: Deal.agreementStatus,
   }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(I, eq(I.id, CI.influencerId)).leftJoin(Deal, eq(Deal.campaignInfluencerId, CI.id)).where(and(eq(CI.id, campaignInfluencerId), eq(Camp.brandId, brandId))).limit(1);
   return row ?? null;
 }
 
-/** Approve one waiting draft. The deal patch is written here, and only here, then a send job is queued. */
-export async function approveDraft(brandId: string, memberId: string, draftId: string): Promise<{ ok: true } | { error: string }> {
+export type DraftEdit = { subject: string; body: string };
+const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+
+/** Why an approved email came back, without Gmail's own error text. */
+const inWords = (why: string) => (/^Gmail (?:send|refresh)|[{}<>]|fetch|\b\d{3}\b|not configured/i.test(why) ? "Gmail didn’t take this one. Try again." : why);
+
+/** The whole email, to read before anyone approves it. */
+export async function readDraft(brandId: string, draftId: string): Promise<{ id: string; name: string; to: string; subject: string; body: string; first: boolean; problem: string | null } | null> {
+  const [d] = await db.select({ id: D.id, subject: D.subject, body: D.body, intent: D.intent, status: D.status, name: I.name, handle: I.handle, email: I.email, failed: J.lastError }).from(D)
+    .leftJoin(J, and(eq(J.draftId, D.id), eq(J.status, "failed"))).innerJoin(CI, eq(CI.id, D.campaignInfluencerId)).innerJoin(I, eq(I.id, CI.influencerId)).innerJoin(Camp, eq(Camp.id, D.campaignId)).where(and(eq(D.id, draftId), eq(Camp.brandId, brandId))).limit(1);
+  if (!d || d.status !== "pending_approval") return null;
+  return { id: d.id, name: d.name || d.handle, to: d.email ?? "", subject: d.subject, body: d.body, first: d.intent === "first_touch", problem: d.failed ? inWords(d.failed) : null };
+}
+
+/** Throw a waiting draft away. The agent writes to this person again only when they write to us. */
+export async function discardDraft(brandId: string, memberId: string, draftId: string): Promise<{ ok: true } | { error: string }> {
+  const [draft] = await db.select({ id: D.id, ci: D.campaignInfluencerId, status: D.status }).from(D).where(eq(D.id, draftId)).limit(1);
+  if (!draft || !(await owned(brandId, draft.ci))) return { error: "That email is no longer here." };
+  if (draft.status !== "pending_approval") return { error: "That email is not waiting for approval." };
+  await db.update(D).set({ status: "cancelled", updatedAt: new Date() }).where(and(eq(D.id, draft.id), eq(D.status, "pending_approval")));
+  await record({ kind: "checked", key: `draft:${draft.id}`, person: draft.ci, meta: { discarded: true, by: memberId } });
+  return { ok: true };
+}
+
+/** Someone who applied through the open form: put them on the campaign, or turn them down. */
+export async function decideApplicant(brandId: string, campaignInfluencerId: string, yes: boolean): Promise<{ ok: true } | { error: string }> {
+  const person = await owned(brandId, campaignInfluencerId);
+  if (!person) return { error: "That creator is not on this campaign." };
+  if (person.approval !== "pending") return { error: "This one is already decided." };
+  const now = new Date();
+  await db.update(CI).set({ approvalStatus: yes ? "approved" : "dropped", updatedAt: now }).where(eq(CI.id, person.id));
+  if (yes) {
+    // They filled the form in when they applied, so a yes from us is the last thing missing.
+    const was = { agreementStatus: "agreed", formCompletedAt: now };
+    await db.insert(Deal).values({ campaignInfluencerId: person.id, ...was }).onConflictDoUpdate({ target: Deal.campaignInfluencerId, set: { ...was, updatedAt: now } });
+    await record({ kind: "signed_up", key: person.id, person: person.id, campaignId: person.campaignId, meta: { via: "open" } });
+    await openPortalFor(person.id);
+  }
+  return { ok: true };
+}
+
+/** Approve one waiting draft, as written or as edited. The deal patch is written here, and only here, then a send job is queued. */
+export async function approveDraft(brandId: string, memberId: string, draftId: string, edit?: DraftEdit): Promise<{ ok: true } | { error: string }> {
   const [draft] = await db.select().from(D).where(eq(D.id, draftId)).limit(1);
   if (!draft) return { error: "That email is no longer here." };
   const person = await owned(brandId, draft.campaignInfluencerId);
   if (!person || person.campaignId !== draft.campaignId) return { error: "That email is not on this campaign." };
   if (draft.status !== "pending_approval") return { error: "That email is not waiting for approval." };
+  const subject = (edit?.subject ?? draft.subject).trim().slice(0, 200), body = (edit?.body ?? draft.body).trim().slice(0, 20_000);
+  if (!subject || !body) return { error: "Add a subject and a message." };
+  if (draft.intent === "first_touch" && firstTouchHasForm(body)) return { error: "The first email cannot include the signup form." };
   const patch = asDealPatch(draft.proposedDealPatch);
+  if (!isNoEmailPatch(patch)) {
+    if (person.approval === "dropped") return { error: "This creator is off the campaign." };
+    if (await optedOut(person.email)) return { error: "This address asked us to stop, or does not exist." };
+    const [box] = await db.select({ id: Box.emailConnectionId }).from(Box).innerJoin(Conn, eq(Conn.id, Box.emailConnectionId)).where(and(eq(Box.brandId, brandId), eq(Conn.status, "connected"))).limit(1);
+    if (!box) return { error: "Connect a Gmail address for this brand under Mail first." };
+  }
   if (patch) await applyDealPatch(draft.campaignInfluencerId, patch);
   const now = new Date();
   if (isNoEmailPatch(patch)) {
@@ -36,9 +93,14 @@ export async function approveDraft(brandId: string, memberId: string, draftId: s
     return { ok: true };
   }
   if (person.agreement === "unsubscribed" || person.agreement === "declined") return { error: "This creator is not taking mail." };
-  const kind = draft.intent === "first_touch" ? "first_touch" : "reply";
-  await db.insert(J).values({ draftId: draft.id, campaignId: draft.campaignId, brandId, kind, availableAt: now }).onConflictDoNothing();
-  await db.update(D).set({ status: "queued", approvedBy: memberId, approvedAt: now, updatedAt: now }).where(eq(D.id, draft.id));
+  const kind = draft.intent === "first_touch" ? "first_touch" : "reply", edited = !same(subject, draft.subject) || !same(body, draft.body);
+  // One press wins: a second one, or a stop that arrived in between, finds the draft no longer waiting.
+  const claimed = await db.update(D).set({ status: "queued", subject, body, approvedBy: memberId, approvedAt: now, updatedAt: now }).where(and(eq(D.id, draft.id), eq(D.status, "pending_approval"))).returning({ id: D.id });
+  if (!claimed.length) return { error: "That email is not waiting for approval." };
+  await record({ kind: "checked", key: `draft:${draft.id}`, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { edited, by: memberId } });
+  // One that came back and is approved again goes on the same job.
+  await db.insert(J).values({ draftId: draft.id, campaignId: draft.campaignId, brandId, kind, availableAt: now })
+    .onConflictDoUpdate({ target: J.draftId, set: { status: "queued", availableAt: now, attempts: 0, deferReason: null, lastError: null, updatedAt: now }, setWhere: inArray(J.status, ["failed", "cancelled"]) });
   return { ok: true };
 }
 
@@ -53,6 +115,7 @@ export async function saveTracking(brandId: string, campaignInfluencerId: string
   const [box] = await db.select({ id: S.id }).from(S).where(eq(S.campaignInfluencerId, person.id)).limit(1);
   if (box) await db.update(S).set({ carrier: who || null, trackingNumber: number, deliveryStatus: "in_transit", shippedAt: now, updatedAt: now }).where(eq(S.id, box.id));
   else await db.insert(S).values({ campaignInfluencerId: person.id, carrier: who || null, trackingNumber: number, deliveryStatus: "in_transit", shippedAt: now });
+  await toPortal(person.id);
   const [waiting] = await db.select({ id: D.id }).from(D).where(and(eq(D.campaignInfluencerId, person.id), eq(D.status, "pending_approval"), sql`${SHIPPING} = any(${D.focusKeys})`)).limit(1);
   if (!waiting) {
     const goal = shippingUpdateObjective();
@@ -76,6 +139,7 @@ export async function markDelivered(brandId: string, campaignInfluencerId: strin
   const [box] = await db.select({ id: S.id }).from(S).where(eq(S.campaignInfluencerId, person.id)).limit(1);
   if (!box) return { error: "Add a tracking number before marking it delivered." };
   await db.update(S).set({ deliveryStatus: "delivered", deliveredAt: now, updatedAt: now }).where(eq(S.id, box.id));
+  await toPortal(person.id);
   return { ok: true };
 }
 
