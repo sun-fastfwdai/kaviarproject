@@ -36,15 +36,16 @@ from .types import (
 
 logger = logging.getLogger("ascent.context")
 
+# Kaviar stores the category on the brand. There is no tagline column.
 _BRAND_BY_CAMPAIGN = """
-SELECT b.id::text AS id, b.name, b.website, b.tagline, b.industry
+SELECT b.id::text AS id, b.name, b.website, NULL::text AS tagline, b.category AS industry
 FROM campaigns c
 JOIN brands b ON b.id = c.brand_id
 WHERE c.id = $1::uuid
 """
 
 _BRAND_BY_ID = """
-SELECT b.id::text AS id, b.name, b.website, b.tagline, b.industry
+SELECT b.id::text AS id, b.name, b.website, NULL::text AS tagline, b.category AS industry
 FROM brands b
 WHERE b.id = $1::uuid
 """
@@ -62,12 +63,12 @@ WHERE b.id = $1::uuid
 # Gmail is only the count when nothing is pinned. The address is selected so
 # a missing row stays distinguishable from a failed read; callers do not put
 # it on the brief.
+# A mailbox belongs to a brand through brand_outreach_mailboxes. The connection
+# row itself has no brand_id.
 _EMAIL_BY_CAMPAIGN = """
-SELECT COALESCE(pool.email, e.email) AS email,
-       COALESCE(pool.status, e.status) AS status,
-       COALESCE(NULLIF(pool.n, 0), brand.n, 0) AS mailbox_count
+SELECT pool.email AS email, pool.status AS status, pool.n AS mailbox_count
 FROM campaigns c
-LEFT JOIN LATERAL (
+JOIN LATERAL (
   SELECT x.email, x.status, count(*) OVER ()::int AS n
   FROM brand_outreach_mailboxes p
   JOIN email_connections x ON x.id = p.email_connection_id
@@ -75,28 +76,13 @@ LEFT JOIN LATERAL (
   ORDER BY p.created_at ASC
   LIMIT 1
 ) pool ON true
-LEFT JOIN LATERAL (
-  SELECT e.email, e.status
-  FROM email_connections e
-  WHERE e.brand_id = c.brand_id AND e.status <> 'revoked'
-  ORDER BY e.created_at ASC
-  LIMIT 1
-) e ON true
-LEFT JOIN LATERAL (
-  SELECT count(*)::int AS n
-  FROM email_connections x
-  WHERE x.brand_id = c.brand_id AND x.status <> 'revoked'
-) brand ON true
 WHERE c.id = $1::uuid
-  AND (pool.email IS NOT NULL OR e.email IS NOT NULL)
 """
 
 _EMAIL_BY_BRAND = """
-SELECT COALESCE(pool.email, e.email) AS email,
-       COALESCE(pool.status, e.status) AS status,
-       COALESCE(NULLIF(pool.n, 0), brand.n, 0) AS mailbox_count
+SELECT pool.email AS email, pool.status AS status, pool.n AS mailbox_count
 FROM (SELECT $1::uuid AS brand_id) b
-LEFT JOIN LATERAL (
+JOIN LATERAL (
   SELECT x.email, x.status, count(*) OVER ()::int AS n
   FROM brand_outreach_mailboxes p
   JOIN email_connections x ON x.id = p.email_connection_id
@@ -104,19 +90,6 @@ LEFT JOIN LATERAL (
   ORDER BY p.created_at ASC
   LIMIT 1
 ) pool ON true
-LEFT JOIN LATERAL (
-  SELECT e.email, e.status
-  FROM email_connections e
-  WHERE e.brand_id = b.brand_id AND e.status <> 'revoked'
-  ORDER BY e.created_at ASC
-  LIMIT 1
-) e ON true
-LEFT JOIN LATERAL (
-  SELECT count(*)::int AS n
-  FROM email_connections x
-  WHERE x.brand_id = b.brand_id AND x.status <> 'revoked'
-) brand ON true
-WHERE pool.email IS NOT NULL OR e.email IS NOT NULL
 """
 
 # Same rule as the mailbox above: the token column is not selected, so nothing
@@ -158,7 +131,7 @@ WHERE id = $1::uuid
 
 _CAMPAIGN_SNAPSHOT = """
 SELECT c.id::text AS id, c.name, c.stage, c.playbook, c.brand_id::text AS brand_id,
-       b.intake
+       b.intake, b.product_info, b.budget::text AS budget, b.ready
 FROM campaigns c
 LEFT JOIN campaign_briefs b ON b.campaign_id = c.id
 WHERE c.id = $1::uuid
@@ -411,6 +384,8 @@ async def load_store_catalog(pool: Any, scope: ContextScope) -> SourceResult[Sto
     try:
         row = await _fetchrow(pool, sql, arg)
     except Exception as exc:  # noqa: BLE001 - bad uuid, lost connection, missing table
+        if type(exc).__name__ == "UndefinedTableError":
+            return SourceResult.absent(source)
         logger.warning("store catalog load failed for scope %s", scope, exc_info=True)
         return SourceResult.failed(source, str(exc))
     if row is None:
@@ -445,6 +420,38 @@ async def load_campaign_snapshot(pool: Any, scope: ContextScope) -> SourceResult
             stage=row["stage"],
             brand_id=row["brand_id"],
             playbook=row["playbook"],
-            brief_intake=_parse_json(row["intake"]),
+            brief_intake=_kaviar_intake(row),
         ),
     )
+
+
+def _cell(row: Any, key: str) -> Any:
+    try:
+        return row[key]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def _kaviar_intake(row: Any) -> Optional[dict]:
+    """The stored intake, filled in from the brief columns Kaviar edits on the page.
+
+    The page writes the product and the budget on those columns and on the
+    intake object, and it does not set ``intake.status``. Without this, a
+    campaign that already has both looks like one that has no brief.
+    """
+    intake = _parse_json(row["intake"])
+    product_info = _parse_json(_cell(row, "product_info"))
+    budget = _cell(row, "budget")
+    ready = _cell(row, "ready")
+    name = product_info.get("name") if isinstance(product_info, dict) else None
+    name = name.strip() if isinstance(name, str) else ""
+    if intake is None and not name and budget in (None, "") and not ready:
+        return None
+    merged = dict(intake or {})
+    if name and not merged.get("product"):
+        merged["product"] = name
+    if budget not in (None, "") and merged.get("budget") in (None, ""):
+        merged["budget"] = budget
+    if ready and not merged.get("status"):
+        merged["status"] = "final"
+    return merged or None

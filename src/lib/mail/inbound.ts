@@ -13,6 +13,7 @@ import { gmailPort } from "./port";
 import { gmailAccess } from "./tokens";
 import { recordMailEvent } from "./events";
 import { localInfraEnabled } from "../localInfra";
+import { enqueueAgentTick } from "../creators/hermes-tick";
 
 const LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const RENEW_BEFORE_MS = 48 * 60 * 60 * 1000; // renewed daily, so one bad day still leaves a second try before replies stop arriving
@@ -98,7 +99,11 @@ async function storeThread(connectionId: string, gmailThreadId: string, messages
     else if (news.some((r) => r.kind === "bounce")) await stopMail(creatorEmail, "bounced", "bounce");
   }
   if (news.some((r) => r.kind === "refused")) await record({ kind: "bounced", key: `${campaignInfluencerId}:refused`, person: campaignInfluencerId, meta: { refused: true } });
-  if (replies.length) await recordMailEvent({ step: "inbound.saved", ok: true, mailboxId: connectionId, campaignInfluencerId, detail: String(replies.length) });
+  if (replies.length) {
+    await recordMailEvent({ step: "inbound.saved", ok: true, mailboxId: connectionId, campaignInfluencerId, detail: String(replies.length) });
+    const [who] = await db.select({ campaignId: CI.campaignId }).from(CI).where(eq(CI.id, campaignInfluencerId)).limit(1);
+    if (who) await enqueueAgentTick(who.campaignId, "reply").catch((error) => console.error("[agent tick]", error instanceof Error ? error.message : error));
+  }
   return replies.length;
 }
 

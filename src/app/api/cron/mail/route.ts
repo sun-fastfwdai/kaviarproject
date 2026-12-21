@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
-import { runCampaignTick } from "@/lib/creators/tick";
 import { retryFailedEmails } from "@/lib/creators/email";
 import { catchUpMailboxes, drainInboundJobs, recoverStalePushes } from "@/lib/mail/inbound";
 import { drainMailQueue } from "@/lib/mail/queue";
@@ -12,7 +11,7 @@ import { mailStatus } from "@/lib/mail/status";
 
 /**
  * Every 10 minutes. Reads replies first, so a "stop" that is waiting is heard before anything leaves. Then it sends what a person
- * approved, tries again the portal emails that failed, and lets the agent write drafts. One part failing doesn't stop the others.
+ * approved and tries again the portal emails that failed. Kaya's turn is the agent-tick cron, not this one. One part failing doesn't stop the others.
  */
 export async function GET(req: NextRequest) {
   const secret = env.cronSecret();
@@ -33,8 +32,8 @@ export async function GET(req: NextRequest) {
     };
     const inbound = await part("replies", drainInboundJobs), caughtUp = await part("catch-up", catchUpMailboxes);
     const lookback = await part("lookback", recoverStalePushes);
-    const report = await part("sends", drainMailQueue), portal = await part("portal emails", retryFailedEmails), tick = await part("agent", runCampaignTick);
-    return { inbound, caughtUp, lookback, report, portal, tick };
+    const report = await part("sends", drainMailQueue), portal = await part("portal emails", retryFailedEmails);
+    return { inbound, caughtUp, lookback, report, portal, tick: { cancelled: 0, scheduled: 0, drafted: 0 } };
   }, (result) => ({
     inbound: "done" in result.inbound ? result.inbound.done : 0,
     lookback: typeof result.lookback === "number" ? result.lookback : 0,

@@ -11,6 +11,7 @@ import { fetchGmailThread, findByMessageId } from "../mail/read";
 import { isAllowedTestCreatorEmail, testRecipientsOnly } from "../mail/testRecipients";
 import { gmailAccess } from "../mail/tokens";
 import { runDraftAgent } from "./agent";
+import { runAgentTick } from "./hermes-tick";
 import { confirmCampaignBrief } from "./form";
 import type { InboundRead } from "./inbound-read";
 import { createKayCampaign, getKayBoard } from "./kay";
@@ -93,7 +94,13 @@ export async function runSim(v: Setup & { only?: Scenario[]; wait?: number; ever
 
   const agent = async () => {
     await db.update(schema.kayCampaigns).set({ agentOn: true }).where(eq(schema.kayCampaigns.id, campaignId));
-    try { return await runDraftAgent({ campaignId, trigger: "simulation" }); } finally { await db.update(schema.kayCampaigns).set({ agentOn: false }).where(eq(schema.kayCampaigns.id, campaignId)); }
+    try {
+      const tick = await runAgentTick(campaignId, "reply");
+      if (!("error" in tick) && !tick.skipped) return { drafted: 0, reply: tick.reply ?? "" };
+      if (!("error" in tick) && tick.skipped) log("Hermes is not configured, so this run uses the draft loop.");
+      if ("error" in tick) log(tick.error);
+      return await runDraftAgent({ campaignId, trigger: "simulation" });
+    } finally { await db.update(schema.kayCampaigns).set({ agentOn: false }).where(eq(schema.kayCampaigns.id, campaignId)); }
   };
   const waiting = () => db.select({ id: D.id, ci: D.campaignInfluencerId }).from(D).where(and(eq(D.campaignId, campaignId), eq(D.status, "pending_approval")));
   const outbound = (ci: string) => db.select({ rfc: M.rfcMessageId, body: M.bodyText }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(and(eq(T.campaignInfluencerId, ci), eq(M.direction, "outbound"))).orderBy(asc(M.receivedAt));

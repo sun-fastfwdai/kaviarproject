@@ -1,0 +1,72 @@
+import "server-only";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { db, schema } from "../db";
+import { env } from "../env";
+import { campaignActor } from "./actor";
+
+const T = schema.agentTicks;
+const C = schema.kayCampaigns;
+
+const TRIGGERS = new Set(["reply", "schedule", "delivered", "overdue", "form_submitted"]);
+
+/** Remember a turn for the agent cron. A second queued row for the same campaign and trigger is the same event. */
+export async function enqueueAgentTick(campaignId: string, trigger: string, note?: string): Promise<void> {
+  if (!TRIGGERS.has(trigger)) return;
+  const [waiting] = await db.select({ id: T.id }).from(T).where(and(eq(T.campaignId, campaignId), eq(T.trigger, trigger), inArray(T.status, ["queued", "running"]))).limit(1);
+  if (waiting) return;
+  await db.insert(T).values({ campaignId, trigger, note: note?.slice(0, 500) || null });
+}
+
+/**
+ * One unattended turn, on the campaign actor's session.
+ * No service URL means the row is skipped. The TypeScript draft loop is not called instead.
+ */
+export async function runAgentTick(campaignId: string, trigger: string, note?: string): Promise<{ ok: true; reply?: string; skipped?: string } | { error: string }> {
+  const base = env.ascentServiceUrl();
+  if (!base) return { ok: true, skipped: "ASCENT_SERVICE_URL is unset" };
+  const actor = await campaignActor(campaignId);
+  if (!actor) return { error: "This campaign has no owner." };
+  try {
+    const res = await fetch(`${base}/v1/creator-campaign/tick`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-user-id": actor },
+      body: JSON.stringify({ campaignId, trigger, ...(note ? { note } : {}) }),
+      signal: AbortSignal.timeout(180_000),
+    });
+    const body = await res.json().catch(() => ({})) as { reply?: string; skipped?: string; error?: string };
+    if (body.skipped) return { ok: true, skipped: String(body.skipped), reply: body.reply };
+    if (!res.ok) return { error: body.error || `Agent tick failed (${res.status})` };
+    return { ok: true, reply: body.reply };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message.slice(0, 200) : "Agent tick failed" };
+  }
+}
+
+/** A few queued turns. Each one is a model call, so this stays small. */
+export async function drainAgentTicks(limit = 2): Promise<{ ran: number; skipped: number; failed: number }> {
+  const due = await db.select().from(T).where(eq(T.status, "queued")).orderBy(asc(T.createdAt)).limit(limit);
+  let ran = 0, skipped = 0, failed = 0;
+  for (const row of due) {
+    const claimed = await db.update(T).set({ status: "running", updatedAt: new Date() }).where(and(eq(T.id, row.id), eq(T.status, "queued"))).returning({ id: T.id });
+    if (!claimed.length) continue;
+    const result = await runAgentTick(row.campaignId, row.trigger, row.note ?? undefined);
+    if ("error" in result) {
+      failed += 1;
+      await db.update(T).set({ status: "failed", detail: result.error, updatedAt: new Date() }).where(eq(T.id, row.id));
+    } else if (result.skipped) {
+      skipped += 1;
+      await db.update(T).set({ status: "skipped", detail: result.skipped, updatedAt: new Date() }).where(eq(T.id, row.id));
+    } else {
+      ran += 1;
+      await db.update(T).set({ status: "done", detail: result.reply?.slice(0, 500) ?? null, updatedAt: new Date() }).where(eq(T.id, row.id));
+    }
+  }
+  return { ran, skipped, failed };
+}
+
+/** The daily pass: one schedule tick per campaign the agent is allowed to work. */
+export async function enqueueScheduleTicks(): Promise<number> {
+  const rows = await db.select({ id: C.id }).from(C).where(and(eq(C.agentOn, true), eq(C.status, "active"), ne(C.stage, "complete")));
+  for (const row of rows) await enqueueAgentTick(row.id, "schedule");
+  return rows.length;
+}

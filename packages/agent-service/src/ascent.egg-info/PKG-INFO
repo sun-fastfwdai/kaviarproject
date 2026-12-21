@@ -12,6 +12,11 @@ Requires-Dist: openai>=1.40.0
 Requires-Dist: anthropic>=0.34.0
 Requires-Dist: pydantic>=2.0
 Requires-Dist: ddgs>=9.16.0
+Requires-Dist: numpy>=2.0
+Requires-Dist: pandas>=2.2
+Requires-Dist: scikit-learn>=1.6
+Requires-Dist: joblib>=1.4
+Requires-Dist: scipy>=1.13
 Provides-Extra: dev
 Requires-Dist: pytest>=8.0.0; extra == "dev"
 Requires-Dist: pytest-asyncio>=0.24.0; extra == "dev"

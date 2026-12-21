@@ -72,6 +72,10 @@ export const env = {
   }),
   amazonAdsConfigured: () => Boolean(read("AMAZON_ADS_CLIENT_ID") && read("AMAZON_ADS_CLIENT_SECRET")),
   aiConfigured: () => Boolean(read("ANTHROPIC_API_KEY")),
+  /** Hermes process. Unset means a tick is recorded as skipped and the TypeScript draft loop is not used instead. */
+  ascentServiceUrl: () => (read("ASCENT_SERVICE_URL") ?? "").replace(/\/$/, ""),
+  /** Shared with packages/agent-service. The internal routes refuse a call that does not carry it. */
+  kayInternalToken: () => read("KAY_INTERNAL_TOKEN") ?? "",
   // Higgsfield Cloud API key: "<key id>:<key secret>" (or the two halves in HIGGSFIELD_API_KEY_ID / _SECRET).
   higgsfield: () => read("HIGGSFIELD_API") ?? (read("HIGGSFIELD_API_KEY_ID") && read("HIGGSFIELD_API_KEY_SECRET") ? `${read("HIGGSFIELD_API_KEY_ID")}:${read("HIGGSFIELD_API_KEY_SECRET")}` : null),
   metaConfigured: () => Boolean(read("META_APP_ID") && read("META_APP_SECRET")),

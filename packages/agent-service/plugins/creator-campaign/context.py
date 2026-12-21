@@ -181,6 +181,9 @@ class CampaignContextBundle:
         if self.product and not self.store_products:
             product = self.product if not self.product_url else f"{self.product} ({self.product_url})"
             lines.append(f"제품: {product}")
+        budget = _known_budget(self.brief_intake)
+        if budget:
+            lines.append(f"예산: {budget} — 이미 정해져 있다. 다시 묻지 않는다.")
 
         # The store link is the one a creator can open and buy from. Without
         # this line the model only has the brief's URL, which is usually the
@@ -264,18 +267,31 @@ def _url_handle(url: Optional[str]) -> Optional[str]:
     return slug or None
 
 
+def _known_budget(intake: Optional[dict]) -> Optional[str]:
+    """A budget already stored on the campaign. The chat must not ask for it again."""
+    if not isinstance(intake, dict):
+        return None
+    fields = intake.get("fields") if isinstance(intake.get("fields"), dict) else {}
+    raw = fields.get("budget")
+    if raw in (None, ""):
+        raw = intake.get("budget")
+    if raw in (None, ""):
+        return None
+    return str(raw)
+
+
 def _product_from_intake(intake: Optional[dict]) -> tuple[Optional[str], Optional[str]]:
     """Product facts a previous pass already confirmed. Never guessed from the brand."""
     if not isinstance(intake, dict):
         return None, None
-    fields = intake.get("fields")
-    if not isinstance(fields, dict):
-        return None, None
-    product = fields.get("product")
-    url = fields.get("product_url")
+    fields = intake.get("fields") if isinstance(intake.get("fields"), dict) else {}
+    product = fields.get("product") if isinstance(fields.get("product"), str) else None
+    if not product and isinstance(intake.get("product"), str):
+        product = intake.get("product")
+    url = fields.get("product_url") if isinstance(fields.get("product_url"), str) else None
     return (
-        str(product).strip() or None if isinstance(product, str) else None,
-        str(url).strip() or None if isinstance(url, str) else None,
+        product.strip() or None if isinstance(product, str) else None,
+        url.strip() or None if isinstance(url, str) else None,
     )
 
 

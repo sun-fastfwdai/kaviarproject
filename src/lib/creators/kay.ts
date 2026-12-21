@@ -5,7 +5,7 @@ import { db, schema } from "../db";
 import type { CreatorRow } from "./roster";
 import { playbookFor, type OfferKind } from "./form";
 import { deriveCreatorOps, type ActionKind, type Funnel, type StatusDetail } from "./status";
-import { SEND, type BriefBody, type BriefTerms, type Handle, type SendStatus } from "./types";
+import { SEND, type BriefBody, type BriefTerms, type Handle, type SendStatus, type Shot, type UploadStatus } from "./types";
 import { snapshotOf, type PostSnapshot } from "../tikhub/read-post";
 import { uniqueVideos } from "./post-url";
 import { applicant, onCampaign } from "./on";
@@ -152,8 +152,8 @@ export type KayBoard = {
   /** Whether the agent may write drafts here. It never sends either way. */
   agentOn: boolean;
   /** The Creative Studio brief this campaign runs. Its creators and their videos show on the board. */
-  brief: { id: string; title: string; hooks: string[]; usage: string; usageDays: number | null } | null;
-  uploads: { id: string; creator: string; name: string; status: string }[];
+  brief: CampaignBriefView | null;
+  uploads: CampaignUpload[];
   /** Every creator assigned to the campaign, and the live post — its video and last read counts — when they posted one. */
   posts: { id: string; postId: string | null; creator: string; handle: string; url: string | null; stat: PostSnapshot | null }[];
 };
@@ -163,6 +163,16 @@ const M = schema.emailMessages;
 const Thread = schema.emailThreads;
 const Draft = schema.outreachDrafts;
 const Pay = schema.creatorPayments;
+
+/** The brief a launched campaign shows on its Creator brief tab. Read-only; editing stays on the brief page. */
+export type CampaignBriefView = {
+  id: string; title: string; product: string | null; goal: string; angle: string; keep: string[]; hooks: string[];
+  shots: Shot[]; dos: string[]; donts: string[]; deliverables: { label: string; seconds: number; ratio: string }[];
+  raw: boolean; caption: string; fee: number | null; due: string | null; usage: BriefTerms["usage"]; usageDays: number | null; ships: boolean;
+};
+export type CampaignUpload = { id: string; creator: string; name: string; label: string; status: UploadStatus; mime: string };
+
+const lines = (rows: string[] | undefined) => (rows ?? []).map((s) => s.trim()).filter(Boolean);
 
 const laneOf = (funnel: Funnel): BoardPerson["lane"] =>
   funnel === "closed" ? null : funnel === "posted" || funnel === "completed" ? "review" : funnel === "shipped" || funnel === "delivered" ? "seed" : funnel === "accepted" ? "contract" : "outreach";
@@ -275,12 +285,21 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
   const body = b.body as BriefBody, terms = b.terms as BriefTerms;
   const sends = await db.select({ id: SD.id, status: SD.status, fee: SD.fee, shipping: SD.shipping, agreement: SD.agreement, name: CR.name, email: CR.email, handles: CR.handles }).from(SD).innerJoin(CR, eq(CR.id, SD.creatorId)).where(and(eq(SD.briefId, briefId), eq(CR.isSample, false)));
   const ups = sends.length
-    ? await db.select({ id: UP.id, sendId: UP.sendId, name: UP.name, status: UP.status }).from(UP).where(sql`${UP.sendId} in (${sql.join(sends.map((s) => sql`${s.id}::uuid`), sql`, `)})`).orderBy(desc(UP.createdAt))
+    ? await db.select({ id: UP.id, sendId: UP.sendId, slot: UP.slot, name: UP.name, mime: UP.mime, status: UP.status }).from(UP).where(sql`${UP.sendId} in (${sql.join(sends.map((s) => sql`${s.id}::uuid`), sql`, `)})`).orderBy(desc(UP.createdAt))
     : [];
+  const seen = new Set<string>();
+  const latest = ups.filter((u) => { const k = `${u.sendId}:${u.slot}`; if (seen.has(k)) return false; seen.add(k); return true; });
   // Accepted: waiting on a signature first, then on the product until it arrives, then on the video.
   const laneOf = (s: SendStatus, signed: boolean, delivered: boolean): BoardPerson["lane"] => (s === "declined" ? null : s === "sent" || s === "opened" ? "outreach" : s === "accepted" ? (!signed ? "contract" : terms.ships && !delivered ? "seed" : "review") : "review");
   return {
-    brief: { id: b.id, title: b.title, hooks: body.hooks.filter((h) => h.trim()), usage: terms.usage, usageDays: terms.usageDays },
+    brief: {
+      id: b.id, title: b.title, product: body.product?.name ?? null, goal: (body.goal ?? "").trim(), angle: (body.angle ?? "").trim(),
+      keep: lines(body.keep), hooks: lines(body.hooks),
+      shots: (body.shots ?? []).filter((s) => s.scene.trim() || s.see.trim() || s.say.trim() || s.text.trim()),
+      dos: lines(body.dos), donts: lines(body.donts),
+      deliverables: (body.deliverables ?? []).filter((d) => d.label.trim()).map((d) => ({ label: d.label.trim(), seconds: d.seconds, ratio: d.ratio })),
+      raw: Boolean(body.raw), caption: (body.caption ?? "").trim(), fee: terms.fee, due: terms.due, usage: terms.usage, usageDays: terms.usageDays, ships: terms.ships,
+    },
     people: sends.map((s) => {
       const top = [...(s.handles as Handle[])].sort((x, y) => (y.followers ?? 0) - (x.followers ?? 0))[0];
       const funnel: Funnel = s.status === "declined" ? "closed" : s.status === "sent" || s.status === "opened" ? "awaiting_reply" : s.status === "accepted" ? "accepted" : "posted";
@@ -290,7 +309,10 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
         funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0,
       };
     }),
-    uploads: ups.map((u) => ({ id: u.id, creator: sends.find((s) => s.id === u.sendId)?.name ?? "", name: u.name, status: u.status === "review" ? "To review" : u.status === "changes" ? "Changes asked" : "Approved" })),
+    uploads: latest.map((u) => ({
+      id: u.id, creator: sends.find((s) => s.id === u.sendId)?.name ?? "", name: u.name,
+      label: u.slot < 0 ? "Raw footage" : body.deliverables[u.slot]?.label ?? u.name, status: u.status, mime: u.mime,
+    })),
   };
 }
 

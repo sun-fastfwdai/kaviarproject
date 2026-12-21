@@ -14,17 +14,13 @@ export function OpsBar({ slug, id, agentOn, drafts, onReview }: { slug: string; 
   const router = useRouter(), [gate, setGate] = useState(false), [on, setOn] = useState(agentOn), [err, setErr] = useState<string | null>(null), [busy, start] = useTransition();
   const flip = () => start(async () => { const to = !on; setOn(to); setErr(null); const r = await setAgentAction(slug, id, to); if (r.error) { setOn(!to); setErr(r.error); } else router.refresh(); });
   return (
-    <div className="row between g12" style={{ flexWrap: "wrap" }}>
-      <span className="row g10">
-        <button type="button" role="switch" aria-checked={on} aria-label="Agent writes drafts" disabled={busy} className={`switch${on ? " on" : ""}`} onClick={flip}><span className="k" /></button>
-        <span className="col"><span className="sm w5">Agent writes drafts</span><span className="xs i3">{err ?? "You approve every email"}</span></span>
-      </span>
-      <span className="row g8">
-        <button type="button" className="btn sm" onClick={() => setGate(true)}><Icon name="check" size={13} />Launch check</button>
-        <button type="button" className={`btn sm${drafts ? " dark" : ""}`} disabled={!drafts} onClick={onReview}>{drafts ? `Review ${drafts} ${drafts === 1 ? "email" : "emails"}` : "No emails to review"}</button>
-      </span>
+    <span className="row g8" style={{ alignItems: "center" }}>
+      <button type="button" role="switch" aria-checked={on} aria-label="Kaya writes drafts" title={err ?? "Kaya writes the drafts. You approve every one."} disabled={busy} className={`switch${on ? " on" : ""}`} onClick={flip}><span className="k" /></button>
+      <span className="sm" style={{ whiteSpace: "nowrap" }}>{err ?? "Drafts"}</span>
+      <button type="button" className="btn sm" onClick={() => setGate(true)}><Icon name="check" size={13} />Check</button>
+      {drafts > 0 && <button type="button" className="btn sm dark" onClick={onReview}>Review {drafts}</button>}
       {gate && <GateModal slug={slug} id={id} onClose={() => setGate(false)} />}
-    </div>
+    </span>
   );
 }
 

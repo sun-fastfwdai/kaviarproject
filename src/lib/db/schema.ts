@@ -1597,6 +1597,22 @@ export const mailEvents = pgTable(
   (t) => [index("mail_events_at").on(t.at), index("mail_events_step").on(t.step), index("mail_events_mailbox").on(t.mailboxId), index("mail_events_ci").on(t.campaignInfluencerId)],
 );
 
+/** One unattended Hermes turn waiting to run. The agent-tick cron drains these. A person still approves every draft. */
+export const agentTicks = pgTable(
+  "agent_ticks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id").notNull().references(() => kayCampaigns.id, { onDelete: "cascade" }),
+    trigger: text("trigger").notNull(), // reply | schedule | delivered | overdue
+    note: text("note"),
+    status: text("status").notNull().default("queued"), // queued | running | done | skipped | failed
+    detail: text("detail"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("agent_ticks_status").on(t.status, t.createdAt), index("agent_ticks_campaign").on(t.campaignId, t.trigger, t.status)],
+);
+
 /** Hermes agent chat. The Python process owns the rows; the app only stores them. */
 export const gatewaySessions = pgTable(
   "gateway_sessions",

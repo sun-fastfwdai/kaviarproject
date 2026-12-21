@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Funnel } from "@/lib/creators/status";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Applicant } from "@/lib/creators/kay";
 import { OpsForms } from "./ops";
-import { Applicants, OpsBar, ReviewModal, type ReviewItem } from "./outreach";
+import { Applicants, ReviewModal, type ReviewItem } from "./outreach";
 import { ReplyForm } from "./reply";
 
 export const STAGE_KEYS = ["sent", "replied", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
@@ -48,10 +48,13 @@ const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` :
 /** The campaign funnel: open a card to see who is sitting in that stage. */
 export function CampaignFunnel(p: {
   slug: string; id: string; ships: boolean; stage: StageKey;
-  roster: FunnelPerson[]; drafts: ReviewItem[]; open: FunnelOpen | null; applicants: Applicant[]; agentOn: boolean;
+  roster: FunnelPerson[]; drafts: ReviewItem[]; open: FunnelOpen | null; applicants: Applicant[];
+  openReview?: boolean;
+  onReviewClose?: () => void;
 }) {
   const router = useRouter();
-  const [review, setReview] = useState<{ first: string | null } | null>(null);
+  const [review, setReview] = useState<{ first: string | null } | null>(p.openReview && p.drafts.length ? { first: null } : null);
+  useEffect(() => { if (p.openReview && p.drafts.length) setReview({ first: null }); }, [p.openReview, p.drafts.length]);
   const order = STAGE_KEYS.filter((key) => p.ships || (key !== "shipped" && key !== "delivered"));
   const stage = order.includes(p.stage) ? p.stage : "sent";
   const place = (person: FunnelPerson) => cell(person, p.ships);
@@ -88,8 +91,7 @@ export function CampaignFunnel(p: {
 
   return (
     <>
-      <OpsBar slug={p.slug} id={p.id} agentOn={p.agentOn} drafts={p.drafts.length} onReview={() => setReview({ first: null })} />
-      {review && <ReviewModal slug={p.slug} items={p.drafts} first={review.first} onClose={() => setReview(null)} />}
+      {review && <ReviewModal slug={p.slug} items={p.drafts} first={review.first} onClose={() => { setReview(null); p.onReviewClose?.(); }} />}
       <Applicants slug={p.slug} people={p.applicants} />
       <div style={{ overflowX: "auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length}, minmax(112px, 1fr))`, gap: 8, minWidth: order.length * 120 }}>

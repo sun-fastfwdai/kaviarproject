@@ -1,7 +1,6 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { runDraftAgent } from "./agent";
 import { recordMailEvent } from "../mail/events";
 
 const R = schema.creatorReminders;
@@ -20,10 +19,10 @@ const nothingYet = sql`
     where b.campaign_id = ci.campaign_id and i.id = ci.influencer_id and s.status in ('submitted', 'changes', 'approved'))`;
 
 /**
- * The campaign tick. It cancels chase reminders, schedules the ones that are owed, and asks Kay to stage drafts for review. It does not
- * send, approve or pay.
+ * The campaign tick. It cancels chase reminders and schedules the ones that are owed. Drafts are Kaya's tick, not this one.
+ * It does not send, approve or pay.
  */
-export async function runCampaignTick(opts: { campaignId?: string; trigger?: string } = {}): Promise<{ cancelled: number; scheduled: number; drafted: number }> {
+export async function runCampaignTick(opts: { campaignId?: string } = {}): Promise<{ cancelled: number; scheduled: number; drafted: number }> {
   const now = new Date();
   const cancelled = await db.update(R).set({ status: "cancelled", updatedAt: now }).where(and(eq(R.kind, "follow_up"), eq(R.status, "scheduled"))).returning({ id: R.id });
   const one = opts.campaignId ? sql`and ci.campaign_id = ${opts.campaignId}::uuid` : sql``;
@@ -52,7 +51,6 @@ export async function runCampaignTick(opts: { campaignId?: string; trigger?: str
       where d.form_completed_at < now() - interval '7 days' and c.playbook in ('paid_direct', 'affiliate') and ${nothingYet}`),
   ];
   if (rows.length) await db.insert(R).values(rows);
-  const { drafted } = await runDraftAgent({ campaignId: opts.campaignId, trigger: opts.trigger });
-  await recordMailEvent({ step: "tick.done", ok: true, detail: String(drafted) });
-  return { cancelled: cancelled.length, scheduled: rows.length, drafted };
+  await recordMailEvent({ step: "tick.done", ok: true, detail: String(rows.length) });
+  return { cancelled: cancelled.length, scheduled: rows.length, drafted: 0 };
 }

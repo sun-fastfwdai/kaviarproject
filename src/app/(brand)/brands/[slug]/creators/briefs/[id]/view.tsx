@@ -60,7 +60,6 @@ export function BriefView({ slug, brand, brief, creators, ads, sources, from, ta
           <div className="row g8">
             <Link className="btn" href={`/brands/${slug}/creators/campaigns`}>Creator campaigns</Link>
             <button type="button" className="btn quiet ic" title="Delete brief" aria-label="Delete brief" onClick={() => setDel(true)}><Icon name="trash" size={14} /></button>
-            <button type="button" className="btn dark" disabled={busy || dirty || !ready} title={!ready ? "Write this from an ad in Discover first" : dirty ? "Save the brief first" : undefined} onClick={() => setSending(true)}><Icon name="arrow-ur" size={13} color="#fff" />Send to creators</button>
           </div>
         </div>
 
@@ -188,7 +187,7 @@ function Creators({ slug, brand, brief, onSend, canSend }: { slug: string; brand
   if (!brief.sends.length) return (
     <div className="card col g10" style={{ padding: "44px 16px", alignItems: "center" }}>
       <span className="sm i2">Not sent to anyone yet</span>
-      <button type="button" className="btn dark sm" disabled={!canSend} onClick={onSend}><Icon name="arrow-ur" size={12} color="#fff" />Send to creators</button>
+      <button type="button" className="btn sm" disabled={!canSend} onClick={onSend}><Icon name="plus" size={12} />Add creators</button>
     </div>);
   return (
     <>

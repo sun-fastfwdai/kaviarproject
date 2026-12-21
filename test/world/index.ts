@@ -136,9 +136,17 @@ export async function startWorld(name: string) {
     async deliverPushes() { const all = gmail.notices.splice(0); for (const x of all) await w.push(x); return all.length; },
     async cron(auth = `Bearer ${CRON}`) {
       const res = await mailCron.GET(new NextRequest(`${APP}/api/cron/mail`, { headers: { authorization: auth } }));
+      // The mail cron no longer drafts. This test still checks the draft rules, so it runs that loop itself.
+      const { runDraftAgent } = await import("@/lib/creators/agent");
+      await runDraftAgent();
       return { status: res.status, body: res.status === 200 ? await res.json() as Report : null };
     },
-    async daily() { return (await dayCron.GET(new NextRequest(`${APP}/api/cron/campaign-tick`, { headers: { authorization: `Bearer ${CRON}` } }))).json() as Promise<{ scheduled: number; drafted: number; cancelled: number }>; },
+    async daily() {
+      const report = await (await dayCron.GET(new NextRequest(`${APP}/api/cron/campaign-tick`, { headers: { authorization: `Bearer ${CRON}` } }))).json() as { scheduled: number; drafted: number; cancelled: number };
+      const { runDraftAgent } = await import("@/lib/creators/agent");
+      const agent = await runDraftAgent();
+      return { ...report, drafted: agent.drafted };
+    },
     async watch() { return (await watchCron.GET(new NextRequest(`${APP}/api/cron/mail-watch`, { headers: { authorization: `Bearer ${CRON}` } }))).json(); },
 
     async waiting(campaignId: string) { return (await db.select().from(schema.outreachDrafts).where(eq(schema.outreachDrafts.campaignId, campaignId))).filter((d) => d.status === "pending_approval"); },

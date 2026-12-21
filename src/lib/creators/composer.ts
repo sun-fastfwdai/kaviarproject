@@ -106,6 +106,20 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
   return { subject: written.subject.trim().slice(0, 200), body, group: outbound === 0 ? "first_touch" : why === "reminder" ? "general" : objective?.uiGroup ?? "general" };
 }
 
+/** Rewrite a draft that is still waiting. The instruction is the only new input. Nothing is sent. */
+export async function reviseInstructedDraft(draftId: string, instruction: string): Promise<{ id: string } | { error: string }> {
+  const text = instruction.trim();
+  if (!text) return { error: "instruction is required" };
+  const [draft] = await db.select({ id: D.id, ci: D.campaignInfluencerId, status: D.status }).from(D).where(eq(D.id, draftId)).limit(1);
+  if (!draft || draft.status !== "pending_approval") return { error: "That draft is not waiting for approval." };
+  const written = await composeInstructedEmail(draft.ci, text, "reminder");
+  if ("error" in written) return written;
+  const saved = await db.update(D).set({
+    subject: written.subject, body: written.body, uiGroup: written.group, objective: text.slice(0, 400), updatedAt: new Date(),
+  }).where(and(eq(D.id, draft.id), eq(D.status, "pending_approval"))).returning({ id: D.id });
+  return saved[0] ? { id: saved[0].id } : { error: "That draft is not waiting for approval." };
+}
+
 /** Store the composed email for approval. There is no send job. */
 export async function stageInstructedDraft(campaignInfluencerId: string, instruction: string, why: Why = "reply"): Promise<{ id: string } | { error: string }> {
   const [pending] = await db.select({ id: D.id }).from(D).where(and(eq(D.campaignInfluencerId, campaignInfluencerId), eq(D.status, "pending_approval"))).limit(1);

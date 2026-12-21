@@ -13,7 +13,11 @@ import { CampaignAgreements } from "../agreements";
 import { maskEmail, type AgreementSigner, type CampaignAgreement } from "@/lib/creators/types";
 import { NewCampaignButton } from "../new-button";
 import { CampaignFunnel, stageKey, type StageKey } from "../funnel";
+import { OpsBar } from "../outreach";
 import { CampaignPosts, type LivePost } from "./posts";
+import { CampaignChat } from "./chat";
+import { CreatorBriefRead } from "./creator-brief";
+import type { CampaignBriefView } from "@/lib/creators/kay";
 
 export type CampaignTab = "overview" | "people" | "ops" | "campaign" | "creator" | "content" | "performance";
 export type Lane = "outreach" | "contract" | "seed" | "review";
@@ -26,7 +30,7 @@ export type WaitingReply = { id: string; name: string; handle: string; preview: 
 export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
 const TABS: [CampaignTab, string][] = [["overview", "Overview"], ["people", "Creators & budget"], ["campaign", "Campaign brief"], ["creator", "Creator brief"]];
-const AFTER_LAUNCH: [CampaignTab, string][] = [["ops", "Ops"], ["content", "Content"], ["performance", "Performance"]];
+const LIVE_TABS: [CampaignTab, string][] = [["ops", "Ops"], ["people", "Creators"], ["campaign", "Campaign brief"], ["creator", "Creator brief"], ["content", "Content"], ["performance", "Performance"]];
 const LANES: [Lane, string, string][] = [
   ["outreach", "Outreach", "Asked, not yet agreed"],
   ["contract", "Contract", "Agreed the fee and the usage"],
@@ -35,18 +39,23 @@ const LANES: [Lane, string, string][] = [
 ];
 
 export function CampaignBoard(p: {
-  slug: string; id: string; brand: string; campaigns: { id: string; title: string; product: string | null }[]; tab: CampaignTab; title: string; status: string; statusTone: "" | "green" | "amber"; product: string | null; goal: string; angle: string; hooks: string[]; linked: { id: string; title: string } | null; briefs: { id: string; title: string; product: string | null }[];
+  slug: string; id: string; brand: string; campaigns: { id: string; title: string; product: string | null }[]; tab: CampaignTab; title: string; status: string; statusTone: "" | "green" | "amber"; product: string | null; goal: string; angle: string; linked: { id: string; title: string } | null; briefs: { id: string; title: string; product: string | null }[];
   due: string | null; feeLabel: string; budget: string; ships: boolean; usage: string; usageDays: number | null; briefHref: string;
+  brief: CampaignBriefView | null;
   lanes: Record<Lane, PersonCard[]>; declined: number; approved: number; review: number;
-  uploads: { id: string; creator: string; name: string; status: string }[];
+  uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[];
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
   drafts: DraftCard[]; stage: StageKey; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
   form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog" | "brand"> | null;
   products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
+  chat: { role: "user" | "assistant"; text: string }[];
+  ask: { label: string; href: string } | null;
+  openReview: boolean;
 }) {
   const router = useRouter();
+  const [reviewing, setReviewing] = useState(false);
   const go = (tab: CampaignTab) => router.push(`/brands/${p.slug}/creators/campaigns/${p.id}?tab=${tab}`);
   const people = Object.values(p.lanes).reduce((n, xs) => n + xs.length, 0);
   const base = `/brands/${p.slug}/creators`;
@@ -62,37 +71,21 @@ export function CampaignBoard(p: {
   const creatorsDone = people > 0;
   const ready = planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone;
   const launched = p.status === "live" || p.status === "complete";
-  const tabs: [CampaignTab, string][] = launched ? [...TABS.slice(0, 2), ...AFTER_LAUNCH.slice(0, 1), ...TABS.slice(2), ...AFTER_LAUNCH.slice(1)] : TABS;
-  const creatorBrief = (
-    <div className="card col g12" style={{ padding: 16, maxWidth: 720, alignItems: "stretch" }}>
-      {p.briefs.length
-        ? <Select label="Brief" width="100%" disabled={busy} placeholder="Assign a brief" value={p.linked?.id ?? ""} onChange={assign} items={[...(p.linked ? [{ value: "", label: "No brief" }] : []), ...p.briefs.map((b) => ({ value: b.id, label: b.title, sub: b.product ?? undefined }))]} />
-        : <span className="sm i3">No creator briefs yet</span>}
-      <span className="row g8">
-        {p.linked && <Link className="btn sm" href={p.briefHref}>Open brief<Icon name="arrow-r" size={12} /></Link>}
-        <Link className="btn sm" href={base}>Make a brief<Icon name="arrow-r" size={12} /></Link>
-      </span>
-      {err && <div className="notice red" role="alert">{err}</div>}
-      {!!p.hooks.length && <div className="col g4">{p.hooks.map((h) => <span key={h} className="sm i2">{h}</span>)}</div>}
-    </div>
-  );
+  const tabs: [CampaignTab, string][] = launched ? LIVE_TABS : TABS;
   return (
-    <div className="scroll" style={{ padding: "22px 24px 48px" }}>
-      <div className="col g16">
-        <div className="row between g16" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
-          <div className="col g4">
-            <span className="row g8" style={{ flexWrap: "wrap" }}>
-              <Select label="Campaign" variant="chip" size="sm" width={220} value={p.id} items={p.campaigns.map((c) => ({ value: c.id, label: c.title, sub: c.product ?? undefined }))} onChange={(id) => router.push(`/brands/${p.slug}/creators/campaigns/${id}?tab=${p.tab}`)} />
-              <span className={`pill ${p.statusTone}`}>{p.status}</span>
-            </span>
-          </div>
-          <div className="row g16" style={{ alignItems: "flex-end" }}>
-            {[["Budget", p.budget], ["Fee", p.feeLabel], ["Due", p.due ?? "—"], ["Product", p.product || "—"]].map(([k, v]) => (
-              <span key={k} className="col g2" style={{ minWidth: 72 }}><span className="xs i3">{k}</span><span className="sm w5 tnum">{v}</span></span>
-            ))}
+    <div className="row" style={{ flex: 1, minHeight: 0, alignItems: "stretch" }}>
+      <div className="scroll" style={{ padding: "22px 24px 48px" }}>
+      <div className="col g16 fill" style={{ minWidth: 0 }}>
+        <div className="row between g12" style={{ alignItems: "center" }}>
+          <span className="row g8" style={{ alignItems: "center" }}>
+            <Select label="Campaign" variant="chip" size="sm" width={220} value={p.id} items={p.campaigns.map((c) => ({ value: c.id, label: c.title, sub: c.product ?? undefined }))} onChange={(id) => router.push(`/brands/${p.slug}/creators/campaigns/${id}?tab=${p.tab}`)} />
+            <span className={`pill ${p.statusTone}`}>{p.status}</span>
+          </span>
+          <span className="row g8" style={{ alignItems: "center" }}>
+            {launched && <OpsBar slug={p.slug} id={p.id} agentOn={p.agentOn} drafts={p.drafts.length} onReview={() => { setReviewing(true); if (p.tab !== "ops") go("ops"); }} />}
             <DeleteCampaign slug={p.slug} id={p.id} name={p.title} />
             <NewCampaignButton slug={p.slug} label="New" small />
-          </div>
+          </span>
         </div>
 
         <div className="tabs" role="tablist">
@@ -123,16 +116,16 @@ export function CampaignBoard(p: {
 
         {p.tab === "people" && (
           <div className="col g16">
-            <CampaignSetup slug={p.slug} id={p.id} chosen={p.form?.products ?? []} name={p.title} goal={p.goal} budget={Number(p.budget.replace(/[^0-9.]/g, "")) || null} weeks={p.weeks} offer={p.offer} fee={p.fee} live={p.status === "live"} />
+            {!launched && <CampaignSetup slug={p.slug} id={p.id} chosen={p.form?.products ?? []} name={p.title} goal={p.goal} budget={Number(p.budget.replace(/[^0-9.]/g, "")) || null} weeks={p.weeks} offer={p.offer} fee={p.fee} live={p.status === "live"} />}
             <div className="col g8" style={{ maxWidth: 720 }}>
               <div className="col g4">
-                <span className="sm w5">Creator list</span>
+                <span className="sm w5">{launched ? "Creators" : "Creator list"}</span>
                 <span className="xs i3">{launched ? "On this campaign." : `Pick creators for ${goalLabel || "this goal"}${p.weeks ? `, ${p.weeks} weeks` : ""}${Number(p.budget.replace(/[^0-9.]/g, "")) > 0 ? `, ${p.budget}` : ""}${(p.form?.products.length ?? 0) > 0 ? `. Promoting ${p.form?.products.join(", ")}.` : ". Choose products on the campaign brief first."}`}</span>
               </div>
               {!launched && <CreatorFind slug={p.slug} campaignId={p.id} />}
               <div className="card col" style={{ overflow: "hidden" }}>
                 <div className="row between" style={{ padding: "12px 14px", borderBottom: "1px solid var(--line)" }}>
-                  <span className="sm w5">{people} {people === 1 ? "creator" : "creators"} · {p.budget} booked</span>
+                  <span className="sm w5">{people} {people === 1 ? "creator" : "creators"}{launched ? "" : ` · ${p.budget} booked`}</span>
                 </div>
                 {!people && <span className="sm i3" style={{ padding: 16 }}>{launched ? "No creators on this campaign." : "No creators yet. Search above and add them to the list."}</span>}
                 {LANES.flatMap(([k]) => p.lanes[k]).map((c) => (
@@ -149,7 +142,7 @@ export function CampaignBoard(p: {
         )}
 
         {p.tab === "ops" && launched && (
-          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} agentOn={p.agentOn} />
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
         )}
 
         {p.tab === "campaign" && (
@@ -159,35 +152,94 @@ export function CampaignBoard(p: {
           </div>
         )}
 
-        {p.tab === "creator" && creatorBrief}
-
-        {p.tab === "content" && launched && (
-          <div className="col g16">
-            <CampaignPosts slug={p.slug} campaignId={p.id} posts={p.posts} />
-            {p.uploads.length > 0 && (
-              <div className="card col" style={{ overflow: "hidden" }}>
-                {p.uploads.map((u) => (
-                  <div key={u.id} className="row g12" style={{ padding: "10px 14px", borderBottom: "1px solid var(--line)" }}>
-                    <span className="col fill" style={{ minWidth: 0 }}><span className="sm w5 ell">{u.name}</span><span className="xs i3">{u.creator}</span></span>
-                    <span className="pill">{u.status}</span>
-                  </div>
-                ))}
-                <Link className="btn sm" href={p.linked ? `${base}/content?brief=${p.linked.id}` : `${base}/content`} style={{ margin: 12, alignSelf: "flex-start" }}>Content Library<Icon name="arrow-r" size={12} /></Link>
+        {p.tab === "creator" && (
+          <div className="col g16" style={{ maxWidth: 840 }}>
+            <div className="row between top g16" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
+              <div className="col g4 fill" style={{ minWidth: 220 }}>
+                <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em" }}>{p.brief?.title ?? "No creator brief"}</span>
+                {(p.brief?.product || !p.brief) && <span className="sm i3">{p.brief?.product ?? "Assign the brief creators film from."}</span>}
               </div>
-            )}
+              <div className="col g8" style={{ width: 280, maxWidth: "100%" }}>
+                {p.briefs.length
+                  ? <Select label="Brief" width="100%" disabled={busy} placeholder="Assign a brief" value={p.linked?.id ?? ""} onChange={assign} items={[...(p.linked ? [{ value: "", label: "No brief" }] : []), ...p.briefs.map((b) => ({ value: b.id, label: b.title, sub: b.product ?? undefined }))]} />
+                  : <span className="sm i3">No creator briefs yet</span>}
+                <span className="row g8">
+                  {p.linked && <Link className="btn sm" href={p.briefHref}>Edit brief<Icon name="arrow-r" size={12} /></Link>}
+                  <Link className="btn sm" href={base}>Make a brief<Icon name="arrow-r" size={12} /></Link>
+                </span>
+              </div>
+            </div>
+            {err && <div className="notice red" role="alert">{err}</div>}
+            {p.brief && <CreatorBriefRead brief={p.brief} />}
           </div>
         )}
 
-        {p.tab === "performance" && launched && (
-          <div className="col g16">
-            <div className="row g16" style={{ flexWrap: "wrap" }}>
-              {[["Creators", String(people)], ["Approved", String(p.approved)], ["In review", String(p.review)], ["Usage", `${p.usage === "ads" ? "Ads" : "Organic"}${p.usageDays ? ` · ${p.usageDays} days` : ""}`]].map(([k, v]) => (
-                <span key={k} className="col g2" style={{ minWidth: 96 }}><span className="xs i3">{k}</span><span className="tnum" style={{ fontSize: 18, fontWeight: 600 }}>{v}</span></span>))}
-            </div>
-            <CampaignPosts slug={p.slug} campaignId={p.id} posts={p.posts} />
-          </div>
-        )}
+        {p.tab === "content" && launched && <ContentPile uploads={p.uploads} href={p.linked ? `${base}/content?brief=${p.linked.id}` : `${base}/content`} />}
+
+        {p.tab === "performance" && launched && <CampaignPosts slug={p.slug} campaignId={p.id} posts={p.posts} liveOnly />}
       </div>
+      </div>
+      {launched && (
+        <div style={{ display: "flex", flexShrink: 0, minHeight: 0 }}>
+          <CampaignChat key={p.id} campaignId={p.id} lines={p.chat} ask={p.ask} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const FILE = (id: string) => `/api/creator/file/${id}`;
+const PILE = { review: ["To review", "amber"], changes: ["Changes asked", ""], approved: ["Approved", "green"] } as const;
+
+function ContentPile({ uploads, href }: { uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[]; href: string }) {
+  const [which, setWhich] = useState<"all" | "review" | "changes" | "approved">("all");
+  const n = (k: "review" | "changes" | "approved") => uploads.filter((u) => u.status === k).length;
+  const shown = uploads.filter((u) => which === "all" || u.status === which);
+  return (
+    <div className="col g16">
+      <div className="card" style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        {([["Files", uploads.length, ""], ["To review", n("review"), "var(--amber)"], ["Changes", n("changes"), ""], ["Approved", n("approved"), "var(--green)"]] as [string, number, string][]).map(([label, value, color], i) => (
+          <span key={label} className="col g2" style={{ flex: "1 1 120px", padding: "14px 16px", borderLeft: i ? "1px solid var(--line)" : undefined }}>
+            <span className="xs i3">{label}</span>
+            <span className="tnum" style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-0.03em", color: color || "var(--ink)" }}>{value}</span>
+          </span>
+        ))}
+      </div>
+      {uploads.length > 0 && (
+        <div className="seg" role="tablist" aria-label="Which videos" style={{ alignSelf: "flex-start" }}>
+          {([["all", "All", uploads.length], ["review", "To review", n("review")], ["changes", "Changes asked", n("changes")], ["approved", "Approved", n("approved")]] as const).map(([k, label, count]) => (
+            <button key={k} type="button" role="tab" aria-selected={which === k} className={`o${which === k ? " on" : ""}`} onClick={() => setWhich(k)}>{label}<span className="tnum" style={{ color: "var(--ink-3)" }}>{count}</span></button>
+          ))}
+        </div>
+      )}
+      {!shown.length ? (
+        <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>
+          <span style={{ width: 36, height: 36, borderRadius: 10, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="video" size={16} color="#8B8883" /></span>
+          <span className="sm i2">{uploads.length ? "Nothing in this pile" : "No videos in yet"}</span>
+          <span className="xs i3">{uploads.length ? "Try another filter." : "A cut shows up here once a creator sends it."}</span>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 14 }}>
+          {shown.map((u) => {
+            const [label, tone] = PILE[u.status];
+            return (
+              <a key={u.id} href={FILE(u.id)} target="_blank" rel="noreferrer" className="col g8 hv-card" style={{ textDecoration: "none", color: "inherit", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff" }}>
+                <span style={{ position: "relative", display: "block", aspectRatio: "4 / 5", borderRadius: 10, overflow: "hidden", background: "#111" }}>
+                  {u.mime.startsWith("video/")
+                    ? <video src={`${FILE(u.id)}#t=0.5`} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                    : <span className="row center" style={{ height: "100%" }}><Icon name="file" size={22} color="#8B8883" /></span>}
+                  <span className={`pill ${tone}`} style={{ position: "absolute", left: 8, top: 8, height: 20, fontSize: 11 }}>{label}</span>
+                </span>
+                <span className="col g2" style={{ padding: "0 4px 4px", minWidth: 0 }}>
+                  <span className="sm w5 ell">{u.creator || u.name}</span>
+                  <span className="xs i3 ell">{u.label}</span>
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      )}
+      <Link className="btn sm" href={href} style={{ alignSelf: "flex-start" }}>Content Library<Icon name="arrow-r" size={12} /></Link>
     </div>
   );
 }
@@ -268,7 +320,7 @@ function LaunchBar({ slug, id, live, missing }: { slug: string; id: string; live
     setErr(null);
     const r = await launchCampaignAction(slug, id);
     if (r.error) setErr(r.error);
-    else router.refresh();
+    else router.push(`/brands/${slug}/creators/campaigns/${id}?tab=ops`);
   });
   return (
     <span className="row g8">

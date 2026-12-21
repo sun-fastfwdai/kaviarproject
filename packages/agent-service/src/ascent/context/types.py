@@ -207,4 +207,10 @@ class CampaignSnapshot:
         if not isinstance(self.brief_intake, dict):
             return None
         status = self.brief_intake.get("status")
-        return str(status) if status else None
+        if status:
+            return str(status)
+        # Kaviar writes the product and budget on the intake itself, without a status.
+        fields = self.brief_intake.get("fields") if isinstance(self.brief_intake.get("fields"), dict) else {}
+        if fields.get("product") or fields.get("budget") not in (None, "") or self.brief_intake.get("product") or self.brief_intake.get("budget") not in (None, ""):
+            return "proposal"
+        return None

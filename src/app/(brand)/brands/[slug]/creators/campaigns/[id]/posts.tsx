@@ -25,9 +25,9 @@ const PLATFORM: Record<string, string> = { tiktok: "TikTok", instagram: "Instagr
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const metric = (row: LivePost, key: "views" | "likes" | "comments" | "shares") => row.stat?.[key] ?? -1;
 
-/** The campaign's live videos, and the counts TikHub last read. Refresh reads them again, a few at a time. */
-export function CampaignPosts({ slug, campaignId, posts }: { slug: string; campaignId: string; posts: LivePost[] }) {
-  return <VideoLibrary posts={posts} showQuiet onRefresh={(ids) => refreshPostsAction(slug, campaignId, ids)} />;
+/** The campaign's live videos, and the counts TikHub last read. Refresh reads them again, a few at a time. `liveOnly` hides creators who have not posted. */
+export function CampaignPosts({ slug, campaignId, posts, liveOnly }: { slug: string; campaignId: string; posts: LivePost[]; liveOnly?: boolean }) {
+  return <VideoLibrary posts={posts} showQuiet={!liveOnly} onRefresh={(ids) => refreshPostsAction(slug, campaignId, ids)} />;
 }
 
 /**
@@ -94,15 +94,18 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, anonymous, onRefr
   const quiet = showQuiet ? rows.filter((row) => !isLive(row) && match(row)) : [];
   const campaigns = [...new Set(live.map((row) => row.campaign).filter((v): v is string => Boolean(v)))].sort();
   const latest = rows.map((row) => row.stat?.fetchedAt).filter((v): v is string => Boolean(v)).sort().at(-1);
+  const ranked = [...posted].sort((a, b) => metric(b, "views") - metric(a, "views")).filter((row) => (row.stat?.views ?? 0) > 0).slice(0, 6);
+  const peak = ranked.reduce((n, row) => Math.max(n, row.stat?.views ?? 0), 0);
   return (
     <div className="col g16">
-      <div className="row between g12" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
-        <div className="row g20" style={{ flexWrap: "wrap" }}>
-          {([["Views", "views"], ["Likes", "likes"], ["Comments", "comments"], ["Shares", "shares"]] as const).map(([label, key]) => (
-            <span key={key} className="col g2" style={{ minWidth: 72 }}><span className="xs i3">{label}</span><span className="tnum" style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-0.03em" }}>{count(sum(rows, key))}</span></span>
-          ))}
-        </div>
-        <span className="row g8" style={{ alignItems: "center" }}>
+      <div className="card" style={{ flexDirection: "row", alignItems: "stretch", flexWrap: "wrap" }}>
+        {([["Posted", live.length], ["Views", sum(rows, "views")], ["Likes", sum(rows, "likes")], ["Comments", sum(rows, "comments")], ["Shares", sum(rows, "shares")]] as [string, number][]).map(([label, n], i) => (
+          <span key={label} className="stat" style={{ flex: "1 1 110px", borderLeft: i ? "1px solid var(--line)" : undefined }}>
+            <span className="xs i3">{label}</span>
+            <span className="v">{count(n)}</span>
+          </span>
+        ))}
+        <span className="row g8" style={{ marginLeft: "auto", padding: "12px 16px", alignItems: "center" }}>
           {latest && <span className="xs i3">Updated {when(latest)} UTC</span>}
           <button type="button" className="btn sm" disabled={busy || !live.length} onClick={() => void run(live.map((row) => row.postId as string))}>{busy ? "Refreshing…" : "Refresh"}</button>
         </span>
@@ -115,7 +118,30 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, anonymous, onRefr
         {(needle || platform || campaign) && <span className="xs i3">{posted.length} of {live.length}</span>}
       </div>
       {note && <div className="notice red" role="alert">{note}</div>}
-      {!posted.length && !quiet.length && <div className="card" style={{ padding: 16 }}><span className="sm i3">{live.length ? "No videos match" : showQuiet ? "No creators yet" : "No videos yet"}</span></div>}
+      {!anonymous && ranked.length > 1 && (
+        <div className="card col g12" style={{ padding: "14px 16px" }}>
+          <span className="sm w5">Views by creator</span>
+          {ranked.map((post) => {
+            const views = post.stat?.views ?? 0;
+            return (
+              <span key={post.id} className="row g12" style={{ alignItems: "center" }}>
+                <span className="sm ell" style={{ width: 140 }}>{post.creator}</span>
+                <span style={{ flex: 1, height: 8, borderRadius: 99, background: "var(--tray)", overflow: "hidden" }}>
+                  <span style={{ display: "block", width: `${Math.max(6, (views / peak) * 100)}%`, height: "100%", borderRadius: 99, background: "var(--ink)" }} />
+                </span>
+                <span className="xs tnum" style={{ width: 72, textAlign: "right" }}>{count(views)}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {!posted.length && !quiet.length && (
+        <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>
+          <span style={{ width: 36, height: 36, borderRadius: 10, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="trend-up" size={16} color="#8B8883" /></span>
+          <span className="sm i2">{live.length ? "No videos match" : "Nothing posted yet"}</span>
+          <span className="xs i3">{live.length ? "Try another filter." : "Views, likes and comments show up here after a creator posts."}</span>
+        </div>
+      )}
       {!!posted.length && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
           {posted.map((post) => <PostCard key={post.id} post={post} busy={busy} anonymous={anonymous} />)}
@@ -142,9 +168,9 @@ function PostCard({ post, busy, anonymous }: { post: LivePost; busy: boolean; an
   const stat = post.stat;
   const waiting = busy && !stat;
   return (
-    <div className="col g8" style={{ minWidth: 0 }}>
+    <article className="col" style={{ minWidth: 0, background: "#fff", border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden" }}>
       <Clip post={post} anonymous={anonymous} />
-      <div className="col g4" style={{ padding: "0 2px", minWidth: 0 }}>
+      <div className="col g8" style={{ padding: "10px 12px 12px", minWidth: 0 }}>
         {anonymous ? (
           <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.campaign || PLATFORM[post.platform ?? ""] || "Video"}</span><span className="xs i3 ell">{[PLATFORM[post.platform ?? ""], stat?.postedAt ? day(stat.postedAt) : null].filter(Boolean).join(" · ") || "—"}</span></span>
         ) : <div className="row between g8">
@@ -152,14 +178,14 @@ function PostCard({ post, busy, anonymous }: { post: LivePost; busy: boolean; an
           {post.url && <a className="btn quiet ic" href={post.url} target="_blank" rel="noreferrer" aria-label={`Open ${post.creator}’s post`}><Icon name="external" size={13} /></a>}
         </div>}
         {stat?.caption && <span className="xs i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{stat.caption}</span>}
-        <span style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, paddingTop: 2 }}>
+        <span style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, padding: "8px 0 0", borderTop: "1px solid var(--line)" }}>
           {([["Views", stat?.views ?? null], ["Likes", stat?.likes ?? null], ["Comments", stat?.comments ?? null], ["Shares", stat?.shares ?? null]] as const).map(([label, n]) => (
-            <span key={label} className="col g2"><span className="xs i3">{label}</span><span className="xs tnum w5">{stat ? count(n) : waiting ? "…" : "—"}</span></span>
+            <span key={label} className="col g2"><span className="xs i3">{label}</span><span className="sm tnum w5">{stat ? count(n) : waiting ? "…" : "—"}</span></span>
           ))}
         </span>
         {stat?.error && <span className="xs" style={{ color: "var(--red)" }}>{stat.error}</span>}
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -167,7 +193,7 @@ function Clip({ post, anonymous }: { post: LivePost; anonymous?: boolean }) {
   const who = anonymous ? "video" : post.creator;
   const stat = post.stat;
   const [on, setOn] = useState(false);
-  const frame = { width: "100%", aspectRatio: "9 / 16", borderRadius: 12, background: "#111", overflow: "hidden" } as const;
+  const frame = { width: "100%", aspectRatio: "9 / 16", background: "#111", overflow: "hidden" } as const;
   const id = post.postId ?? post.id;
   if (on && stat?.video) return <LiveVideo src={stat.video} fresh={freshPost(id, "video")} poster={stat.cover} freshPoster={freshPost(id, "cover")} autoPlay style={{ ...frame, objectFit: "cover", display: "block" }} />;
   return (

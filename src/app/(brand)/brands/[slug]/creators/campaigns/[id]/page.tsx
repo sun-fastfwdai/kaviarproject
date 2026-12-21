@@ -7,6 +7,7 @@ import { campaignProducts, listBriefs } from "@/lib/creators/data";
 import { applyKayDefaults, getCampaignBrief } from "@/lib/creators/form";
 import { agreementState } from "@/lib/creators/agreements";
 import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
+import { campaignChat } from "@/lib/creators/actor";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
 import type { StageKey } from "../funnel";
 
@@ -27,7 +28,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const brand = await getBrand(slug);
   await applyKayDefaults(brand.id, id, brand.name);
   const reply = typeof sp.reply === "string" && UUID.test(sp.reply) ? sp.reply : null;
-  const [board, all, replies, open, form, briefs, products, agreements] = await Promise.all([
+  const [board, all, replies, open, form, briefs, products, agreements, chat] = await Promise.all([
     getKayBoard(brand.id, id),
     listKayCampaigns(brand.id),
     campaignWaiting(brand.id, id),
@@ -36,12 +37,13 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     listBriefs(brand.id),
     campaignProducts(brand.id),
     agreementState(brand.id, id),
+    campaignChat(id),
   ]);
   if (!board) notFound();
   const launched = board.stage === "live" || board.stage === "complete";
   const asked = sp.tab === "brief" ? "overview" : sp.tab === "agreements" ? "campaign" : sp.tab;
-  const allowed = ["overview", "people", "campaign", "creator", ...(launched ? ["ops", "content", "performance"] : [])];
-  const tab = (allowed.includes(String(asked)) ? asked : "overview") as CampaignTab;
+  const allowed = launched ? ["ops", "people", "campaign", "creator", "content", "performance"] : ["overview", "people", "campaign", "creator"];
+  const tab = (allowed.includes(String(asked)) ? asked : launched ? "ops" : "overview") as CampaignTab;
   const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : "sent";
   const waiting = new Set(replies.map((r) => r.id));
   const roster: PersonCard[] = board.people.map((person) => ({
@@ -57,6 +59,14 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     lanes[person.lane].push(card);
   }
   const base = `/brands/${slug}/creators`;
+  const here = `/brands/${slug}/creators/campaigns/${id}`;
+  const ask = board.drafts.length
+    ? { label: board.drafts.length === 1 ? "Review email" : `Review ${board.drafts.length} emails`, href: `${here}?tab=ops&review=1` }
+    : roster.some((person) => person.action === "ship")
+      ? { label: "Enter tracking", href: `${here}?tab=ops&stage=shipped` }
+      : board.applicants.length
+        ? { label: "Review application", href: `${here}?tab=ops` }
+        : null;
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC", href: base }, { label: "Creator Campaigns", href: `${base}/campaigns` }, { label: board.title }]} />
@@ -72,7 +82,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         product={board.product}
         goal={board.goal}
         angle={board.offer}
-        hooks={board.brief?.hooks ?? []}
+        brief={board.brief}
         linked={board.brief ? { id: board.brief.id, title: board.brief.title } : null}
         briefs={briefs.map((b) => ({ id: b.id, title: b.title, product: b.product }))}
         due={board.due}
@@ -105,6 +115,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         assigned={agreements?.people ?? 0}
         agreedBy={Object.fromEntries((agreements?.byPerson ?? []).map((p) => [p.id, p.agreed]))}
         signers={agreements?.signers ?? []}
+        chat={chat}
+        ask={launched ? ask : null}
+        openReview={sp.review === "1"}
       />
     </>
   );
