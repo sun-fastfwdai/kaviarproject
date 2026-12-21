@@ -15,7 +15,7 @@ import { thFetch, thVideoFile } from "../research/tikhub";
 import { readLivePost } from "./performance";
 import { brandLiveVideos, type BrandLivePost } from "./brand-view";
 import { gatherProof, type Brand } from "./variant-proof";
-import { clean, filterGraph, hookLines, KIND, lengthOf, opensWith, overlays, pieces, quoted, respell, timeline, vttCues, type Cue, type Kind, type Part, type Proof, type Variant } from "./variants-rules";
+import { clean, filterGraph, partInputs, hookLines, KIND, lengthOf, opensWith, overlays, pieces, quoted, respell, timeline, vttCues, type Cue, type Kind, type Part, type Proof, type Variant } from "./variants-rules";
 
 /**
  * Ads cut from a creator's live video. The team picks a video; Kaviar keeps a copy of it, reads its words and where it cuts, looks at
@@ -352,7 +352,7 @@ async function cutVariant(brand: { id: string }, member: Who, batch: string, i: 
     const strips = await Promise.all([...(hook.length ? [hookStrip(hook, w)] : []), ...caps.map((c) => captionStrip(c.text, w))]);
     await Promise.all(strips.map((b, n) => writeFile(join(dir, `t${n}.png`), b)));
     const graph = filterGraph({ parts: v.parts, over, w, h, audio: s.audio });
-    try { await run(bin, ["-hide_banner", "-y", "-i", src, ...strips.flatMap((_, n) => ["-i", join(dir, `t${n}.png`)]), "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], 280_000); }
+    try { await run(bin, ["-hide_banner", "-y", ...partInputs(src, v.parts), ...strips.flatMap((_, n) => ["-i", join(dir, `t${n}.png`)]), "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], 280_000); }
     catch (e) { console.error("ugc cut", (e as { stderr?: string }).stderr?.slice(-800)); return { error: "This ad couldn’t be cut. Try again." }; }
     await run(bin, ["-hide_banner", "-y", "-ss", "0.6", "-i", out, "-frames:v", "1", "-q:v", "3", cover], 60_000);
     const [vid, pic] = await Promise.all([readFile(out), readFile(cover)]);

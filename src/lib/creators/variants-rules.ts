@@ -122,22 +122,26 @@ export function hookLines(hook: string, max = 22): string[] {
   return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
 }
 
-/** Words laid over the ad: where they sit (from the top) and when they show. Picture number i is ffmpeg's input i + 1. */
+/** Words laid over the ad: where they sit (from the top) and when they show. Their pictures are ffmpeg's inputs after the parts. */
 export type Over = { y: number; from: number; to: number };
 export const overlays = (hook: string[], captions: Cue[], h: number): Over[] => [
   ...(hook.length ? [{ y: Math.round(h * 0.11), from: 0, to: 3 }] : []),
   ...captions.map((c) => ({ y: Math.round(h * 0.63), from: c.from, to: c.to })),
 ];
 
-/** The ffmpeg filter for one ad: the parts cut and joined with their own sound, sized to the frame, with the words laid over. */
+/** The video opened once for each part, each starting at its own moment. Opened only once, an ad that starts late in the video
+ *  makes ffmpeg hold every frame before that in memory (over a gigabyte), and repeat frames until the ad is far too long. */
+export const partInputs = (src: string, parts: Part[]): string[] => parts.flatMap((p) => ["-threads", "2", "-ss", String(p.from), "-t", String(round(p.to - p.from)), "-i", src]);
+
+/** The ffmpeg filter for one ad, after partInputs: the parts joined with their own sound, sized to the frame, with the words laid over. */
 export function filterGraph(v: { parts: Part[]; over: Over[]; w: number; h: number; audio: boolean }): string {
   const { parts, over, w, h } = v, f: string[] = [];
   parts.forEach((p, i) => {
-    f.push(`[0:v]trim=start=${p.from}:end=${p.to},setpts=PTS-STARTPTS,scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},fps=30,setsar=1,format=yuv420p[v${i}]`);
-    f.push(v.audio ? `[0:a]atrim=start=${p.from}:end=${p.to},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a${i}]` : `anullsrc=r=48000:cl=stereo,atrim=0:${round(p.to - p.from)}[a${i}]`);
+    f.push(`[${i}:v]setpts=PTS-STARTPTS,scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},fps=30,setsar=1,format=yuv420p[v${i}]`);
+    f.push(v.audio ? `[${i}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a${i}]` : `anullsrc=r=48000:cl=stereo,atrim=0:${round(p.to - p.from)}[a${i}]`);
   });
   f.push(`${parts.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${parts.length}:v=1:a=1[o0][a]`);
-  over.forEach((o, i) => f.push(`[o${i}][${i + 1}:v]overlay=0:${o.y}:enable='between(t,${o.from},${o.to})'[o${i + 1}]`));
+  over.forEach((o, i) => f.push(`[o${i}][${parts.length + i}:v]overlay=0:${o.y}:enable='between(t,${o.from},${o.to})'[o${i + 1}]`));
   f.push(`[o${over.length}]format=yuv420p[v]`);
   return f.join(";");
 }

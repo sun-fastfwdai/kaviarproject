@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captionStrip, hookStrip } from "@/lib/creative/type-strip";
-import { clean, filterGraph, hookLines, overlays, pieces, quoted, respell, snap, timeline, vttCues, type Variant } from "@/lib/creators/variants-rules";
+import { clean, filterGraph, hookLines, overlays, partInputs, pieces, quoted, respell, snap, timeline, vttCues, type Variant } from "@/lib/creators/variants-rules";
 import { ffmpegPath, run } from "@/lib/creative/cut";
 
 const VTT = "WEBVTT\n\n\n00:00:00.400 --> 00:00:01.920\nLet's get my skin ready for bed\n\n00:00:03.040 --> 00:00:05.040\nAs a girl with dry sensitive skin\n\n00:00:17.760 --> 00:00:20.720\nThis is Rom Collagen PDRN Core Jelly Mist\n\n00:00:43.520 --> 00:00:46.480\nJust look at how hydrated my skin looks";
@@ -72,12 +72,26 @@ describe("the video editor on this machine", () => {
       const over = overlays(["For dry skin"], [{ from: 3.2, to: 4, text: "so hydrated" }], 1280);
       await writeFile(join(dir, "t0.png"), await hookStrip(["For dry skin"], 720));
       await writeFile(join(dir, "t1.png"), await captionStrip("so hydrated", 720));
-      const graph = filterGraph({ parts: [{ from: 0, to: 2 }, { from: 3, to: 6 }], over, w: 720, h: 1280, audio: true });
-      await run(bin, ["-y", "-i", src, "-i", join(dir, "t0.png"), "-i", join(dir, "t1.png"), "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", out]);
+      const parts = [{ from: 0, to: 2 }, { from: 3, to: 6 }], graph = filterGraph({ parts, over, w: 720, h: 1280, audio: true });
+      await run(bin, ["-y", ...partInputs(src, parts), "-i", join(dir, "t0.png"), "-i", join(dir, "t1.png"), "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", out]);
       // A white box sits at the top at one second, and is gone at four and a half.
       const white = async (t: number) => { await run(bin, ["-y", "-ss", String(t), "-i", out, "-frames:v", "1", "-vf", "crop=200:60:260:150,scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", frame]); return (await readFile(frame))[0]; };
       expect(await white(1)).toBeGreaterThan(130);
       expect(await white(4.5)).toBeLessThan(90);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  }, 60_000);
+  it("opens on a late moment and goes back, at the right length", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ugc-test-")), bin = await ffmpegPath();
+    try {
+      // Black for 15 seconds, then white.
+      const src = join(dir, "src.mp4"), out = join(dir, "ad.mp4"), frame = join(dir, "f.gray");
+      await run(bin, ["-y", "-f", "lavfi", "-i", "color=c=black:s=360x640:d=15:r=30", "-f", "lavfi", "-i", "color=c=white:s=360x640:d=5:r=30", "-f", "lavfi", "-i", "sine=d=20", "-filter_complex", "[0:v][1:v]concat=n=2[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", src]);
+      const parts = [{ from: 16, to: 18 }, { from: 1, to: 4 }, { from: 15.5, to: 16.5 }];
+      await run(bin, ["-y", ...partInputs(src, parts), "-filter_complex", filterGraph({ parts, over: [], w: 720, h: 1280, audio: true }), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", out]);
+      const shade = async (t: number) => { await run(bin, ["-y", "-ss", String(t), "-i", out, "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", frame]); return (await readFile(frame))[0]; };
+      expect([await shade(0.1), await shade(1.8), await shade(2.2), await shade(4.8), await shade(5.2)].map((x) => (x > 128 ? "white" : "black"))).toEqual(["white", "white", "black", "black", "white"]);
+      const { stderr } = await run(bin, ["-i", out, "-f", "null", "-"]), [, m, sec] = /Duration: 00:(\d+):([\d.]+)/.exec(stderr)!;
+      expect(Number(m) * 60 + Number(sec)).toBeCloseTo(6, 0);
     } finally { await rm(dir, { recursive: true, force: true }); }
   }, 60_000);
 });
