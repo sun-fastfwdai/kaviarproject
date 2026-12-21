@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
 import { decrypt, encrypt } from "../crypto";
 import { env } from "../env";
+import { localInfraEnabled } from "../localInfra";
+import { recordMailEvent } from "./events";
 
 const C = schema.emailConnections;
 
@@ -36,10 +38,16 @@ function openToken(sealed: string): string {
 export async function gmailAccess(connectionId: string): Promise<{ token: string; email: string }> {
   const [conn] = await db.select().from(C).where(eq(C.id, connectionId)).limit(1);
   if (!conn || conn.status !== "connected") throw new Error("That mailbox is not connected");
+  if (localInfraEnabled()) return { token: "local-infra-access-token", email: conn.email };
   if (conn.expiresAt && conn.accessToken && conn.expiresAt.getTime() > Date.now() + 120_000) {
     return { token: openToken(conn.accessToken), email: conn.email };
   }
-  if (!conn.refreshToken) throw new Error("Gmail sign-in has expired. Connect the mailbox again.");
+  if (!conn.refreshToken) {
+    const message = "Gmail sign-in has expired. Connect the mailbox again.";
+    await db.update(C).set({ lastTokenError: message, updatedAt: new Date() }).where(eq(C.id, conn.id));
+    await recordMailEvent({ step: "token.refresh.failed", ok: false, mailboxId: conn.id, detail: message });
+    throw new Error(message);
+  }
   if (!env.googleConfigured()) throw new Error("Google sign-in is not configured");
   const { clientId, clientSecret } = env.google();
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -49,8 +57,14 @@ export async function gmailAccess(connectionId: string): Promise<{ token: string
     cache: "no-store",
   });
   const body = await res.json();
-  if (!res.ok || body.error) throw new Error(`Gmail refresh failed: ${body.error_description ?? body.error ?? res.status}`);
+  if (!res.ok || body.error) {
+    const message = `Gmail refresh failed: ${body.error_description ?? body.error ?? res.status}`;
+    await db.update(C).set({ lastTokenError: message.slice(0, 500), updatedAt: new Date() }).where(eq(C.id, conn.id));
+    await recordMailEvent({ step: "token.refresh.failed", ok: false, mailboxId: conn.id, httpStatus: res.status, detail: message });
+    throw new Error(message);
+  }
   const expiresAt = new Date(Date.now() + (body.expires_in ?? 3600) * 1000);
-  await db.update(C).set({ accessToken: encrypt(body.access_token), expiresAt, updatedAt: new Date() }).where(eq(C.id, conn.id));
+  await db.update(C).set({ accessToken: encrypt(body.access_token), expiresAt, lastTokenError: null, updatedAt: new Date() }).where(eq(C.id, conn.id));
+  await recordMailEvent({ step: "token.refresh.ok", ok: true, mailboxId: conn.id });
   return { token: body.access_token as string, email: conn.email };
 }

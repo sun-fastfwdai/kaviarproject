@@ -4,6 +4,8 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireTeam } from "@/lib/auth";
 import { BURST_MAX, BURST_MIN, DAILY_MAX, DAILY_MIN, EVERY_MAX, EVERY_MIN, whole } from "@/lib/mail/data";
+import { localInfraEnabled } from "@/lib/localInfra";
+import { GMAIL_SCOPE } from "@/lib/mail/gmail";
 
 const fresh = (slug?: string) => {
   revalidatePath("/mail");
@@ -46,6 +48,24 @@ export async function unassignMailbox(form: FormData): Promise<void> {
   if (!id) return;
   await db.delete(schema.brandOutreachMailboxes).where(and(eq(schema.brandOutreachMailboxes.brandId, id), eq(schema.brandOutreachMailboxes.emailConnectionId, connectionId)));
   fresh(slug);
+}
+
+/** Add a placeholder mailbox for the local disk stand-in. Deployments refuse this. */
+export async function addLocalMailbox(form: FormData): Promise<void> {
+  await requireTeam();
+  if (!localInfraEnabled()) return;
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+$/.test(email)) return;
+  const values = {
+    provider: "google" as const,
+    status: "connected",
+    accessToken: "local",
+    refreshToken: "local",
+    scope: GMAIL_SCOPE,
+    updatedAt: new Date(),
+  };
+  await db.insert(schema.emailConnections).values({ email, ...values }).onConflictDoUpdate({ target: schema.emailConnections.email, set: values });
+  fresh();
 }
 
 /** Revoke the address and drop every brand it was assigned to. */

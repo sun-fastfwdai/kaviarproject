@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { teamDoor } from "@/lib/door";
+import { localInfraEnabled } from "@/lib/localInfra";
 
 const PUBLIC = [/^\/$/, /^\/ko(\/|$)/, /^\/for\//, /^\/(ugc|online-retail|robots\.txt|sitemap\.xml)$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/agency\/(login|join)(\/|$)/, /^\/creator\/(login|join)(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//, /^\/api\/mail\/gmail-push$/, /^\/api\/auth\/oauth\/google(\/|$)/, /^\/api\/access\/approve$/, /^\/api\/amazon\/(callback|login|connect)$/, /^\/api\/amazon\/ads\/(callback|connect)$/, /^\/u\//, /^\/api\/u\//, /^\/api\/mail\/resend$/];
 
@@ -16,6 +17,7 @@ export function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(`/portal/${retail[1]}${moved[rest] ?? `/online-retail${rest}`}${search}`, req.url));
   }
   if (PUBLIC.some((r) => r.test(pathname)) || pathname === teamDoor()) return NextResponse.next();
+  if (localInfraEnabled() && /^\/api\/dev\/mail\/(reply|drain)$/.test(pathname)) return NextResponse.next();
   // The creator portal has its own sign-in: a creator's cookie opens only /creator, and never anything else.
   if (/^\/creator(\/|$)/.test(pathname)) return req.cookies.has("kv_creator") ? NextResponse.next() : NextResponse.redirect(new URL("/creator/login", req.url));
   // Creators' files: the creator who sent them, or the team reviewing them.

@@ -8,6 +8,7 @@ import { openPortalFor } from "./account";
 import { toPortal } from "./parcel";
 import { record } from "./events";
 import { optedOut } from "../mail/optout";
+import { recordMailEvent } from "../mail/events";
 
 const D = schema.outreachDrafts;
 const J = schema.outreachSendJobs;
@@ -101,6 +102,7 @@ export async function approveDraft(brandId: string, memberId: string, draftId: s
   // One that came back and is approved again goes on the same job.
   await db.insert(J).values({ draftId: draft.id, campaignId: draft.campaignId, brandId, kind, availableAt: now })
     .onConflictDoUpdate({ target: J.draftId, set: { status: "queued", availableAt: now, attempts: 0, deferReason: null, lastError: null, updatedAt: now }, setWhere: inArray(J.status, ["failed", "cancelled"]) });
+  await recordMailEvent({ step: "draft.approved", ok: true, brandId, campaignInfluencerId: draft.campaignInfluencerId, detail: kind });
   return { ok: true };
 }
 

@@ -3,14 +3,17 @@ import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { MAILBOX_DAILY_CAP } from "./data";
 import { brandDay } from "./day";
-import { isGmailRateLimit, newMessageId, postGmail, stripRe, UnsureSendError } from "./mime";
+import { isGmailRateLimit, newMessageId, stripRe, UnsureSendError } from "./mime";
+import { gmailPort } from "./port";
 import { gmailAccess } from "./tokens";
-import { fetchGmailThread, findSentTo } from "./read";
+import { findSentTo } from "./read";
 import { gmailCanRead } from "./gmail";
 import { optedOut, stopLine, stopPostUrl } from "./optout";
 import { env } from "../env";
 import { byAgent, record } from "../creators/events";
 import { firstTouchHasForm, replyFormUrl } from "../creators/form";
+import { recordMailEvent } from "./events";
+import { assertSendableCreatorEmail } from "./testRecipients";
 
 const CREATOR_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const GMAIL_RATE_WAIT_MS = 70_000;
@@ -85,10 +88,12 @@ export async function enqueueOutreach(v: {
 
 async function defer(id: string, at: Date, reason: DeferReason) {
   await db.update(J).set({ status: "queued", availableAt: at, deferReason: reason, lastError: null, updatedAt: new Date() }).where(and(eq(J.id, id), inArray(J.status, ["queued", "sending"])));
+  await recordMailEvent({ step: "send.defer", ok: true, jobId: id, detail: reason });
 }
 
 async function cancel(id: string, reason: string) {
   await db.update(J).set({ status: "cancelled", lastError: reason, updatedAt: new Date() }).where(and(eq(J.id, id), eq(J.status, "queued")));
+  await recordMailEvent({ step: "send.cancelled", ok: false, jobId: id, detail: reason });
 }
 
 type Box = { id: string; email: string; lastSentAt: Date | null; sentToday: number };
@@ -137,6 +142,7 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   if (!person?.email) throw new Error("Creator has no email address");
   const to = person.email.trim().toLowerCase();
   if (await optedOut(to)) throw new NotSent("This address asked us to stop, or does not exist");
+  assertSendableCreatorEmail(to);
   const [thread] = await db.select().from(T).where(eq(T.campaignInfluencerId, draft.campaignInfluencerId)).limit(1);
   const [assigned] = await db.select().from(A).where(and(eq(A.brandId, job.brandId), eq(A.creatorEmail, to))).limit(1);
   const day = brandDay(new Date(), (await db.select({ timezone: B.timezone }).from(B).where(eq(B.id, job.brandId)).limit(1))[0]?.timezone);
@@ -158,7 +164,7 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const refs = prior.map((m) => m.rfc).filter((id): id is string => Boolean(id));
   const rfc = newMessageId();
   const live = await gmailAccess(box.id);
-  const sent = await postGmail({
+  const sent = await gmailPort().send({
     accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text, messageId: rfc,
     stopUrl: stopPostUrl(draft.campaignInfluencerId),
     threadId: join ? thread?.gmailThreadId : null, inReplyTo: join ? refs.at(-1) ?? null : null, references: join ? refs : undefined,
@@ -185,6 +191,8 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   }).catch((e: Error) => { throw new UnsureSendError(e.message); });
   await record({ kind: "sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { kind, approvedBy: draft.approvedBy } });
   if (await byAgent(draft.id)) await record({ kind: "agent_sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { approvedBy: draft.approvedBy } });
+  await recordMailEvent({ step: "send.ok", ok: true, mailboxId: box.id, brandId: job.brandId, campaignInfluencerId: draft.campaignInfluencerId, jobId: job.id, detail: kind });
+  await recordMailEvent({ step: "mailbox.pin", ok: true, mailboxId: box.id, brandId: job.brandId, campaignInfluencerId: draft.campaignInfluencerId, detail: live.email });
   return "sent";
 }
 
@@ -209,7 +217,7 @@ async function settleStale(kind: Kind, before: Date, only?: string): Promise<voi
         if (!gmailCanRead(box.scope)) throw new Error("This mailbox can’t be read");
         const live = await gmailAccess(box.id);
         for (const thread of await findSentTo(live.token, to, new Date(job.updatedAt.getTime() - 60_000))) {
-          const ours = (await fetchGmailThread(live.token, thread)).filter((l) => l.from === live.email.toLowerCase() && l.to === to && l.internalDate.getTime() >= job.updatedAt.getTime() - 60_000);
+          const ours = (await gmailPort().fetchThread(live.token, thread)).filter((l) => l.from === live.email.toLowerCase() && l.to === to && l.internalDate.getTime() >= job.updatedAt.getTime() - 60_000);
           for (const l of ours) if (!(await db.select({ id: M.id }).from(M).where(eq(M.gmailMessageId, l.id)).limit(1)).length) found = { box: box.id, thread, id: l.id, rfc: l.rfcMessageId, at: l.internalDate, from: l.from, subject: l.subject, body: l.bodyText };
         }
       }
@@ -299,15 +307,18 @@ async function drainKind(kind: Kind, only?: string): Promise<MailQueueReport> {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof NotSent) {
         await db.update(J).set({ status: "cancelled", lastError: message, updatedAt: new Date() }).where(eq(J.id, job.id));
+        await recordMailEvent({ step: "send.cancelled", ok: false, brandId: job.brandId, campaignInfluencerId: draft?.ci, jobId: job.id, detail: message });
         report.cancelled += 1;
         continue;
       }
       if (error instanceof UnsureSendError) { // left as "sending": the next runs look in Sent mail before doing anything
         await db.update(J).set({ lastError: message.slice(0, 500) }).where(eq(J.id, job.id)); // updatedAt stays: it says when the send began, which is where the search starts
+        await recordMailEvent({ step: "send.failed", ok: false, brandId: job.brandId, campaignInfluencerId: draft?.ci, jobId: job.id, detail: message });
         report.deferred += 1;
         continue;
       }
       await giveBack(job.id, job.draftId, message);
+      await recordMailEvent({ step: "send.failed", ok: false, brandId: job.brandId, campaignInfluencerId: draft?.ci, jobId: job.id, detail: message });
       report.failed += 1;
     }
   }

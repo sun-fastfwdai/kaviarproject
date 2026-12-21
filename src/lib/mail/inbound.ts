@@ -8,8 +8,11 @@ import { matchThreadToCreator, oursFrom, ourAddressSet, type KnownThread, type R
 import { stopMail } from "./optout";
 import { readInboundReply, wantsOut } from "../creators/inbound-read";
 import { record } from "../creators/events";
-import { fetchGmailThread, GmailHistoryGapError, GmailNotFoundError, listGmailHistory, listGmailThreadIdsSince, watchGmailMailbox, type GmailLetter } from "./read";
+import { GmailHistoryGapError, GmailNotFoundError, type GmailLetter } from "./read";
+import { gmailPort } from "./port";
 import { gmailAccess } from "./tokens";
+import { recordMailEvent } from "./events";
+import { localInfraEnabled } from "../localInfra";
 
 const LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const RENEW_BEFORE_MS = 48 * 60 * 60 * 1000; // renewed daily, so one bad day still leaves a second try before replies stop arriving
@@ -95,6 +98,7 @@ async function storeThread(connectionId: string, gmailThreadId: string, messages
     else if (news.some((r) => r.kind === "bounce")) await stopMail(creatorEmail, "bounced", "bounce");
   }
   if (news.some((r) => r.kind === "refused")) await record({ kind: "bounced", key: `${campaignInfluencerId}:refused`, person: campaignInfluencerId, meta: { refused: true } });
+  if (replies.length) await recordMailEvent({ step: "inbound.saved", ok: true, mailboxId: connectionId, campaignInfluencerId, detail: String(replies.length) });
   return replies.length;
 }
 
@@ -119,7 +123,7 @@ export async function syncMailbox(connectionId: string, options: { lookback?: bo
     const month = Date.now() - LOOKBACK_MS;
     const oldest = owned.map((t) => t.lastMessageAt?.getTime()).filter((n): n is number => n != null);
     const since = new Date(oldest.length ? Math.min(month, ...oldest) : month);
-    const listed = await listGmailThreadIdsSince(live.token, since);
+    const listed = await gmailPort().listThreadIdsSince(live.token, since);
     const known = owned.map((t) => t.gmailThreadId).filter((id): id is string => Boolean(id));
     ids = [...new Set([...listed, ...known])];
   }
@@ -132,7 +136,7 @@ export async function syncMailbox(connectionId: string, options: { lookback?: bo
     if (seen.has(gmailThreadId)) continue;
     let messages: GmailLetter[];
     try {
-      messages = await fetchGmailThread(live.token, gmailThreadId);
+      messages = await gmailPort().fetchThread(live.token, gmailThreadId);
     } catch (error) {
       if (error instanceof GmailNotFoundError) continue;
       throw error;
@@ -166,12 +170,18 @@ export async function applyGmailHistory(connectionId: string, notifiedHistoryId:
   }
   try {
     const live = await gmailAccess(connectionId);
-    const listed = await listGmailHistory(live.token, start);
+    const listed = await gmailPort().listHistory(live.token, start);
     const report = listed.threadIds.length ? await syncMailbox(connectionId, { onlyThreadIds: listed.threadIds }) : { threads: 0 };
     await db.update(C).set({ gmailHistoryId: listed.historyId || notifiedHistoryId, updatedAt: new Date() }).where(eq(C.id, connectionId));
+    await recordMailEvent({ step: "gmail.history.ok", ok: true, mailboxId: connectionId, detail: String(listed.threadIds.length) });
     return { threads: report.threads, fallback: false };
   } catch (error) {
-    if (!(error instanceof GmailHistoryGapError)) throw error;
+    if (!(error instanceof GmailHistoryGapError)) {
+      const message = error instanceof Error ? error.message : String(error);
+      await recordMailEvent({ step: "gmail.history.failed", ok: false, mailboxId: connectionId, detail: message });
+      throw error;
+    }
+    await recordMailEvent({ step: "gmail.history.gap", ok: true, mailboxId: connectionId, detail: notifiedHistoryId });
     const report = await syncMailbox(connectionId, { lookback: true });
     await db.update(C).set({ gmailHistoryId: notifiedHistoryId, updatedAt: new Date() }).where(eq(C.id, connectionId));
     return { threads: report.threads, fallback: true };
@@ -200,18 +210,30 @@ function databaseDown(error: unknown): boolean {
 export async function acceptGmailPush(input: { body: string; authorization: string | null; token: string | null }): Promise<{ status: number; body: { queued: boolean; reason?: string } }> {
   const secret = env.gmailPushSecret();
   const authorized = Boolean(secret) && (safeEqual(input.authorization ?? "", `Bearer ${secret}`) || safeEqual(input.token ?? "", secret ?? ""));
-  if (!authorized) return { status: 401, body: { queued: false, reason: "Invalid push signature" } };
+  if (!authorized) {
+    await recordMailEvent({ step: "push.rejected", ok: false, httpStatus: 401, detail: "Invalid push signature" });
+    return { status: 401, body: { queued: false, reason: "Invalid push signature" } };
+  }
   const note = decodePush(input.body);
-  if (!note) return { status: 400, body: { queued: false, reason: "Push body missing emailAddress or historyId" } };
+  if (!note) {
+    await recordMailEvent({ step: "push.rejected", ok: false, httpStatus: 400, detail: "Push body missing emailAddress or historyId" });
+    return { status: 400, body: { queued: false, reason: "Push body missing emailAddress or historyId" } };
+  }
   try {
     const [mailbox] = await db.select({ id: C.id }).from(C).where(and(sql`lower(${C.email}) = ${note.emailAddress.toLowerCase()}`, sql`${C.status} <> 'revoked'`)).limit(1);
-    if (!mailbox) return { status: 200, body: { queued: false, reason: "unknown mailbox" } };
+    if (!mailbox) {
+      await recordMailEvent({ step: "push.unknown_mailbox", ok: false, httpStatus: 200, detail: note.emailAddress });
+      return { status: 200, body: { queued: false, reason: "unknown mailbox" } };
+    }
     await db.insert(Jobs).values({
       mailboxConnectionId: mailbox.id, historyId: note.historyId, kind: "sync", dedupeKey: `sync:${mailbox.id}:${note.historyId}`,
     }).onConflictDoNothing();
+    await db.update(C).set({ lastPushAt: new Date(), updatedAt: new Date() }).where(eq(C.id, mailbox.id));
+    await recordMailEvent({ step: "push.queued", ok: true, mailboxId: mailbox.id, httpStatus: 200, detail: note.historyId });
     return { status: 200, body: { queued: true } };
   } catch (error) {
     if (!databaseDown(error)) throw error;
+    await recordMailEvent({ step: "push.db_down", ok: false, httpStatus: 200, detail: "database unavailable" });
     return { status: 200, body: { queued: false, reason: "database unavailable" } };
   }
 }
@@ -285,17 +307,64 @@ export async function renewDueGmailWatches(): Promise<{ renewed: number; failed:
     try {
       if (!row.gmailHistoryId) await syncMailbox(row.id, { lookback: true });
       const live = await gmailAccess(row.id);
-      const watch = await watchGmailMailbox(live.token, topic);
+      const watch = await gmailPort().watch(live.token, topic);
       await db.update(C).set({
         gmailWatchExpiresAt: new Date(watch.expirationMs),
+        lastWatchOkAt: new Date(),
+        lastWatchError: null,
         ...(row.gmailHistoryId ? {} : { gmailHistoryId: watch.historyId }),
         updatedAt: new Date(),
       }).where(eq(C.id, row.id));
+      await recordMailEvent({ step: "watch.renew.ok", ok: true, mailboxId: row.id });
       renewed += 1;
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await db.update(C).set({ lastWatchError: message.slice(0, 500), updatedAt: new Date() }).where(eq(C.id, row.id));
+      await recordMailEvent({ step: "watch.renew.failed", ok: false, mailboxId: row.id, detail: message });
       failed += 1;
       console.error("[gmail watch] renewal failed", row.id, (error instanceof Error ? error.message : String(error)).slice(0, 200));
     }
   }
   return { renewed, failed, skipped };
+}
+
+const STALE_PUSH_MS = 2 * 60 * 60 * 1000;
+
+/** True when watch is on, this mailbox sent recently, and no push has arrived. */
+export function stalePushWarning(box: {
+  status: string;
+  scope: string | null;
+  gmailWatchExpiresAt: Date | null;
+  lastPushAt: Date | null;
+  lastOutboundAt: Date | null;
+}, now = new Date()): boolean {
+  if (!env.gmailPubSubTopic() || localInfraEnabled()) return false;
+  if (box.status !== "connected" || !gmailCanRead(box.scope)) return false;
+  if (!box.gmailWatchExpiresAt || box.gmailWatchExpiresAt.getTime() <= now.getTime()) return false;
+  if (!box.lastOutboundAt || now.getTime() - box.lastOutboundAt.getTime() > STALE_PUSH_MS) return false;
+  if (box.lastPushAt && now.getTime() - box.lastPushAt.getTime() <= STALE_PUSH_MS) return false;
+  return true;
+}
+
+/** If a push looks missing, read the mailbox by time so a reply is not lost. */
+export async function recoverStalePushes(): Promise<number> {
+  if (!env.gmailPubSubTopic() || localInfraEnabled()) return 0;
+  const rows = await db.select({
+    id: C.id, status: C.status, scope: C.scope, gmailWatchExpiresAt: C.gmailWatchExpiresAt, lastPushAt: C.lastPushAt,
+    lastOutboundAt: sql<Date | string | null>`(select max(m.received_at) from email_messages m where m.email_connection_id = ${C.id} and m.direction = 'outbound')`,
+  }).from(C).where(eq(C.status, "connected"));
+  let recovered = 0;
+  for (const row of rows) {
+    const lastOutboundAt = row.lastOutboundAt ? new Date(row.lastOutboundAt) : null;
+    if (!stalePushWarning({ ...row, lastOutboundAt })) continue;
+    try {
+      const report = await syncMailbox(row.id, { lookback: true });
+      await recordMailEvent({ step: "inbound.lookback", ok: true, mailboxId: row.id, detail: String(report.inbound) });
+      recovered += 1;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await recordMailEvent({ step: "inbound.lookback", ok: false, mailboxId: row.id, detail: message });
+    }
+  }
+  return recovered;
 }

@@ -1383,6 +1383,10 @@ export const emailConnections = pgTable(
     gmailHistoryId: text("gmail_history_id"),
     gmailWatchExpiresAt: tz("gmail_watch_expires_at"),
     lastSentAt: tz("last_sent_at"),
+    lastPushAt: tz("last_push_at"),
+    lastWatchOkAt: tz("last_watch_ok_at"),
+    lastWatchError: text("last_watch_error"),
+    lastTokenError: text("last_token_error"),
     connectedBy: uuid("connected_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: tz("created_at").notNull().defaultNow(),
     updatedAt: tz("updated_at").notNull().defaultNow(),
@@ -1558,6 +1562,40 @@ export const emailOptouts = pgTable("email_optouts", {
   source: text("source").notNull(), // reply | link | bounce | provider
   createdAt: tz("created_at").notNull().defaultNow(),
 });
+
+/** One cron or local drain of the mail worker. A missed run is a row that never finished. */
+export const mailRuns = pgTable(
+  "mail_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull(), // mail | mail_watch
+    trigger: text("trigger").notNull(), // cron | local
+    status: text("status").notNull().default("running"), // running | success | error
+    detail: jsonb("detail").$type<Record<string, number>>().notNull().default({}),
+    error: text("error"),
+    startedAt: tz("started_at").notNull().defaultNow(),
+    finishedAt: tz("finished_at"),
+  },
+  (t) => [index("mail_runs_kind_started").on(t.kind, t.startedAt)],
+);
+
+/** One outreach step. Tokens and message bodies are never stored here. */
+export const mailEvents = pgTable(
+  "mail_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: tz("at").notNull().defaultNow(),
+    step: text("step").notNull(),
+    ok: boolean("ok").notNull(),
+    mailboxId: uuid("mailbox_id"),
+    brandId: uuid("brand_id"),
+    campaignInfluencerId: uuid("campaign_influencer_id"),
+    jobId: uuid("job_id"),
+    httpStatus: integer("http_status"),
+    detail: text("detail"),
+  },
+  (t) => [index("mail_events_at").on(t.at), index("mail_events_step").on(t.step), index("mail_events_mailbox").on(t.mailboxId), index("mail_events_ci").on(t.campaignInfluencerId)],
+);
 
 /** Hermes agent chat. The Python process owns the rows; the app only stores them. */
 export const gatewaySessions = pgTable(
