@@ -1,8 +1,8 @@
 /**
  * Real mail between two mailboxes we own: accepted, a rate negotiation, declined, and no answer. Without --confirm-send it only says
- * what is missing and what it would send.
+ * what is missing and what it would send. Staging defaults to sun@kaviarproject.com → jlee@kaviarproject.com.
  *
- *   npm run outreach:sim -- --from brand@ours.com --to creator@ours.com --as you@ours.com [--only accepted,declined] [--confirm-send]
+ *   npm run outreach:sim -- [--from sun@kaviarproject.com] [--to jlee@kaviarproject.com] [--as sun@kaviarproject.com] [--only accepted,declined] [--confirm-send]
  */
 import { runSim, SCENARIOS, simProblems, type Scenario } from "../src/lib/creators/sim";
 import { STAGING_SIM_FROM, STAGING_SIM_TO } from "../src/lib/mail/testRecipients";
