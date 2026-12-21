@@ -1,9 +1,6 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { cleanupConversation, loadMailMods, mailEnv, seedConversation } from "./mail-fixture";
+import { cleanupConversation, loadMailMods, lockMailTests, mailEnv, seedConversation, unlockMailTests } from "./mail-fixture";
 
 mailEnv();
 
@@ -11,12 +8,13 @@ describe("mail events", () => {
   let m: Awaited<ReturnType<typeof loadMailMods>>;
 
   beforeAll(async () => {
-    process.env.LOCAL_MAIL_DIR = mkdtempSync(join(tmpdir(), "kaviar-mail-"));
+    await lockMailTests();
     m = await loadMailMods();
   });
 
   afterAll(() => {
     vi.unstubAllGlobals();
+    unlockMailTests();
   });
 
   it("records a rejected push and stores no inbound job", async () => {

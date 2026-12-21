@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
+
+const LOCK = join(tmpdir(), "kaviar-mail-test.lock");
+let lockFd: number | null = null;
 
 function localUrl(): string | undefined {
   try {
@@ -17,6 +22,27 @@ export function mailEnv() {
   process.env.TOKEN_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
   process.env.GMAIL_PUSH_SECRET = "test-push-secret";
   process.env.SESSION_SECRET ??= "test-session-secret-not-a-real-session-secret";
+  process.env.LOCAL_MAIL_DIR ??= mkdtempSync(join(tmpdir(), "kaviar-mail-"));
+}
+
+/** Mail drain sends every due job, so these files must not run against the same database at once. */
+export async function lockMailTests(): Promise<void> {
+  const started = Date.now();
+  while (lockFd == null) {
+    try {
+      lockFd = openSync(LOCK, "wx");
+    } catch {
+      if (Date.now() - started > 30_000) throw new Error("Timed out waiting for the mail test lock");
+      await new Promise((done) => setTimeout(done, 40));
+    }
+  }
+}
+
+export function unlockMailTests(): void {
+  if (lockFd == null) return;
+  closeSync(lockFd);
+  lockFd = null;
+  try { unlinkSync(LOCK); } catch { /* another waiter may already have taken it */ }
 }
 
 export async function loadMailMods() {

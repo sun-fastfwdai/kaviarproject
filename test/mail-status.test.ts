@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { cleanupConversation, loadMailMods, mailEnv, seedConversation } from "./mail-fixture";
+import { cleanupConversation, loadMailMods, lockMailTests, mailEnv, seedConversation, unlockMailTests } from "./mail-fixture";
 
 mailEnv();
 
@@ -8,11 +8,13 @@ describe("mail status", () => {
   let m: Awaited<ReturnType<typeof loadMailMods>>;
 
   beforeAll(async () => {
+    await lockMailTests();
     m = await loadMailMods();
   });
 
   afterAll(async () => {
     delete process.env.GMAIL_PUBSUB_TOPIC;
+    unlockMailTests();
   });
 
   it("treats a mail run stuck in running as a dead cron", async () => {
