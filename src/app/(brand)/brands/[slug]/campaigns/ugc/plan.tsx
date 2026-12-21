@@ -14,9 +14,10 @@ export function PlanWindow({ title, sub, plan, busy, err, onMake, onAgain, onPla
   title: string; sub: string; plan: PlanShown | null; busy: boolean; err: string | null;
   onMake: (picks: number[]) => void; onAgain: () => void; onPlay: (item: PlanItem) => void; onSee: () => void; onClose: () => void;
 }) {
-  const [off, setOff] = useState<number[]>([]);
+  const [flipped, setFlipped] = useState<number[]>([]);
+  const on = (v: PlanItem) => flipped.includes(v.i) === v.removed; // everything starts ticked, except what the team removed
   const items = plan?.items ?? [], working = Boolean(plan?.working), at = plan ? (plan.step === "done" ? STEPS.length : STEPS.findIndex(([k]) => k === plan.step)) : 0;
-  const open = items.filter((i) => i.state === "ready" || i.state === "failed"), picks = open.filter((i) => !off.includes(i.i)).map((i) => i.i);
+  const open = items.filter((i) => i.state === "ready" || i.state === "failed"), picks = open.filter(on).map((i) => i.i);
   const made = items.filter((i) => i.state === "made").length, left = items.filter((i) => i.state === "waiting" || i.state === "cutting").length;
   const error = err ?? plan?.error ?? null, planning = !items.length;
   const detail = (k: Step): string | null => {
@@ -54,7 +55,7 @@ export function PlanWindow({ title, sub, plan, busy, err, onMake, onAgain, onPla
       {plan && items.length > 0 && !plan.rights && <div className="notice amber">Usage rights aren’t confirmed for this video. Check with the creator before running these ads.</div>}
       {items.length > 0 && (
         <div className="col" role="list">
-          {items.map((v) => <Row key={v.i} v={v} total={plan?.video?.seconds ?? 0} on={!off.includes(v.i)} locked={busy || working} onToggle={() => setOff((o) => (o.includes(v.i) ? o.filter((x) => x !== v.i) : [...o, v.i]))} onPlay={() => onPlay(v)} />)}
+          {items.map((v) => <Row key={v.i} v={v} total={plan?.video?.seconds ?? 0} on={on(v)} locked={busy || working} onToggle={() => setFlipped((o) => (o.includes(v.i) ? o.filter((x) => x !== v.i) : [...o, v.i]))} onPlay={() => onPlay(v)} />)}
         </div>)}
     </Modal>
   );
@@ -82,7 +83,7 @@ function Row({ v, total, on, locked, onToggle, onPlay }: { v: PlanItem; total: n
         </span>
       </span>
       <span className="row g8" style={{ width: 76, justifyContent: "flex-end", alignItems: "center", flexShrink: 0 }}>
-        {v.ad && v.ad.status !== "rejected" ? <button type="button" className="btn sm" onClick={onPlay}><Icon name="play" size={11} weight="fill" />{v.seconds}s</button> : <span className="sm tnum i2">{v.ad ? "Removed" : `${v.seconds}s`}</span>}
+        {v.ad ? <button type="button" className="btn sm" onClick={onPlay}><Icon name="play" size={11} weight="fill" />{v.seconds}s</button> : <span className="sm tnum i2">{v.removed && dim ? "Removed" : `${v.seconds}s`}</span>}
       </span>
     </div>);
 }

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ask, type Block } from "../ai/client";
 import { readAssets, saveAsset } from "../assets/storage";
@@ -199,6 +199,9 @@ async function cutFrom(brandId: string, batch: string) {
   return rows.map((r) => ({ ...r, at: r.design?.ugc?.at ?? r.position }));
 }
 
+/** Still there. An ad the team removed can be made again. */
+const here = (a: { status: string }) => a.status !== "rejected";
+
 type Who = { id: string };
 /** Do a claimed job's work until it needs the team, is finished, or this server's time is nearly up. Run it after the response. */
 export async function workOn(brand: Brand, job: Job): Promise<void> {
@@ -209,7 +212,7 @@ export async function workOn(brand: Brand, job: Job): Promise<void> {
   try {
     if (job.step === "read" || job.step === "data" || job.step === "plan") await planJob(brand, me, job, save);
     else if (job.step === "cut") {
-      const made = new Set((await cutFrom(brand.id, job.batch!)).map((r) => r.at));
+      const made = new Set((await cutFrom(brand.id, job.batch!)).filter(here).map((r) => r.at));
       const todo = job.picks.filter((i) => !made.has(i) && !job.failed[i]);
       const hand = async () => {
         while (todo.length && Date.now() - t0 < BUDGET_MS) {
@@ -288,7 +291,7 @@ export async function resumeStuck(): Promise<number> {
 
 export type PlanItem = {
   i: number; kind: Kind; name: string; why: string; hook: string; seconds: number; parts: Part[]; opens: string | null; thumb: string | null; basis: { label: string; text: string } | null;
-  state: "ready" | "waiting" | "cutting" | "made" | "failed"; note: string | null; ad: { id: string; video: string; cover: string | null; status: UgcAdRow["status"] } | null;
+  state: "ready" | "waiting" | "cutting" | "made" | "failed"; removed: boolean; note: string | null; ad: { id: string; video: string; cover: string | null; status: UgcAdRow["status"] } | null;
 };
 export type PlanShown = { post: string; batch: string | null; step: Step; working: boolean; error: string | null; video: { seconds: number; lines: number } | null; used: Partial<Record<Proof["kind"], number>> | null; rights: boolean; items: PlanItem[] };
 /** Where a video's ads have got to: the step, the plan with what each ad leans on, and how each cut is doing. */
@@ -307,10 +310,10 @@ export async function planShown(brandId: string, post: string): Promise<PlanShow
   return {
     post, batch: job.batch, step: job.step, working: working(job), error: job.error, video: s ? { seconds: s.seconds, lines: s.cues.length } : null, used: p?.proofs ? used : null, rights: Boolean(r?.ok),
     items: (p?.variants ?? []).map((v, i): PlanItem => {
-      const ad = ads.find((a) => a.at === i), b = v.basis != null ? p?.proofs?.[v.basis] : null, active = working(job);
+      const cuts = ads.filter((a) => a.at === i), ad = cuts.find(here), b = v.basis != null ? p?.proofs?.[v.basis] : null, active = working(job);
       return {
         i, kind: v.kind, name: v.name, why: v.why, hook: v.hook, seconds: Math.round(lengthOf(v.parts)), parts: v.parts, opens: opensWith(v.parts, cues), thumb: v.thumb ?? null, basis: b ? { label: b.label, text: b.text } : null,
-        state: ad ? "made" : job.failed[i] ? "failed" : active && job.now.includes(i) ? "cutting" : active && job.picks.includes(i) ? "waiting" : "ready", note: job.failed[i] ?? null,
+        state: ad ? "made" : job.failed[i] ? "failed" : active && job.now.includes(i) ? "cutting" : active && job.picks.includes(i) ? "waiting" : "ready", removed: !ad && cuts.length > 0, note: job.failed[i] ?? null,
         ad: ad?.design?.video ? { id: ad.id, video: ad.design.video, cover: ad.image, status: ad.status } : null,
       };
     }),
@@ -324,7 +327,7 @@ export async function ugcJobs(brandId: string): Promise<JobRow[]> {
   const [jobs, plans, made] = await Promise.all([
     db.select({ body: N.body }).from(N).where(and(eq(N.brandId, brandId), sql`${N.key} like 'ugc-job:%'`)),
     db.select({ batch: sql<string>`substr(${N.key}, 10)`, post: sql<string>`${N.body}->>'post'`, total: sql<number>`jsonb_array_length(${N.body}->'variants')::int` }).from(N).where(and(eq(N.brandId, brandId), sql`${N.key} like 'ugc-plan:%'`)).orderBy(desc(N.createdAt)),
-    db.select({ batch: sql<string>`coalesce(${A.design}->'ugc'->>'plan', ${A.batchId}::text)`, at: sql<number>`coalesce((${A.design}->'ugc'->>'at')::int, ${A.position})` }).from(A).where(and(B.brand(brandId), sql`${A.design} ? 'ugc'`)),
+    db.select({ batch: sql<string>`coalesce(${A.design}->'ugc'->>'plan', ${A.batchId}::text)`, at: sql<number>`coalesce((${A.design}->'ugc'->>'at')::int, ${A.position})` }).from(A).where(and(B.brand(brandId), sql`${A.design} ? 'ugc'`, ne(A.status, "rejected"))),
   ]);
   const byPost = new Map(jobs.map((j) => { const b = j.body as unknown as Job; return [b.post, b] as const; }));
   return [...new Set([...byPost.keys(), ...plans.map((p) => p.post)])].map((post) => {
@@ -340,7 +343,7 @@ async function cutVariant(brand: { id: string }, member: Who, batch: string, i: 
   const s = await read<SourceRead>(brand.id, readKey(p.post));
   const [file] = s ? await readAssets(and(eq(schema.brandAssets.id, s.asset), eq(schema.brandAssets.brandId, brand.id)), 1) : [];
   if (!s || !file) return { error: "Kaviar’s copy of this video is missing. Make a new plan." };
-  const done = (await cutFrom(brand.id, batch)).find((a) => a.at === i);
+  const done = (await cutFrom(brand.id, batch)).find((a) => a.at === i && here(a));
   if (done) return { ad: done.id };
   // Captions are the creator's own words, with misheard names spelled right, in short pieces.
   const caps = v.captions ? timeline(v.parts, s.cues.map((c) => ({ ...c, text: respell(c.text, p.fixes) }))).flatMap((c) => pieces(c)) : [];
