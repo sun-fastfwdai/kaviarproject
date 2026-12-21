@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { applyDealPatch, asDealPatch, isNoEmailPatch } from "./deal";
 import { shippingUpdateObjective } from "./objective";
+import { recordMailEvent } from "../mail/events";
 
 const D = schema.outreachDrafts;
 const J = schema.outreachSendJobs;
@@ -39,6 +40,7 @@ export async function approveDraft(brandId: string, memberId: string, draftId: s
   const kind = draft.intent === "first_touch" ? "first_touch" : "reply";
   await db.insert(J).values({ draftId: draft.id, campaignId: draft.campaignId, brandId, kind, availableAt: now }).onConflictDoNothing();
   await db.update(D).set({ status: "queued", approvedBy: memberId, approvedAt: now, updatedAt: now }).where(eq(D.id, draft.id));
+  await recordMailEvent({ step: "draft.approved", ok: true, brandId, campaignInfluencerId: draft.campaignInfluencerId, detail: kind });
   return { ok: true };
 }
 

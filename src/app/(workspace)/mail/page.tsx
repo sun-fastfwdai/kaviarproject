@@ -4,7 +4,8 @@ import { env } from "@/lib/env";
 import { listMailBrands, listPool, MAILBOX_DAILY_CAP, paceLabel } from "@/lib/mail/data";
 import { Bar } from "@/components/shell/parts";
 import { Icon } from "@/components/icon";
-import { disconnectMailbox } from "./actions";
+import { addLocalMailbox, disconnectMailbox } from "./actions";
+import { localInfraEnabled } from "@/lib/localInfra";
 
 export const metadata = { title: "Mail" };
 export const instant = false;
@@ -23,6 +24,7 @@ export default async function MailPage({ searchParams }: { searchParams: Promise
   const [brands, pool] = await Promise.all([listMailBrands(), listPool()]);
   const note = sp.gmail ? NOTE[sp.gmail] : null;
   const configured = env.googleConfigured();
+  const local = localInfraEnabled();
   return (
     <>
       <Bar crumbs={[{ label: "Workspace" }, { label: "Mail" }]} />
@@ -33,10 +35,22 @@ export default async function MailPage({ searchParams }: { searchParams: Promise
               <h1 className="h1">Mail</h1>
               <p className="lead">Sending addresses, and each brand’s daily limit.</p>
             </div>
-            {configured ? <a className="btn dark" href="/api/google/gmail/connect">Connect Gmail</a> : null}
+            <div className="row g8">
+              <Link className="btn" href="/mail/status">Status</Link>
+              {configured ? <a className="btn dark" href="/api/google/gmail/connect">Connect Gmail</a> : null}
+            </div>
           </div>
           {note && <div className={`notice${sp.gmail === "connected" ? "" : " red"}`} role="status">{note}</div>}
           {!configured && <div className="notice">Gmail sign-in isn’t set up yet. Daily caps can still be saved on each brand.</div>}
+          {local && (
+            <form action={addLocalMailbox} className="card row g12" style={{ padding: 16, alignItems: "flex-end" }}>
+              <label className="col g6 fill">
+                <span className="label">Local mailbox</span>
+                <div className="input"><input name="email" type="email" placeholder="outreach@local.test" required /></div>
+              </label>
+              <button type="submit" className="btn dark">Add local mailbox</button>
+            </form>
+          )}
 
           <div className="card">
             <div className="row between" style={{ padding: "12px 16px", borderBottom: "1px solid var(--line)" }}>

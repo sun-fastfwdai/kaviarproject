@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { runDraftAgent } from "./agent";
+import { recordMailEvent } from "../mail/events";
 
 const R = schema.creatorReminders;
 
@@ -44,5 +45,6 @@ export async function runCampaignTick(opts: { campaignId?: string; trigger?: str
   ];
   if (rows.length) await db.insert(R).values(rows);
   const { drafted } = await runDraftAgent({ campaignId: opts.campaignId, trigger: opts.trigger });
+  await recordMailEvent({ step: "tick.done", ok: true, detail: String(drafted) });
   return { cancelled: cancelled.length, scheduled: rows.length, drafted };
 }

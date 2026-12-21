@@ -358,6 +358,13 @@
       "when": 1797415000000,
       "tag": "0044_access_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797420000000,
+      "tag": "0045_mail_status",
+      "breakpoints": true
     }
   ]
 }

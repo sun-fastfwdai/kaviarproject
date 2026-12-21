@@ -2,13 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
 import { renewDueGmailWatches } from "@/lib/mail/inbound";
+import { withMailRun } from "@/lib/mail/events";
 
 /** Once a day. Renews Gmail inbox watches that expire within 24 hours. */
 export async function GET(req: NextRequest) {
   const secret = env.cronSecret();
   const auth = req.headers.get("authorization") ?? "";
   if (!secret || !safeEqual(auth, `Bearer ${secret}`)) return new NextResponse("unauthorized", { status: 401 });
-  const report = await renewDueGmailWatches();
+  const report = await withMailRun("mail_watch", "cron", () => renewDueGmailWatches(), (report) => report);
   return NextResponse.json({ ok: true, ...report });
 }
 
