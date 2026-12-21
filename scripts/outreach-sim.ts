@@ -16,15 +16,11 @@ const v = {
 }, only = arg("only").split(",").map((s) => s.trim()).filter((s): s is Scenario => s in SCENARIOS);
 
 async function main(): Promise<number> {
-  if (!v.from || !v.to || !v.as) {
-    console.log("Usage: npm run outreach:sim -- --from <our brand mailbox> --to <our creator mailbox> --as <your team email> [--only accepted,negotiation,declined,silent] [--confirm-send]");
-    return 2;
-  }
   const problems = await simProblems(v), names = only.length ? only : (Object.keys(SCENARIOS) as Scenario[]);
   if (problems.length) { console.log(`Not ready:\n${problems.map((p) => `- ${p}`).join("\n")}`); return 1; }
   if (!process.argv.includes("--confirm-send")) {
     const mails = names.reduce((n, s) => n + SCENARIOS[s].sends + SCENARIOS[s].say.length, 0);
-    console.log(`Ready. Nothing was sent.\n\nWith --confirm-send this sends ${mails} real emails between ${v.from} and ${v.to}, on a new campaign:\n${names.map((s) => `- ${s}: ${SCENARIOS[s].say[0] ? `answers "${SCENARIOS[s].say[0]}"` : "never answers"}`).join("\n")}`);
+    console.log(`Ready. Nothing was sent.\nLOCAL_INFRA is off unless you set it — with --confirm-send, mail goes to real Gmail.\n\nWith --confirm-send this sends ${mails} real emails between ${v.from} and ${v.to}, on a new campaign:\n${names.map((s) => `- ${s}: ${SCENARIOS[s].say[0] ? `answers "${SCENARIOS[s].say[0]}"` : "never answers"}`).join("\n")}`);
     return 0;
   }
   const report = await runSim({ ...v, only, log: (l) => console.log(l) });

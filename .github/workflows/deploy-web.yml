@@ -189,7 +189,9 @@ jobs:
           set -euo pipefail
           test -n "$DATABASE_URL" || { echo "DEV_DIRECT_DATABASE_URL is empty"; exit 1; }
           test -n "$TOKEN_ENCRYPTION_KEY" || { echo "DEV_TOKEN_ENCRYPTION_KEY is empty"; exit 1; }
+          test -n "$FIELD_ENCRYPTION_KEY" || { echo "DEV_FIELD_ENCRYPTION_KEY is empty"; exit 1; }
           test -n "$GOOGLE_CLIENT_ID" || { echo "DEV_GOOGLE_CLIENT_ID is empty"; exit 1; }
+          test -n "$GOOGLE_CLIENT_SECRET" || { echo "DEV_GOOGLE_CLIENT_SECRET is empty"; exit 1; }
           test -n "$ANTHROPIC_API_KEY" || { echo "ANTHROPIC_API_KEY is empty"; exit 1; }
           test -n "$SESSION_SECRET" || { echo "DEV_SESSION_SECRET is empty"; exit 1; }
           if [ -z "${OUTREACH_SIM_AS:-}" ]; then

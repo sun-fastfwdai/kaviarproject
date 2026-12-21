@@ -13,12 +13,15 @@ describe("test recipients", () => {
 
   it("is off unless the env flag is 1", () => {
     const was = process.env.OUTREACH_TEST_RECIPIENTS_ONLY;
-    delete process.env.OUTREACH_TEST_RECIPIENTS_ONLY;
-    expect(testRecipientsOnly()).toBe(false);
-    expect(() => assertSendableCreatorEmail("creator@example.com")).not.toThrow();
-    process.env.OUTREACH_TEST_RECIPIENTS_ONLY = "1";
-    expect(() => assertSendableCreatorEmail("creator@example.com")).toThrow(/refuses real creator/);
-    if (was == null) delete process.env.OUTREACH_TEST_RECIPIENTS_ONLY;
-    else process.env.OUTREACH_TEST_RECIPIENTS_ONLY = was;
+    try {
+      delete process.env.OUTREACH_TEST_RECIPIENTS_ONLY;
+      expect(testRecipientsOnly()).toBe(false);
+      expect(() => assertSendableCreatorEmail("creator@example.com")).not.toThrow();
+      process.env.OUTREACH_TEST_RECIPIENTS_ONLY = "1";
+      expect(() => assertSendableCreatorEmail("creator@example.com")).toThrow(/refuses real creator/);
+    } finally {
+      if (was == null) delete process.env.OUTREACH_TEST_RECIPIENTS_ONLY;
+      else process.env.OUTREACH_TEST_RECIPIENTS_ONLY = was;
+    }
   });
 });
