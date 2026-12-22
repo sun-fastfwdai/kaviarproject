@@ -152,10 +152,13 @@ export async function startWorld(name: string) {
       return { status: res.status, body: res.status === 200 ? await res.json() as Report : null };
     },
     async daily() {
+      // Drafts written in this pass, by the cron's own agent turn or the loop after it.
+      const drafts = async () => (await db.select({ id: schema.outreachDrafts.id }).from(schema.outreachDrafts)).length;
+      const start = await drafts();
       const report = await (await dayCron.GET(new NextRequest(`${APP}/api/cron/campaign-tick`, { headers: { authorization: `Bearer ${CRON}` } }))).json() as { scheduled: number; drafted: number; cancelled: number };
       const { runDraftAgent } = await import("@/lib/creators/agent");
-      const agent = await runDraftAgent();
-      return { ...report, drafted: agent.drafted };
+      await runDraftAgent();
+      return { ...report, drafted: (await drafts()) - start };
     },
     async watch() { return (await watchCron.GET(new NextRequest(`${APP}/api/cron/mail-watch`, { headers: { authorization: `Bearer ${CRON}` } }))).json(); },
 

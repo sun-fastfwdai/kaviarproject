@@ -141,3 +141,12 @@ export async function signSharedAgreement(creatorId: string, campaignId: string,
   if (camp?.slug) revalidatePath(`/brands/${camp.slug}/creators`, "layout");
   return {};
 }
+
+/** What this creator signed to join the campaign: the words as they stood that day, their typed name, and when. */
+export async function mySignedAgreement(creatorId: string, campaignId: string): Promise<{ id: string; name: string; at: string; items: { title: string; body: string; at: string }[] } | null> {
+  const mine = (await myCampaigns(creatorId)).find((c) => c.id === campaignId);
+  if (!mine) return null;
+  const [row] = await db.select({ id: Sig.id, name: Sig.name, at: Sig.signedAt, items: Sig.items }).from(Sig).where(and(eq(Sig.campaignId, campaignId), eq(Sig.creatorId, creatorId))).limit(1);
+  if (!row) return null;
+  return { id: row.id, name: row.name, at: row.at.toISOString(), items: (row.items ?? []).filter((item) => item.title?.trim() && item.body?.trim()).map((item) => ({ title: item.title, body: item.body, at: item.at ?? row.at.toISOString() })) };
+}

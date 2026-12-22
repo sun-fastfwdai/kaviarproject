@@ -8,10 +8,11 @@ import { Select } from "@/components/select";
 import type { BriefView as Brief, SendView, Sent } from "@/lib/creators/data";
 import type { UgcAd, UgcSource } from "@/lib/creators/ugc";
 import type { PoolRow as CreatorRow } from "@/lib/creators/pool";
+import type { BriefCampaign } from "@/lib/creators/brief-campaigns";
 import { CARRIERS, SEND, SHIP, STAGES, STEPS, agreementLines, followersShort, maskEmail, stepIndex, trackUrl, type BriefBody, type BriefTerms, type ShipStatus, type Shot } from "@/lib/creators/types";
 import { AdFace, Said, daysLabel } from "@/components/creators/ad";
 import { Platforms } from "../../discover-view";
-import { deleteBriefAction, remindAction, rewriteBrief, saveBrief, sendAction, shippingAction } from "../../actions";
+import { assignBriefAction, deleteBriefAction, remindAction, rewriteBrief, saveBrief, sendAction, shippingAction, startCampaignAction } from "../../actions";
 import { Ads } from "./ads";
 
 const area = { height: "auto", padding: "8px 10px", resize: "vertical", lineHeight: "20px", width: "100%" } as const;
@@ -24,7 +25,7 @@ const Card = ({ title, right, children }: { title: string; right?: React.ReactNo
   </section>);
 const Field = ({ label, children, width }: { label: string; children: React.ReactNode; width?: number | string }) => <label className="col g6" style={{ width, minWidth: 0, flex: width ? undefined : 1 }}><span className="xs i3">{label}</span>{children}</label>;
 
-export function BriefView({ slug, brand, brief, creators, ads, sources, from, tab: tab0 }: { slug: string; brand: string; brief: Brief; creators: CreatorRow[]; ads: UgcAd[]; sources: UgcSource[]; from: string | null; tab: "brief" | "creators" | "ads" }) {
+export function BriefView({ slug, brand, brief, creators, ads, sources, campaigns, from, tab: tab0 }: { slug: string; brand: string; brief: Brief; creators: CreatorRow[]; ads: UgcAd[]; sources: UgcSource[]; campaigns: BriefCampaign[]; from: string | null; tab: "brief" | "creators" | "ads" }) {
   const base = `/brands/${slug}/creators`, router = useRouter();
   const [busy, start] = useTransition();
   const [tab, setTab] = useState(tab0);
@@ -35,6 +36,7 @@ export function BriefView({ slug, brand, brief, creators, ads, sources, from, ta
   const [rewriting, setRewriting] = useState(false);
   const [sending, setSending] = useState(false);
   const [del, setDel] = useState(false);
+  const [picking, setPicking] = useState(false);
   const dirty = useMemo(() => title !== brief.title || JSON.stringify(body) !== JSON.stringify(brief.body) || JSON.stringify(terms) !== JSON.stringify(brief.terms), [title, body, terms, brief]);
   const stage = STAGES.find((s) => s.key === brief.stage)!;
   const set = <K extends keyof BriefBody>(k: K, v: BriefBody[K]) => setBody((b) => ({ ...b, [k]: v }));
@@ -45,6 +47,7 @@ export function BriefView({ slug, brand, brief, creators, ads, sources, from, ta
   const lines = (v: string) => v.split("\n").map((l) => l.replace(/^[-•]\s*/, ""));
   const review = brief.sends.filter((s) => s.status === "submitted").length;
   const ready = Boolean(brief.ad) && brief.body.hooks.some((h) => h.trim()) && brief.body.shots.some((s) => s.see.trim() || s.say.trim());
+  const on = campaigns.filter((c) => c.briefId === brief.id);
 
   return (
     <div className="scroll" style={{ padding: "22px 24px 96px" }}>
@@ -58,7 +61,10 @@ export function BriefView({ slug, brand, brief, creators, ads, sources, from, ta
             </div>
           </div>
           <div className="row g8">
-            <Link className="btn" href={`/brands/${slug}/creators/campaigns`}>Creator campaigns</Link>
+            {on[0] && <Link className="btn" href={campaignHref(slug, on[0])}><Icon name="megaphone" size={13} />In {on[0].title}{on.length > 1 ? ` +${on.length - 1}` : ""}<Icon name="arrow-r" size={12} /></Link>}
+            <button type="button" className={`btn${on.length ? "" : " dark"}`} disabled={!ready} title={ready ? undefined : "Needs an ad, an opening line and a shot"} onClick={() => setPicking(true)}>
+              {on.length ? "Add to a campaign" : "Send with a campaign"}{!on.length && <Icon name="arrow-r" size={12} color="#fff" />}
+            </button>
             <button type="button" className="btn quiet ic" title="Delete brief" aria-label="Delete brief" onClick={() => setDel(true)}><Icon name="trash" size={14} /></button>
           </div>
         </div>
@@ -165,6 +171,7 @@ export function BriefView({ slug, brand, brief, creators, ads, sources, from, ta
           <button type="button" className="btn dark sm" disabled={busy} onClick={save}>{busy && !rewriting ? "Saving…" : "Save"}</button>
         </div>)}
 
+      {picking && <CampaignPick slug={slug} brief={brief} campaigns={campaigns} save={dirty ? async () => (await saveBrief(slug, brief.id, { title, body, terms })).error ?? null : null} onClose={() => setPicking(false)} />}
       {sending && <SendModal slug={slug} brief={brief} creators={creators} onClose={() => setSending(false)} onDone={() => { setTab("creators"); router.refresh(); }} />}
       {del && (
         <Modal icon={<Icon name="trash" size={16} />} title="Delete this brief?" sub={brief.sends.length ? `${brief.sends.length} creator${brief.sends.length === 1 ? "" : "s"} will lose it, with what they uploaded.` : undefined} onClose={() => setDel(false)} width={420}
@@ -341,6 +348,67 @@ function SendModal({ slug, brief, creators, onClose, onDone }: { slug: string; b
           {!shown.length && <span className="sm i3" style={{ padding: 16, textAlign: "center" }}>No creators match</span>}
           {shown.length > 100 && <span className="xs i3 tnum" style={{ padding: "10px 12px", borderTop: "1px solid var(--line)" }}>100 of {shown.length.toLocaleString("en-US")} · search to narrow</span>}
         </div>
+        {err && <div className="notice red" role="alert">{err}</div>}
+      </div>
+    </Modal>
+  );
+}
+
+const campaignHref = (slug: string, c: BriefCampaign, fresh = false) => `/brands/${slug}/creators/campaigns/${c.id}?tab=${fresh ? "overview" : c.live ? "people" : "creator"}`;
+
+/** Pick the campaign this brief goes out with. The campaign holds the creators, the emails and the launch; creators already on it get the brief now. */
+function CampaignPick({ slug, brief, campaigns, save, onClose }: { slug: string; brief: Brief; campaigns: BriefCampaign[]; save: (() => Promise<string | null>) | null; onClose: () => void }) {
+  const router = useRouter();
+  const [pick, setPick] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [busy, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  const chosen = campaigns.find((c) => c.id === pick) ?? null, fresh = pick === "new";
+  const go = () => start(async () => {
+    setErr(null);
+    if (save) { const e = await save(); if (e) { setErr(e); return; } }
+    let target = chosen;
+    if (fresh) {
+      const r = await startCampaignAction(slug, name);
+      if ("error" in r) { setErr(r.error); return; }
+      target = { id: r.id, title: name.trim(), stage: "draft", live: false, creators: 0, briefId: null, briefTitle: null };
+    }
+    if (!target) return;
+    const r = await assignBriefAction(slug, target.id, brief.id);
+    if (r.error) { setErr(r.error); return; }
+    router.push(campaignHref(slug, target, fresh));
+  });
+  const row = (key: string, selected: boolean, disabled: boolean, onClick: () => void, body: React.ReactNode, i: number) => (
+    <div key={key} style={{ borderTop: i ? "1px solid var(--line)" : undefined }}>
+      <button type="button" disabled={disabled} onClick={onClick} className="row g10" style={{ width: "100%", padding: "10px 12px", border: "none", textAlign: "left", background: selected ? "var(--tray)" : "#fff", cursor: disabled ? "default" : "pointer" }}>
+        <Icon name={selected ? "check-circle" : "circle"} size={16} color={selected ? "var(--ink)" : "#C9C6C1"} />
+        {body}
+      </button>
+    </div>);
+  return (
+    <Modal icon={<Icon name="megaphone" size={16} />} title="Send with a campaign" sub={brief.title} onClose={onClose} width={520}
+      footer={<>
+        <span className="xs i3 fill">{[chosen?.briefId ? `Replaces ${chosen.briefTitle ?? "its brief"}` : "", chosen?.creators ? "creators on it get this one now" : ""].filter(Boolean).join(" · ").replace(/^c/, "C")}</span>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn dark" disabled={busy || !pick || (fresh && !name.trim())} onClick={go}>
+          {busy ? "Adding…" : fresh ? "Create and add" : "Add brief"}<Icon name="arrow-r" size={12} color="#fff" />
+        </button>
+      </>}>
+      <div className="col g10">
+        <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 12, overflow: "hidden", maxHeight: 380, overflowY: "auto" }}>
+          {campaigns.map((c, i) => {
+            const here = c.briefId === brief.id;
+            return row(c.id, pick === c.id, here || busy, () => setPick(c.id), <>
+              <span className="col g2 fill" style={{ minWidth: 0 }}>
+                <span className="sm w5 i1 ell">{c.title}</span>
+                <span className="xs i3 ell">{c.creators} {c.creators === 1 ? "creator" : "creators"}{c.briefTitle && !here ? ` · ${c.briefTitle}` : ""}</span>
+              </span>
+              {here ? <span className="pill green">This brief</span> : <span className={`pill${c.live ? " green" : ""}`} style={{ textTransform: "capitalize" }}>{c.stage}</span>}
+            </>, i);
+          })}
+          {row("new", fresh, busy, () => setPick("new"), <span className="sm w5 i1 fill row g6"><Icon name="plus" size={13} />New campaign</span>, campaigns.length)}
+        </div>
+        {fresh && <div className="input"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Campaign name" aria-label="Campaign name" maxLength={80} autoFocus /></div>}
         {err && <div className="notice red" role="alert">{err}</div>}
       </div>
     </Modal>

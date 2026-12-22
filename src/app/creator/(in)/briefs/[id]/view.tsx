@@ -7,7 +7,7 @@ import { Modal } from "@/components/modal";
 import { AdFace, Said } from "@/components/creators/ad";
 import type { MySend, UploadView } from "@/lib/creators/data";
 import { SHIP, agreementLines, clock, trackUrl } from "@/lib/creators/types";
-import { declineAction, markOpened, receivedAction, signAction, submitAction } from "../../../actions";
+import { declineAction, markOpened, postLinkAction, receivedAction, signAction, submitAction } from "../../../actions";
 
 type Up = Omit<UploadView, "createdAt"> & { createdAt: string };
 type Send = Omit<MySend, "uploads"> & { uploads: Up[] };
@@ -41,12 +41,12 @@ export function BriefScreen({ send, daysLeft, back = { href: "/creator", label: 
   const unsigned = !send.agreement && !isNew && status !== "declined"; // accepted before agreements existed
   const terms0 = send.agreement?.lines ?? agreementLines(send.brand, send.title, body, terms, send.fee);
   const ship = send.shipping, track = ship ? trackUrl(ship.carrier, ship.tracking) : null;
-  // The product's three steps. Once it is shipped, "Delivered" is the step it is waiting on.
-  const shipSteps = ship ? [{ label: "Preparing", done: ship.status !== "preparing", at: null as string | null }, { label: "Shipped", done: ship.status !== "preparing", at: ship.shippedAt }, { label: "Delivered", done: ship.status === "delivered", at: ship.deliveredAt }] : [];
-  const shipNow = shipSteps.findIndex((x) => !x.done);
   const submit = () => start(async () => { setErr(null); const r = await submitAction(send.sendId, note); if (r.error) setErr(r.error); else { setSending(false); router.refresh(); } });
   const total = body.shots.reduce((n, s) => n + s.seconds, 0);
-  const fee = money(send.fee, terms.currency);
+  // A gifted brief has no fee: say so, not a dash. The video is due 14 days after the parcel arrives, unless the brief names a date.
+  const fee = send.fee == null && terms.ships ? "Gifted" : money(send.fee, terms.currency);
+  const arrived = ship?.status === "delivered" && ship.deliveredAt ? new Date(Date.parse(ship.deliveredAt) + 14 * 864e5).toISOString().slice(0, 10) : null;
+  const dueLabel = terms.due ? day(terms.due) : arrived ? day(arrived) : terms.ships ? "14 days after it arrives" : "—";
   const notes = send.uploads.reduce((n, u) => n + (u.status === "changes" ? u.notes.length : 0), 0);
 
   // Where the brief stands: each step, whether it is done, and the day it happened.
@@ -91,29 +91,40 @@ export function BriefScreen({ send, daysLeft, back = { href: "/creator", label: 
 
       <div className="cr-grid">
         <div className="cr-col">
-          {ship && (
-            <section className="cr-card cr-sec">
-              <div className="row between g8"><h2>Your product</h2><span className={`pill ${SHIP[ship.status].tone}`} style={{ height: 22 }}>{SHIP[ship.status].label}</span></div>
-              <div className="cr-trackh">
-                {shipSteps.map((x, i) => (
-                  <span key={x.label} className={x.done ? "done" : i === shipNow ? "now" : undefined}>
-                    <span className="row" style={{ alignItems: "center" }}><span className="cr-dot">{x.done && <Icon name="check" size={10} color="#fff" weight="bold" />}</span>{i < shipSteps.length - 1 && <span className={`ln${shipSteps[i + 1].done ? " on" : ""}`} />}</span>
-                    <span>{x.label}{x.done && x.at && <span className="i3 tnum" style={{ fontWeight: 400 }}> · {day(x.at)}</span>}</span>
-                  </span>))}
-              </div>
-              {ship.tracking ? (
-                <div className="row between g10" style={{ padding: "10px 12px", borderRadius: 10, background: "var(--tray)", flexWrap: "wrap" }}>
-                  <span className="col" style={{ minWidth: 0 }}><span className="xs i3">{ship.carrier ?? "Tracking number"}</span><span className="sm w5 i1 tnum ell">{ship.tracking}</span></span>
-                  <span className="row g8">
-                    {track && <a className="btn sm" href={track} target="_blank" rel="noreferrer">Track<Icon name="external" size={12} /></a>}
-                    {ship.status === "shipped" && <button type="button" className="btn dark sm" disabled={busy} onClick={gotIt}>I got it</button>}
+          {ship && (() => {
+            // Like a store's order page: where the parcel is, in one word, then the three steps and the facts.
+            const at = ship.status === "delivered" ? 2 : ship.status === "shipped" ? 1 : 0;
+            const steps = [{ label: "Preparing", icon: "box" as const, when: null as string | null }, { label: "Shipped", icon: "truck" as const, when: ship.shippedAt }, { label: "Delivered", icon: "home" as const, when: ship.deliveredAt }];
+            return (
+              <section className={`cr-card cr-sec cr-ship ${ship.status}`}>
+                <div className="row g12" style={{ alignItems: "center" }}>
+                  <span className="cr-ship-ico"><Icon name={ship.status === "delivered" ? "check-circle" : ship.status === "shipped" ? "truck" : "box"} size={22} /></span>
+                  <span className="col fill" style={{ minWidth: 0 }}>
+                    <span className="xs i3">Your product</span>
+                    <span className="cr-ship-title">{ship.status === "delivered" ? "Delivered" : ship.status === "shipped" ? "On its way" : "Getting it ready"}</span>
                   </span>
+                  {track && <a className="btn sm" href={track} target="_blank" rel="noreferrer">Track<Icon name="external" size={12} /></a>}
                 </div>
-              ) : ship.status === "shipped" ? <div><button type="button" className="btn dark sm" disabled={busy} onClick={gotIt}>I got it</button></div> : null}
-              {ship.status === "preparing" && (send.address
-                ? <span className="row top g8 sm i2" style={{ lineHeight: "20px" }}><Icon name="home" size={14} color="#8B8883" style={{ marginTop: 3, flexShrink: 0 }} /><span className="fill" style={{ whiteSpace: "pre-wrap" }}>{send.address}</span><Link className="lnk" href="/creator/account">Change</Link></span>
-                : <div className="cr-state amber"><Icon name="info" size={14} /><span className="fill">Add your address so it can be sent</span><Link className="btn sm" href="/creator/account">Add address</Link></div>)}
-            </section>)}
+                <div className="cr-ship-bar">
+                  {steps.map((x, i) => (
+                    <span key={x.label} className={`cr-ship-step${i <= at ? " done" : ""}${i === at ? " now" : ""}`}>
+                      <span className="cr-ship-node"><Icon name={i < at ? "check" : x.icon} size={i < at ? 14 : 16} weight={i < at ? "bold" : undefined} /></span>
+                      <span className="xs w5">{x.label}</span>
+                      <span className="xs i3 tnum">{i <= at && x.when ? day(x.when) : " "}</span>
+                    </span>
+                  ))}
+                </div>
+                {(ship.tracking || send.address) && (
+                  <div className="cr-ship-meta">
+                    {ship.tracking && <span className="cr-ship-row"><Icon name="truck" size={15} color="#8B8883" /><span className="i3" style={{ width: 64 }}>{ship.carrier ?? "Carrier"}</span><span className="w5 tnum ell fill">{ship.tracking}</span></span>}
+                    {send.address && <span className="cr-ship-row"><Icon name="pin" size={15} color="#8B8883" /><span className="i3" style={{ width: 64 }}>Ship to</span><span className="fill" style={{ whiteSpace: "pre-wrap" }}>{send.address}</span>{ship.status === "preparing" && <Link className="lnk" href="/creator/account">Change</Link>}</span>}
+                  </div>
+                )}
+                {ship.status === "shipped" && <button type="button" className="btn dark" disabled={busy} onClick={gotIt}>I got it</button>}
+                {ship.status === "preparing" && !send.address && <div className="cr-state amber"><Icon name="info" size={14} /><span className="fill">Add your address so it can be sent</span><Link className="btn sm" href="/creator/account">Add address</Link></div>}
+              </section>
+            );
+          })()}
 
           {status !== "sent" && status !== "opened" && status !== "declined" && (
             <section className="cr-card cr-sec">
@@ -121,6 +132,8 @@ export function BriefScreen({ send, daysLeft, back = { href: "/creator", label: 
               {body.deliverables.map((d, i) => <Slot key={i} sendId={send.sendId} slot={i} label={d.label} hint={`${d.seconds}s · ${d.ratio}`} upload={up(i)} canUpload={working} />)}
               {body.raw && <Slot sendId={send.sendId} slot={-1} label="Raw footage" hint="Every clip you shot" upload={up(-1)} canUpload={working} />}
             </section>)}
+
+          {status !== "sent" && status !== "opened" && status !== "declined" && send.post.can && <PostLink sendId={send.sendId} url={send.post.url} />}
 
           <section className="cr-card cr-sec">
             <div className="cr-hero">
@@ -190,7 +203,7 @@ export function BriefScreen({ send, daysLeft, back = { href: "/creator", label: 
           <div className="cr-card cr-sec">
             <div className="col g2"><span className="xs i3">Fee</span><span className="cr-fee">{fee}</span></div>
             <div className="cr-facts">
-              <div className="cr-fact"><Icon name="calendar" size={14} color="#8B8883" /><span>Due</span><span className="tnum">{terms.due ? day(terms.due) : "—"}{open && daysLeft != null && <span style={{ color: daysLeft < 0 ? "var(--red)" : daysLeft <= 2 ? "var(--amber)" : "var(--ink-3)" }}> · {leftLabel(daysLeft)}</span>}</span></div>
+              <div className="cr-fact"><Icon name="calendar" size={14} color="#8B8883" /><span>Due</span><span className="tnum">{dueLabel}{open && daysLeft != null && <span style={{ color: daysLeft < 0 ? "var(--red)" : daysLeft <= 2 ? "var(--amber)" : "var(--ink-3)" }}> · {leftLabel(daysLeft)}</span>}</span></div>
               <div className="cr-fact"><Icon name="video" size={14} color="#8B8883" /><span>Send</span><span className="col">{body.deliverables.map((d, i) => <span key={i} className="tnum">{body.deliverables.length > 1 ? `${d.label} · ` : "1 video · "}{d.seconds}s · {d.ratio}</span>)}{body.raw && <span>Raw footage</span>}</span></div>
               <div className="cr-fact"><Icon name="megaphone" size={14} color="#8B8883" /><span>Used for</span><span>{terms.usage === "ads" ? "Ads and social" : "Social posts"}{terms.usageDays ? <span className="i3 tnum"> · {terms.usageDays} days</span> : null}</span></div>
               {terms.ships && <div className="cr-fact"><Icon name="box" size={14} color="#8B8883" /><span>Product</span><span>{ship ? SHIP[ship.status].label : "Sent to you free"}</span></div>}
@@ -313,6 +326,16 @@ function Slot({ sendId, slot, label, hint, upload, canUpload }: { sendId: string
     setPct(null);
     if (input.current) input.current.value = "";
   };
+  const [linking, setLinking] = useState(false);
+  const [href, setHref] = useState("");
+  const sendLink = async () => {
+    setErr(null);
+    const r = await fetch("/api/creator/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: "link", sendId, slot, url: href }) });
+    const j = (await r.json().catch(() => ({}))) as { error?: string };
+    if (!r.ok) return setErr(j.error ?? "That link couldn’t be saved.");
+    setLinking(false); setHref(""); router.refresh();
+  };
+  const isLink = upload?.mime === "text/uri-list";
   const tone = upload?.status === "approved" ? "green" : upload?.status === "changes" ? "amber" : "";
   const again = canUpload && upload && upload.status !== "approved";
   return (
@@ -329,9 +352,10 @@ function Slot({ sendId, slot, label, hint, upload, canUpload }: { sendId: string
         </div>
       ) : upload ? (
         <div className="row top g14" style={{ gap: 14, flexWrap: "wrap" }}>
+          {isLink && <a className="cr-link-tile" href={`/api/creator/file/${upload.id}`} target="_blank" rel="noreferrer"><Icon name="link" size={18} /><span className="xs w5">Open</span></a>}
           {upload.mime.startsWith("video/") && <div style={{ width: 120, flexShrink: 0, aspectRatio: "9 / 16", borderRadius: 10, overflow: "hidden", background: "#111" }}><video ref={video} src={`/api/creator/file/${upload.id}`} controls playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "contain" }} /></div>}
           <div className="col g10 fill" style={{ minWidth: 200 }}>
-            <span className="col"><span className="sm i1 ell">{upload.name}</span><span className="xs i3 tnum">{mb(upload.size)} · {day(upload.createdAt)}{upload.version > 1 ? ` · version ${upload.version}` : ""}</span></span>
+            <span className="col"><span className="sm i1 ell">{upload.name}</span><span className="xs i3 tnum">{isLink ? "Link" : mb(upload.size)} · {day(upload.createdAt)}{upload.version > 1 ? ` · version ${upload.version}` : ""}</span></span>
             {upload.notes.length > 0 && (
               <div className="col" style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
                 {upload.notes.map((n, i) => (
@@ -349,7 +373,47 @@ function Slot({ sendId, slot, label, hint, upload, canUpload }: { sendId: string
           <span className="xs i3">{slot >= 0 ? "MP4 or MOV, up to 500 MB" : "Up to 500 MB each"}</span>
         </button>
       ) : <span className="sm i3">Nothing uploaded</span>}
+      {canUpload && pct == null && (!upload || again) && slot >= 0 && (linking ? (
+        <form className="row g8" onSubmit={(e) => { e.preventDefault(); void sendLink(); }}>
+          <div className="input fill"><input value={href} onChange={(e) => setHref(e.target.value)} placeholder="https://drive.google.com/…" aria-label="Link to your video" inputMode="url" autoFocus /></div>
+          <button className="btn sm" disabled={!href.trim()}>Send link</button>
+          <button type="button" className="btn quiet sm" onClick={() => { setLinking(false); setHref(""); }}>Cancel</button>
+        </form>
+      ) : <button type="button" className="lnk xs" style={{ alignSelf: "flex-start" }} onClick={() => setLinking(true)}><Icon name="link" size={11} /> Send a link instead</button>)}
       {err && <div className="notice red" role="alert">{err}</div>}
     </div>
+  );
+}
+
+/** The live post on the creator's own account. It is required: the brand counts views from it. */
+function PostLink({ sendId, url }: { sendId: string; url: string | null }) {
+  const router = useRouter();
+  const [edit, setEdit] = useState(!url);
+  const [v, setV] = useState(url ?? "");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const save = () => start(async () => { setErr(null); const r = await postLinkAction(sendId, v); if (r.error) setErr(r.error); else { setEdit(false); router.refresh(); } });
+  const host = url ? (() => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } })() : "";
+  return (
+    <section className="cr-card cr-sec">
+      <div className="row between g8"><h2>Your post</h2><span className={`pill ${url ? "green" : "amber"}`} style={{ height: 22 }}>{url ? "Sent" : "Required"}</span></div>
+      {url && !edit ? (
+        <div className="row g10" style={{ alignItems: "center" }}>
+          <span className="cr-link-tile sm"><Icon name="link" size={16} /></span>
+          <a className="sm w5 i1 ell fill" href={url} target="_blank" rel="noreferrer">{host}</a>
+          <a className="btn sm" href={url} target="_blank" rel="noreferrer">Open<Icon name="external" size={12} /></a>
+          <button type="button" className="btn quiet sm" onClick={() => setEdit(true)}>Change</button>
+        </div>
+      ) : (
+        <form className="col g8" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <span className="sm i2">Post on your account, then paste the link.</span>
+          <div className="row g8">
+            <div className="input fill"><input value={v} onChange={(e) => setV(e.target.value)} placeholder="https://www.tiktok.com/@you/video/…" aria-label="Link to your post" inputMode="url" /></div>
+            <button className="btn dark sm" disabled={busy || !v.trim()}>{busy ? "Saving…" : "Save"}</button>
+          </div>
+        </form>
+      )}
+      {err && <div className="notice red" role="alert">{err}</div>}
+    </section>
   );
 }

@@ -25,6 +25,10 @@ const nothingYet = sql`
 export async function runCampaignTick(opts: { campaignId?: string } = {}): Promise<{ cancelled: number; scheduled: number; drafted: number }> {
   const now = new Date();
   const cancelled = await db.update(R).set({ status: "cancelled", updatedAt: now }).where(and(eq(R.kind, "follow_up"), eq(R.status, "scheduled"))).returning({ id: R.id });
+  // "It arrived" is only worth saying in the first days. Past that, the week-one check covers it.
+  await db.execute(sql`update creator_reminders r set status = 'cancelled', updated_at = now()
+    where r.kind = 'delivered' and r.status = 'scheduled'
+      and exists (select 1 from shipments s where s.campaign_influencer_id = r.campaign_influencer_id and s.delivered_at < now() - interval '3 days')`);
   const one = opts.campaignId ? sql`and ci.campaign_id = ${opts.campaignId}::uuid` : sql``;
   const find = async (kind: string, note: string, from: ReturnType<typeof sql>) =>
     (await db.execute<{ id: string; campaign_id: string }>(sql`select distinct ci.id::text as id, ci.campaign_id::text as campaign_id ${from} and ${free(kind)} ${one}`)).rows

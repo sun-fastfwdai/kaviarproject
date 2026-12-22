@@ -20,6 +20,7 @@ interface StoredMessage {
   subject: string;
   rfcMessageId: string;
   bodyText: string;
+  html?: string;
 }
 
 interface StoredThread {
@@ -89,7 +90,7 @@ function toLetter(message: StoredMessage): GmailLetter {
   };
 }
 
-function append(store: Store, thread: StoredThread, fields: { from: string; to: string; subject: string; bodyText: string; rfcMessageId: string }): StoredMessage {
+function append(store: Store, thread: StoredThread, fields: { from: string; to: string; subject: string; bodyText: string; rfcMessageId: string; html?: string }): StoredMessage {
   store.counter += 1;
   store.historyId += 1;
   const message: StoredMessage = {
@@ -123,6 +124,7 @@ export async function localSend(args: SendGmailArgs): Promise<SendGmailResult> {
     subject: args.subject,
     bodyText: args.text,
     rfcMessageId: args.messageId,
+    ...(args.html ? { html: args.html } : {}),
   });
   write(store);
   return { id: message.id, threadId: thread.id };
@@ -199,4 +201,28 @@ export function appendLocalReply(threadId: string, text: string): { mailbox: str
 
 export function resetLocalMail(): void {
   write(structuredClone(EMPTY));
+}
+
+/** Every email this machine would have sent, newest first: Gmail outreach from the local mailboxes, and the app's own emails. */
+export type LocalOutboxItem = { id: string; at: string; via: "gmail" | "app"; from: string; to: string; subject: string; text: string; html: string | null; thread?: string; sent?: boolean };
+
+const outboxPath = () => join(storeDir(), "outbox.json");
+
+/** With local infra on, the app's own emails (sign-in codes, briefs, invites) are kept here instead of sent. */
+export function captureLocalMail(m: { to: string | string[]; subject: string; text: string; html?: string | null; from?: string }): { id: string } {
+  mkdirSync(storeDir(), { recursive: true });
+  const items: LocalOutboxItem[] = existsSync(outboxPath()) ? JSON.parse(readFileSync(outboxPath(), "utf8")) : [];
+  const id = `local-mail-${randomBytes(8).toString("hex")}`;
+  items.push({ id, at: new Date().toISOString(), via: "app", from: m.from ?? "Kaviar", to: Array.isArray(m.to) ? m.to.join(", ") : m.to, subject: m.subject, text: m.text, html: m.html ?? null });
+  writeFileSync(outboxPath(), JSON.stringify(items.slice(-200), null, 2));
+  return { id };
+}
+
+export function localOutbox(): LocalOutboxItem[] {
+  const app: LocalOutboxItem[] = existsSync(outboxPath()) ? JSON.parse(readFileSync(outboxPath(), "utf8")) : [];
+  const gmail: LocalOutboxItem[] = Object.values(read().threads).flatMap((t) => t.messages.map((m) => ({
+    id: m.id, at: m.internalDate, via: "gmail" as const, from: m.from, to: m.to, subject: m.subject, text: m.bodyText, html: m.html ?? null,
+    thread: t.id, sent: m.from.toLowerCase().includes(t.mailbox.toLowerCase()),
+  })));
+  return [...app, ...gmail].sort((a, b) => b.at.localeCompare(a.at));
 }

@@ -118,6 +118,23 @@ export async function mailStatus(): Promise<MailStatus> {
     { key: "watch", label: "Watch", value: local ? "local" : !topic ? "off" : watchBad ? "problem" : "on", tone: local || !topic ? "off" : watchBad ? "bad" : "ok", detail: local ? "Local mailbox" : !topic ? "Watch stays off until cutover" : watchBad ? "A mailbox cannot read or the watch expired" : "Watch is on" },
   ];
 
+  // Reply drafting: a failed turn is retried on the next pass, three times in six hours, then it waits for a person.
+  const [agent] = (await db.execute<{ last_status: string | null; last_at: Date | string | null; failed: number; queued: number; last_error: string | null }>(sql`
+    select
+      (select status from agent_ticks order by updated_at desc limit 1) as last_status,
+      (select updated_at from agent_ticks order by updated_at desc limit 1) as last_at,
+      (select count(*)::int from agent_ticks where status = 'failed' and updated_at > now() - interval '24 hours') as failed,
+      (select count(*)::int from agent_ticks where status in ('queued', 'running')) as queued,
+      (select detail from agent_ticks where status = 'failed' order by updated_at desc limit 1) as last_error
+  `)).rows;
+  const agentAt = asDate(agent?.last_at ?? null);
+  system.push({
+    key: "agent", label: "Reply drafts",
+    value: agent?.failed ? `${agent.failed} failed` : agent?.queued ? `${agent.queued} queued` : agent?.last_status ?? "none",
+    tone: agent?.failed ? (agent.failed >= 3 ? "bad" : "warn") : "ok",
+    detail: agent?.failed ? (agent.last_error ?? "A turn failed") : agentAt ? `Last ${when(agentAt)}` : "No turn yet",
+  });
+
   const counts = (await db.execute<Record<string, number>>(sql`
     select
       (select count(*)::int from outreach_drafts where status = 'pending_approval') as drafts,

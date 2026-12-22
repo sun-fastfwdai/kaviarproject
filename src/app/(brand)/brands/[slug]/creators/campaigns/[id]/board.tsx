@@ -19,6 +19,8 @@ import { CampaignChat } from "./chat";
 import { CreatorBriefRead } from "./creator-brief";
 import { ReviewModal } from "../outreach";
 import type { CampaignBriefView } from "@/lib/creators/kay";
+import type { ContentRow } from "@/lib/creators/data";
+import { ContentReview } from "../../content/view";
 
 export type CampaignTab = "overview" | "people" | "ops" | "campaign" | "creator" | "content" | "performance";
 export type Lane = "outreach" | "contract" | "seed" | "review";
@@ -28,7 +30,7 @@ export type PersonCard = {
 };
 export type DraftCard = { id: string; personId: string; name: string; handle: string; group: string; intent: string; subject: string; preview: string };
 export type WaitingReply = { id: string; name: string; handle: string; preview: string };
-export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
+export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[]; draft?: { id: string; subject: string; body: string } | null };
 
 const TABS: [CampaignTab, string][] = [["overview", "Overview"], ["people", "Creators & budget"], ["campaign", "Campaign brief"], ["creator", "Creator brief"]];
 const LIVE_TABS: [CampaignTab, string][] = [["ops", "Ops"], ["people", "Creators"], ["campaign", "Campaign brief"], ["creator", "Creator brief"], ["content", "Content"], ["performance", "Performance"]];
@@ -45,6 +47,8 @@ export function CampaignBoard(p: {
   brief: CampaignBriefView | null;
   lanes: Record<Lane, PersonCard[]>; declined: number; approved: number; review: number;
   uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[];
+  videos: ContentRow[];
+  video: string | null;
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
   drafts: DraftCard[]; queued: number; replyQueued: number; stage: StageKey; queue: "first" | "reply" | null; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
@@ -71,7 +75,7 @@ export function CampaignBoard(p: {
   const agreementsDone = join.length > 0;
   const creatorBriefDone = Boolean(p.linked);
   const creatorsDone = people > 0;
-  const firstEmailDone = p.drafts.length > 0;
+  const firstEmailDone = p.drafts.length > 0 || p.queued > 0;
   const ready = planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone && firstEmailDone;
   const launched = p.status === "live" || p.status === "complete";
   const tabs: [CampaignTab, string][] = launched ? LIVE_TABS : TABS;
@@ -99,13 +103,13 @@ export function CampaignBoard(p: {
               ["Creators & budget", planDone ? [goalLabel, p.weeks ? `${p.weeks} weeks` : "", p.budget].filter(Boolean).join(" · ") : "Goal, timeline, and budget are not set", "people"],
               ["Campaign brief", [briefDone ? (p.form?.objective || "Confirmed") : "Not confirmed", agreementsDone ? `${p.agreed} of ${p.assigned} agreed to usage rights` : "Usage rights not saved"].join(" · "), "campaign"],
               ["Creator brief", p.linked?.title ?? "Not assigned", "creator"],
-              ...(!launched ? [["First email", firstEmailDone ? `${p.drafts.length} ready to read` : "The first email is not written yet", "overview"] as [string, string, CampaignTab]] : []),
+              ...(!launched ? [["First email", p.drafts.length ? `${p.drafts.length} ready to read${p.queued ? ` · ${p.queued} approved` : ""}` : p.queued ? `${p.queued} approved` : "The first email is not written yet", "overview"] as [string, string, CampaignTab]] : []),
               ...(launched ? [["Content", `${p.uploads.length} files`, "content"], ["Performance", `${p.approved} approved`, "performance"]] as [string, string, CampaignTab][] : []),
             ] as [string, string, CampaignTab][]).map(([label, detail, tab], i) => (
               <div key={label} className="row between g12" style={{ padding: "12px 14px", borderTop: i ? "1px solid var(--line)" : undefined }}>
                 <span className="col g2 fill" style={{ minWidth: 0 }}><span className="sm w5">{label}</span><span className="xs i3 ell">{detail}</span></span>
                 {label === "First email"
-                  ? <button type="button" className="btn quiet sm" disabled={!firstEmailDone} onClick={() => { setReviewFirst(p.drafts[0]?.id ?? null); setReviewing(true); }}>Approve</button>
+                  ? <button type="button" className="btn quiet sm" disabled={!p.drafts.length} onClick={() => { setReviewFirst(p.drafts[0]?.id ?? null); setReviewing(true); }}>Approve</button>
                   : <button type="button" className="btn quiet sm" onClick={() => go(tab)}>Open</button>}
               </div>
             ))}
@@ -186,7 +190,7 @@ export function CampaignBoard(p: {
           </div>
         )}
 
-        {p.tab === "content" && launched && <ContentPile uploads={p.uploads} href={p.linked ? `${base}/content?brief=${p.linked.id}` : `${base}/content`} />}
+        {p.tab === "content" && launched && <ContentPile slug={p.slug} uploads={p.uploads} videos={p.videos} video={p.video} href={p.linked ? `${base}/content?brief=${p.linked.id}` : `${base}/content`} />}
 
         {p.tab === "performance" && launched && <CampaignPosts slug={p.slug} campaignId={p.id} posts={p.posts} liveOnly />}
       </div>
@@ -204,8 +208,10 @@ export function CampaignBoard(p: {
 const FILE = (id: string) => `/api/creator/file/${id}`;
 const PILE = { review: ["To review", "amber"], changes: ["Changes asked", ""], approved: ["Approved", "green"] } as const;
 
-function ContentPile({ uploads, href }: { uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[]; href: string }) {
-  const [which, setWhich] = useState<"all" | "review" | "changes" | "approved">("all");
+function ContentPile({ slug, uploads, videos, video, href }: { slug: string; uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[]; videos: ContentRow[]; video: string | null; href: string }) {
+  const [which, setWhich] = useState<"all" | "review" | "changes" | "approved">(uploads.some((u) => u.status === "review") ? "review" : "all");
+  // A video the team still has to review opens straight away when Kaya's "Review video" brought you here.
+  const [open, setOpen] = useState<ContentRow | null>(videos.find((v) => v.id === video && v.status === "review") ?? null);
   const n = (k: "review" | "changes" | "approved") => uploads.filter((u) => u.status === k).length;
   const shown = uploads.filter((u) => which === "all" || u.status === which);
   return (
@@ -236,7 +242,7 @@ function ContentPile({ uploads, href }: { uploads: { id: string; creator: string
           {shown.map((u) => {
             const [label, tone] = PILE[u.status];
             return (
-              <a key={u.id} href={FILE(u.id)} target="_blank" rel="noreferrer" className="col g8 hv-card" style={{ textDecoration: "none", color: "inherit", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff" }}>
+              <a key={u.id} href={FILE(u.id)} target="_blank" rel="noreferrer" onClick={(e) => { const row = videos.find((v) => v.id === u.id); if (row) { e.preventDefault(); setOpen(row); } }} className="col g8 hv-card" style={{ textDecoration: "none", color: "inherit", padding: 8, borderRadius: 14, border: "1px solid var(--line)", background: "#fff" }}>
                 <span style={{ position: "relative", display: "block", aspectRatio: "4 / 5", borderRadius: 10, overflow: "hidden", background: "#111" }}>
                   {u.mime.startsWith("video/")
                     ? <video src={`${FILE(u.id)}#t=0.5`} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
@@ -253,6 +259,7 @@ function ContentPile({ uploads, href }: { uploads: { id: string; creator: string
         </div>
       )}
       <Link className="btn sm" href={href} style={{ alignSelf: "flex-start" }}>Content Library<Icon name="arrow-r" size={12} /></Link>
+      {open && <ContentReview key={open.id} slug={slug} row={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

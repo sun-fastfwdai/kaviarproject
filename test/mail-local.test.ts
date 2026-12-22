@@ -54,6 +54,22 @@ describe("local send-reply loop", () => {
     }
   });
 
+  it("sends the designed letter with the text, first email and reply alike", async () => {
+    m.local.resetLocalMail();
+    const row = await seedConversation(m, `letter-${Date.now()}`);
+    try {
+      await sendFirst(m, row.ci.id);
+      await m.queue.enqueueOutreach({ campaignInfluencerId: row.ci.id, subject: "Re: Hello", body: "Thanks, it ships Monday.", intent: "reply" });
+      await m.queue.drainMailQueue();
+      const sent = m.local.localOutbox().filter((x) => x.via === "gmail" && x.sent);
+      expect(sent.map((x) => x.text.split("\n")[0])).toEqual(expect.arrayContaining(["Want to try this?", "Thanks, it ships Monday."]));
+      for (const x of sent) expect(x.html).toContain("font-family");
+      expect(sent.find((x) => x.text.startsWith("Want"))?.html).toContain("Stop hearing from us");
+    } finally {
+      await cleanupConversation(m, { brandId: row.brand.id, boxId: row.box.id, personId: row.person.id });
+    }
+  });
+
   it("stores every text from one notification", async () => {
     m.local.resetLocalMail();
     const tag = `texts-${Date.now()}`;

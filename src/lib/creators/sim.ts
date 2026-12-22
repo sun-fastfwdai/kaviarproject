@@ -1,4 +1,5 @@
 import "server-only";
+import { env } from "../env";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { aiReady } from "../ai/client";
@@ -95,10 +96,14 @@ export async function runSim(v: Setup & { only?: Scenario[]; wait?: number; ever
   const agent = async () => {
     await db.update(schema.kayCampaigns).set({ agentOn: true }).where(eq(schema.kayCampaigns.id, campaignId));
     try {
+      // No agent service: the whole draft loop, first emails included. With one, its turn first, and the loop only if it failed.
+      if (!env.ascentServiceUrl()) {
+        log("Hermes is not configured, so this run uses the draft loop.");
+        return await runDraftAgent({ campaignId, trigger: "simulation" });
+      }
       const tick = await runAgentTick(campaignId, "reply");
-      if (!("error" in tick) && !tick.skipped) return { drafted: 0, reply: tick.reply ?? "" };
-      if (!("error" in tick) && tick.skipped) log("Hermes is not configured, so this run uses the draft loop.");
-      if ("error" in tick) log(tick.error);
+      if (!("error" in tick)) return { drafted: 0, reply: tick.reply ?? "" };
+      log(tick.error);
       return await runDraftAgent({ campaignId, trigger: "simulation" });
     } finally { await db.update(schema.kayCampaigns).set({ agentOn: false }).where(eq(schema.kayCampaigns.id, campaignId)); }
   };

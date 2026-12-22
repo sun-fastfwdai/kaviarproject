@@ -107,7 +107,7 @@ describe("creators, from the long list to paid", () => {
     expect(await columns()).toMatchObject({ ana: "shipped", eve: "shipped", dot: "accepted" });
     expect((await mySend(me.id, sendId))?.shipping).toMatchObject({ status: "shipped", tracking: "1Zana" });
     const notes = await w.waiting(camp.id); // the shipping note waits for a yes like every other email
-    expect(notes.map((d) => d.subject)).toEqual(["Your product is on the way", "Your product is on the way"]);
+    expect(notes.map((d) => d.subject)).toEqual(["Jelly mist is on the way", "Jelly mist is on the way"]);
     await w.approveAll(brand.id, camp.id); await w.cron();
     expect(sentTo("ana").at(-1)!.text).toContain("1Zana");
     const { received } = await import("@/lib/creators/data");
@@ -122,7 +122,7 @@ describe("creators, from the long list to paid", () => {
     await w.db.update(S).set({ deliveredAt: days(8) }).where(eq(S.campaignInfluencerId, id("eve")));
     await w.db.update(D).set({ formCompletedAt: days(3) }).where(eq(D.campaignInfluencerId, id("dot")));
     expect(await w.daily()).toMatchObject({ scheduled: 2, drafted: 2 });
-    expect(await kinds()).toEqual(["dot:address:fired", "eve:post_pending:fired"]);
+    expect(await kinds()).toEqual(["dot:address:fired", "eve:delivered:cancelled", "eve:post_pending:fired"]);
     const plan = w.claude.planned.at(-1)!;
     expect(plan).toContain("The video is not late");
     expect(plan).toContain("we still have no shipping address");
@@ -134,7 +134,7 @@ describe("creators, from the long list to paid", () => {
     // Five days later the parcel is 15 days old: now it is late.
     await w.db.update(S).set({ deliveredAt: days(15) }).where(eq(S.campaignInfluencerId, id("eve")));
     await w.daily();
-    expect(await kinds()).toEqual(["dot:address:fired", "eve:content_overdue:fired", "eve:post_pending:fired"]);
+    expect(await kinds()).toEqual(["dot:address:fired", "eve:content_overdue:fired", "eve:delivered:cancelled", "eve:post_pending:fired"]);
     expect(w.claude.planned.at(-1)).toContain("The video is late");
     // Dot adds the address in the portal: it reaches the team, and nobody asks again.
     const { moveAddress } = await import("@/lib/creators/parcel"), [dot] = await w.db.select().from(w.schema.creators).where(eq(w.schema.creators.email, mail("dot")));

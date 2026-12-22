@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { okayCampaignAction } from "../../../actions";
 import type { CampaignAgreement } from "@/lib/creators/types";
+import { AgreementText } from "./terms";
 
 /** The campaign stays closed until every agreement is checked and the creator types their name. */
 export function AgreeScreen({ campaignId, title, brand, agreements }: { campaignId: string; title: string; brand: string; agreements: CampaignAgreement[] }) {
@@ -29,15 +30,15 @@ export function AgreeScreen({ campaignId, title, brand, agreements }: { campaign
         <span className="sm i3">{brand}</span>
       </div>
       <section className="cr-card cr-sec">
-        <h2>Agree to join</h2>
-        <span className="sm i2">The campaign, including shipping, opens after you agree to each of these.</span>
+        <h2>Agreement</h2>
+        <span className="sm i2">The campaign and shipping open once you accept.</span>
         {agreements.map((a, i) => (
           <div key={a.id} className="col g8" style={{ paddingTop: 12, borderTop: "1px solid var(--line)" }}>
             <span className="row g8"><span className="cr-num" style={{ flexShrink: 0 }}>{i + 1}</span><span className="sm w5">{a.title}</span></span>
-            <span className="sm i1" style={{ whiteSpace: "pre-wrap", lineHeight: "20px" }}>{a.body}</span>
+            <AgreementText body={a.body} />
             <label className="row g8 sm" style={{ cursor: "pointer" }}>
               <input type="checkbox" checked={on.includes(a.id)} onChange={() => toggle(a.id)} />
-              I agree
+              I accept
             </label>
           </div>
         ))}
@@ -46,7 +47,7 @@ export function AgreeScreen({ campaignId, title, brand, agreements }: { campaign
           <div className="input"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" /></div>
         </label>
         {err && <div className="notice red" role="alert">{err}</div>}
-        <button type="button" className="btn dark" disabled={!ready || busy} onClick={okay} style={{ alignSelf: "flex-start" }}>{busy ? "Saving…" : "Okay"}</button>
+        <button type="button" className="btn dark" disabled={!ready || busy} onClick={okay} style={{ alignSelf: "flex-start" }}>{busy ? "Saving…" : "Accept"}</button>
       </section>
     </div>
   );

@@ -57,3 +57,15 @@ export function layout(v: { lines: string[]; art?: Art; button?: { label: string
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"></head><body style="margin:0;padding:0;background:${PAPER}"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(peek.slice(0, 140))}</div><table ${TABLE} bgcolor="${PAPER}" style="background:${PAPER}"><tr><td align="center" style="padding:24px 12px 32px"><table ${TABLE} style="max-width:560px"><tr><td style="padding:0"><table ${TABLE} bgcolor="#FFFFFF" style="background:#FFFFFF;border:1px solid ${LINE}">${head}${art}<tr><td align="left" style="padding:28px 28px 30px">${v.from ? v.lines.map(paragraph).join("") : body(v.lines)}${code}${button}</td></tr></table></td></tr><tr><td align="left" style="padding:14px 2px 0;font-family:${SANS};font-size:13px;line-height:19px;color:${MID}">${esc(v.foot ?? "Kaviar")}</td></tr></table></td></tr></table></body></html>`;
   return { text, html };
 }
+
+/**
+ * Outreach from a brand's own Gmail. It reads like a person's email: no frame and no picture, which is what keeps a first email in the inbox.
+ * Our type and hairline, links in our red, and the signup link as one square red button.
+ */
+export function letter(v: { body: string; button?: { label: string; href: string }; stop?: { href: string; postal: string | null } }): string {
+  const linked = (p: string) => words(p).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}" style="color:${RED}">${url}</a>`);
+  const paras = v.body.trim().split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px;font-family:${SANS};font-size:15px;line-height:23px;color:${INK}">${linked(p)}</p>`).join("");
+  const button = v.button ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 18px"><tr><td bgcolor="${RED}" style="background:${RED}"><a href="${esc(v.button.href)}" style="display:inline-block;padding:12px 20px;font-family:${MONO};font-size:14px;line-height:20px;font-weight:600;color:#FFFFFF;text-decoration:none">${esc(v.button.label)}</a></td></tr></table>` : "";
+  const stop = v.stop ? `<p style="margin:20px 0 0;padding-top:12px;border-top:1px solid ${LINE};font-family:${SANS};font-size:12px;line-height:18px;color:${MID}"><a href="${esc(v.stop.href)}" style="color:${MID}">Stop hearing from us</a>${v.stop.postal ? ` · ${esc(v.stop.postal)}` : ""}</p>` : "";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0"><div style="max-width:560px">${paras}${button}${stop}</div></body></html>`;
+}

@@ -1,11 +1,13 @@
 import "server-only";
 import { z } from "zod";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { aiFailure, ask } from "../ai/client";
 import { db, schema } from "../db";
 import { firstTouchHasForm } from "./form";
 import { resolveObjective, snapshotFrom, weSpokeLast, type PlaybookId, type UiGroup } from "./objective";
 import { record } from "./events";
+import { creatorWrittenText } from "./inbound-read";
+import type { BriefBody, BriefTerms } from "./types";
 
 const CI = schema.campaignInfluencers;
 const I = schema.influencers;
@@ -18,6 +20,34 @@ const D = schema.outreachDrafts;
 const Deal = schema.campaignInfluencerDeals;
 const Ship = schema.shipments;
 const Conn = schema.emailConnections;
+const Brief = schema.creatorBriefs;
+const DAY = 86_400_000;
+const ymd = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+
+/** What the creator brief asks them to film, short enough to send with every reply. */
+function briefLines(brief: { body: BriefBody; terms: BriefTerms } | undefined, deliveredAt: Date | null): string[] {
+  if (!brief) return [];
+  const b = brief.body, t = brief.terms;
+  const clip = (xs: string[] | undefined, n: number) => (xs ?? []).map((x) => x.trim()).filter(Boolean).slice(0, n).join("; ");
+  const film = [b.goal, b.angle && `angle: ${b.angle}`, (b.deliverables ?? []).map((d) => [d.label, d.seconds ? `${d.seconds}s` : "", d.ratio].filter(Boolean).join(" ")).join(", ")].filter(Boolean).join(" · ");
+  const due = t.due ? `by ${ymd(new Date(`${t.due}T00:00:00Z`))}` : deliveredAt ? `by ${ymd(new Date(deliveredAt.getTime() + 14 * DAY))} (14 days after it arrived)` : "14 days after the product arrives";
+  return [
+    `Creator brief, what to film: ${film}`.slice(0, 400),
+    clip(b.hooks, 3) ? `Hooks: ${clip(b.hooks, 3)}`.slice(0, 240) : "",
+    clip(b.dos, 4) ? `Do: ${clip(b.dos, 4)}`.slice(0, 240) : "",
+    clip(b.donts, 4) ? `Don't: ${clip(b.donts, 4)}`.slice(0, 240) : "",
+    `Video due: ${due}`,
+    t.usage === "ads" ? `Usage: the brand may use the video in ads${t.usageDays ? ` for ${t.usageDays} days` : ""}.` : "Usage: organic posts only.",
+  ].filter(Boolean);
+}
+
+/** Where the parcel is, in one line. */
+function shippingLine(ships: boolean, s: { status: string | null; carrier: string | null; tracking: string | null; shippedAt: Date | null; deliveredAt: Date | null }): string {
+  if (!ships) return "";
+  if (s.status === "delivered") return `Shipping: delivered${s.deliveredAt ? ` on ${ymd(s.deliveredAt)}` : ""}.`;
+  if (s.tracking) return `Shipping: on the way${s.carrier ? ` with ${s.carrier}` : ""}, tracking ${s.tracking}${s.shippedAt ? `, sent ${ymd(s.shippedAt)}` : ""}.`;
+  return "Shipping: not sent yet. It ships after they sign up with their address.";
+}
 
 const Written = z.object({
   subject: z.string().min(1).max(200),
@@ -26,10 +56,10 @@ const Written = z.object({
 
 const SYSTEM = `You write one email for a creator campaign. A person approves it before it sends. You do not send it.
 
-The instruction says what the email must do. You write the subject and body. Use only the facts given. Never invent a fee, a deadline, or a promise. Never write a signup link. Never use a placeholder like [Your Name]. Sign with the brand name. A gifted campaign is free product, not a paid partnership. Plain sentences, no markdown.`;
+The instruction says what the email must do. You write the subject and body. A reply answers what they asked first, then the next step, in under 90 words. If this is a reply and they have not signed up, the last line says the Sign up button is below; say it once. Do not repeat terms they were already sent unless they ask. Use only the facts given. A fact given here outranks the instruction: if the instruction calls something unknown and a fact states it, use the fact. Never invent a fee, a deadline, or a promise. Never write a signup link. Never use a placeholder like [Your Name]. Sign with the brand name. A gifted campaign is free product, not a paid partnership. Plain sentences, no markdown.`;
 
 const OFFER: Record<string, (fee: number | null) => string> = {
-  gifted: () => "Gifted. They get the product free. No fee.",
+  gifted: () => "Gifted. They get the product free. No fee. If they ask to be paid, say kindly that this one is product only, and do not offer money or a paid campaign.",
   paid: (fee) => (fee ? `Paid, $${fee} per video.` : "Paid. The fee is not set yet: say it is paid, not how much."),
   paid_affiliate: (fee) => `${fee ? `Paid, $${fee} per video,` : "Paid,"} plus a commission on sales.`,
 };
@@ -48,6 +78,7 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
     objective: B.objective, guidelines: B.contentGuidelines, product: B.productInfo, compensation: B.compensation,
     agreement: Deal.agreementStatus, formSent: Deal.formSentAt, formDone: Deal.formCompletedAt, timelineOk: Deal.timelineOk,
     offered: Deal.offeredCompensation, negotiated: Deal.negotiatedCompensation, address: Ship.address,
+    studioBrief: B.studioBriefId, shipStatus: Ship.deliveryStatus, carrier: Ship.carrier, tracking: Ship.trackingNumber, shippedAt: Ship.shippedAt, deliveredAt: Ship.deliveredAt,
   }).from(CI)
     .innerJoin(I, eq(I.id, CI.influencerId))
     .innerJoin(C, eq(C.id, CI.campaignId))
@@ -81,7 +112,12 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
   const objective = resolveObjective(snapshot, playbook === "product_seeding" || playbook === "affiliate" || playbook === "paid_collab_call" ? playbook : "product_seeding");
   const product = (who.product as { name?: string } | null)?.name ?? who.campaign;
   const pay = who.compensation as { offer?: string; fee?: number | null } | null;
-  const transcript = messages.filter((m) => m.direction !== "system").slice(-6).map((m) => `${m.direction === "inbound" ? "Creator" : "Us"}: ${(m.body || "").slice(0, 700)}`).join("\n\n");
+  // Their own words only: the quoted history under a reply is already in the thread, and sending it again costs tokens on every draft.
+  const transcript = messages.filter((m) => m.direction !== "system").slice(-6).map((m) => m.direction === "inbound"
+    ? `Creator: ${(creatorWrittenText(m.body || "") || m.body || "").slice(0, 700)}`
+    : `Us: ${(m.body || "").slice(0, 500)}`).join("\n\n");
+  const [brief] = who.studioBrief ? await db.select({ body: Brief.body, terms: Brief.terms }).from(Brief).where(eq(Brief.id, who.studioBrief)).limit(1) : [];
+  const ships = who.playbook !== "affiliate" && who.playbook !== "paid_direct";
   const written = await ask("kaya", {
     system: SYSTEM,
     maxTokens: 1200,
@@ -94,6 +130,9 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
       `Guidelines: ${(who.guidelines ?? "").slice(0, 800)}`,
       `Offer: ${OFFER[pay?.offer ?? ""]?.(pay?.fee ?? null) ?? "Not set. Do not name one."}`,
       `Playbook: ${who.playbook}`,
+      ...briefLines(brief, who.deliveredAt),
+      shippingLine(ships, { status: who.shipStatus, carrier: who.carrier, tracking: who.tracking, shippedAt: who.shippedAt, deliveredAt: who.deliveredAt }),
+      who.formDone ? "Signed up: yes." : who.formSent ? "Signed up: not yet. The signup form link is added under the email automatically." : "",
       `Creator: ${who.name || who.handle} (@${who.handle}${who.platform && who.platform !== "unknown" ? ` on ${who.platform}` : ""})${who.niche?.length ? `, posts about ${who.niche.slice(0, 3).join(", ")}` : ""}`,
       mailbox?.email ? `Write as: ${mailbox.email}. This email leaves from the same mailbox that already wrote this creator.` : "",
       objective ? `Aim: ${objective.goal}` : "Only answer what they raised.",
@@ -142,12 +181,15 @@ export async function stageInstructedDraft(campaignInfluencerId: string, instruc
   const [sent] = thread
     ? await db.select({ id: M.id }).from(M).where(and(eq(M.threadId, thread.id), eq(M.direction, "outbound"))).limit(1)
     : [];
+  // A reply goes out as "Re:" and the thread's first subject, so the draft shows the subject the creator will see.
+  const [opening] = sent && thread ? await db.select({ subject: M.subject }).from(M).where(and(eq(M.threadId, thread.id), sql`${M.subject} is not null`)).orderBy(asc(M.receivedAt)).limit(1) : [];
+  const subject = opening?.subject ? `Re: ${opening.subject.replace(/^(\s*(re|fwd?)\s*:\s*)+/i, "")}`.slice(0, 200) : written.subject;
   const [draft] = await db.insert(D).values({
     campaignId: row.campaignId,
     campaignInfluencerId,
     intent: sent ? "reply" : "first_touch",
     threadMode: thread ? "reply" : "new",
-    subject: written.subject,
+    subject,
     body: written.body,
     status: "pending_approval",
     uiGroup: written.group,

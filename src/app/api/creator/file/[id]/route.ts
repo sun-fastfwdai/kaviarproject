@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { canSee, getMember } from "@/lib/auth";
 import { getCreator } from "@/lib/creators/auth";
-import { uploadBytes, uploadFile } from "@/lib/creators/data";
+import { VIDEO_LINK, uploadBytes, uploadFile } from "@/lib/creators/data";
 import { viewLink } from "@/lib/creators/files";
 
 /** One uploaded file: for the creator who sent it, the Kaviar team, and the brand it was made for. Stored files play from a one-hour link. */
@@ -14,6 +14,11 @@ export async function GET(req: NextRequest, { params }: RouteContext<"/api/creat
   if (f.stored) return NextResponse.redirect(await viewLink(f.stored), { status: 302, headers: { "Cache-Control": "private, no-store" } });
   const data = await uploadBytes(id);
   if (!data) return new NextResponse(null, { status: 404 });
+  if (f.mime === VIDEO_LINK) {
+    // A video sent as a link: open it where the creator keeps it.
+    const href = data.toString("utf8");
+    return /^https:\/\//.test(href) ? NextResponse.redirect(href, { status: 302, headers: { "Cache-Control": "private, no-store" } }) : new NextResponse(null, { status: 404 });
+  }
   const base = { "Content-Type": f.mime, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=300", "Content-Disposition": `inline; filename="${encodeURIComponent(f.name)}"` };
   const m = req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
   if (m && (m[1] || m[2])) {

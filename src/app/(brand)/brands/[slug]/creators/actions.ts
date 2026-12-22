@@ -364,6 +364,13 @@ export async function readDraftAction(slug: string, draftId: string): Promise<Aw
   const { brand } = await ctx(slug);
   return Id.safeParse(draftId).success ? readDraft(brand.id, draftId) : null;
 }
+/** The email as it will arrive, for the review modal. */
+export async function previewDraftAction(slug: string, draftId: string, body: string): Promise<string | null> {
+  const { brand } = await ctx(slug);
+  if (!Id.safeParse(draftId).success || !(await readDraft(brand.id, draftId))) return null;
+  const { previewDraftLetter } = await import("@/lib/mail/queue");
+  return previewDraftLetter(draftId, String(body ?? "").slice(0, 20000));
+}
 export async function discardDraftAction(slug: string, draftId: string): Promise<{ ok: true } | { error: string }> {
   const { me, brand } = await ctx(slug);
   if (!Id.safeParse(draftId).success) return { error: "That email is no longer here." };

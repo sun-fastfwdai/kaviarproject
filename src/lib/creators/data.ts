@@ -302,7 +302,9 @@ export async function reviewUpload(brand: Brand, member: { id: string; name: str
   // The approved video becomes one of the brand's own files (a second copy: the creator's upload stays as it was sent).
   let assetId: string | undefined;
   try {
-    if (u.stored) {
+    if (u.mime === VIDEO_LINK) {
+      // A link the creator sent: there are no bytes to keep, the brand opens it where it is.
+    } else if (u.stored) {
       const id = randomUUID(), path = `${brand.id}/${id}`;
       if (await copyStored(u.stored, path)) { await db.insert(schema.brandAssets).values({ id, brandId: brand.id, kind: "video", name: `${u.cname} — ${u.title}`, mime: u.mime, size: u.size, data: Buffer.alloc(0), meta: { stored: path, from: "creator" }, createdBy: member.id }); assetId = id; }
     } else {
@@ -336,6 +338,7 @@ export type MySend = {
   sendId: string; status: SendStatus; fee: number | null; title: string; brand: string; brandId: string; body: BriefBody; terms: BriefTerms; ref: CreatorRef | null; uploads: UploadView[]; events: SendEvent[];
   shipping: Shipping | null; // null when no product is sent, or not yet accepted
   agreement: Agreement | null; address: string | null;
+  post: { url: string | null; can: boolean }; // the live post on their own account; `can` is false without a campaign row
 };
 export async function mySend(creatorId: string, sendId: string, opened = false): Promise<MySend | null> {
   if (!/^[0-9a-f-]{36}$/i.test(sendId) || !(await onAssignedCampaign(creatorId, sendId))) return null;
@@ -353,6 +356,7 @@ export async function mySend(creatorId: string, sendId: string, opened = false):
     sendId: r.sendId, status, fee: r.fee ?? r.terms.fee, title: r.title, brand: r.brand, brandId: r.brandId, body: r.body, terms: r.terms, events,
     ref: a ? { format: a.format, image: a.image, video: a.video, transcript: a.transcript, hook: a.hook, tone: a.tone ?? null, kinds: a.kinds } : null,
     uploads: await latestUploads([sendId]), agreement: r.agreement ?? null, address: r.address,
+    post: await import("./my-post").then((m) => m.myPost(creatorId, sendId)).catch(() => ({ url: null, can: false })),
     shipping: shipOf(r.terms.ships, status, r.shipping ?? null) ? r.shipping ?? { status: "preparing", carrier: null, tracking: null, shippedAt: null, deliveredAt: null } : null,
   };
 }
@@ -401,6 +405,9 @@ export async function nextUpload(creatorId: string, sendId: string, slot: number
   if (last.status === "approved") return null;
   return last.status === "review" ? { version: last.version, replace: { id: last.id, stored: last.stored }, briefId: s.briefId } : { version: last.version + 1, replace: null, briefId: s.briefId };
 }
+
+/** A video sent as a link (Drive, Dropbox, WeTransfer…). The link is kept as the upload's bytes, so nothing new is stored. */
+export const VIDEO_LINK = "text/uri-list";
 
 export async function recordUpload(v: { id: string; sendId: string; slot: number; version: number; name: string; mime: string; size: number; stored: string | null; data: Buffer | null; replace: string | null }) {
   if (v.replace) await db.delete(U).where(eq(U.id, v.replace));
