@@ -1,0 +1,98 @@
+name: Sync creator catalog
+
+# Loads the local Kaviar crawl and affiliate snapshot into a remote database.
+# The dump lives on the GitHub release tagged creator-catalog.
+# Kay is not a source.
+#
+#   target dev         → DEV_DIRECT_DATABASE_URL
+#   target production  → PROD_DIRECT_DATABASE_URL
+#
+# Manual only. Type the same word as target in confirm.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which Kaviar database to fill
+        type: choice
+        options: [dev, production]
+        required: true
+      confirm:
+        description: Type the same value as target
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-creator-catalog-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATABASE_URL: ${{ inputs.target == 'production' && secrets.PROD_DIRECT_DATABASE_URL || secrets.DEV_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Require matching confirm and a session-mode database URL
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm }}" != "${{ inputs.target }}" ]; then
+            echo "Confirm must match target."
+            exit 1
+          fi
+          if [ "${{ inputs.target }}" = "production" ] && [ "$GITHUB_REF" != "refs/heads/main" ] && [ "$GITHUB_REF" != "refs/heads/dev" ]; then
+            echo "Production load runs from dev or main."
+            exit 1
+          fi
+          test -n "$DATABASE_URL" || { echo "Database URL secret is empty."; exit 1; }
+          case "$DATABASE_URL" in
+            *:6543*) echo "Load needs the session pooler on port 5432."; exit 1 ;;
+            *:5432*) ;;
+            *) echo "Load needs a session pooler URL on port 5432."; exit 1 ;;
+          esac
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+
+      - run: npm ci
+
+      - name: Apply migrations
+        run: |
+          set -euo pipefail
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" npm run db:migrate
+
+      - name: Download the local catalog snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/creator-catalog
+          gh release download creator-catalog --dir /tmp/creator-catalog --pattern 'creator-catalog.sql.gz' --pattern 'manifest.txt'
+          test -f /tmp/creator-catalog/creator-catalog.sql.gz
+          test -f /tmp/creator-catalog/manifest.txt
+
+      - name: Load crawl and affiliate tables
+        run: |
+          set -euo pipefail
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" \
+            bash scripts/load-creator-catalog.sh \
+              /tmp/creator-catalog/creator-catalog.sql.gz \
+              /tmp/creator-catalog/manifest.txt
