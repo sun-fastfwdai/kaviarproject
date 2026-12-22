@@ -1,0 +1,37 @@
+name: MIME send test
+
+# One-shot live check after the Content-Type header fix. Sends three letters
+# to sun+mimefixN@ addresses we own, from the Raume preview mailboxes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.DEV_DIRECT_DATABASE_URL }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.DEV_TOKEN_ENCRYPTION_KEY }}
+      FIELD_ENCRYPTION_KEY: ${{ secrets.DEV_FIELD_ENCRYPTION_KEY }}
+      GOOGLE_CLIENT_ID: ${{ secrets.DEV_GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.DEV_GOOGLE_CLIENT_SECRET }}
+      SESSION_SECRET: ${{ secrets.DEV_SESSION_SECRET }}
+      LOCAL_INFRA: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Send three readable test letters
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "DEV_DIRECT_DATABASE_URL is empty"; exit 1; }
+          test -n "$TOKEN_ENCRYPTION_KEY" || { echo "DEV_TOKEN_ENCRYPTION_KEY is empty"; exit 1; }
+          test -n "$GOOGLE_CLIENT_ID" || { echo "DEV_GOOGLE_CLIENT_ID is empty"; exit 1; }
+          test -n "$GOOGLE_CLIENT_SECRET" || { echo "DEV_GOOGLE_CLIENT_SECRET is empty"; exit 1; }
+          npx tsx --conditions=react-server scripts/mime-send-test.ts
