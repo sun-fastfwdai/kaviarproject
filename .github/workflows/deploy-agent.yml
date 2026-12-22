@@ -140,5 +140,5 @@ jobs:
             sleep 8
           done
           echo "The agent URL did not answer as the Python service."
-          railway logs -s "$service" -e "$env_name" -n 80 || true
+          railway logs -s "$service" --lines 80 || true
           exit 1

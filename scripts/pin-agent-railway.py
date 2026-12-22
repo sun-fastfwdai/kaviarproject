@@ -60,7 +60,7 @@ def main() -> None:
         "build": {"builder": "DOCKERFILE", "dockerfilePath": "packages/agent-service/Dockerfile"},
         "deploy": {"startCommand": START, "healthcheckPath": "/healthz", "healthcheckTimeout": 30},
     }}}
-    subprocess.check_call(["railway", "environment", "edit", "-e", env_name, "--json"], input=json.dumps(patch), text=True)
+    subprocess.run(["railway", "environment", "edit", "-e", env_name, "--json"], input=json.dumps(patch), text=True, check=True)
 
 
 if __name__ == "__main__":
