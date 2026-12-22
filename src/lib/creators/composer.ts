@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, eq } from "drizzle-orm";
-import { ask } from "../ai/client";
+import { aiFailure, ask } from "../ai/client";
 import { db, schema } from "../db";
 import { firstTouchHasForm } from "./form";
 import { resolveObjective, snapshotFrom, weSpokeLast, type PlaybookId, type UiGroup } from "./objective";
@@ -101,7 +101,7 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
       transcript ? `Thread:\n${transcript}` : "No messages yet.",
     ].filter(Boolean).join("\n"),
   });
-  if (!written) return { error: "The draft model returned nothing." };
+  if (!written) return { error: aiFailure() || "The draft model returned nothing." };
   let body = written.body.trim();
   if (outbound === 0) body = body.replace(/https?:\/\/\S*\/f\/c\/\S*/gi, "").trim();
   if (outbound === 0 && firstTouchHasForm(body)) return { error: "A first email cannot include the signup form." };
