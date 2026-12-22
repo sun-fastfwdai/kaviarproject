@@ -1,0 +1,44 @@
+name: Inspect dev database
+
+# One-off: read which database the dev secret points at, and whether the team login exists.
+# Prints host, user, and member emails only. Never prints the database URL or a password.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DEV_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Inspect members
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "DEV_DIRECT_DATABASE_URL is empty"; exit 1; }
+          node --input-type=module <<'JS'
+          import pg from 'pg';
+          const url = new URL(process.env.DATABASE_URL);
+          console.log(JSON.stringify({ host: url.hostname, port: url.port, user: url.username, db: url.pathname.replace(/^\//, '') }));
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+          await client.connect();
+          const members = await client.query(`
+            select email, role,
+              (password_hash is not null and password_hash <> '') as has_password,
+              approved_at is not null as approved
+            from members order by email
+          `);
+          console.log('members', members.rowCount);
+          for (const row of members.rows) console.log(JSON.stringify(row));
+          await client.end();
+          JS
