@@ -1021,7 +1021,7 @@ export const ugcAds = pgTable(
 
 /** Every email to a creator. Until sending is connected a row is "held": written, shown to the team, not sent. */
 export type CreatorEmailStatus = "held" | "failed" | "sent" | "delivered" | "opened" | "clicked" | "bounced";
-export type CreatorEmailKind = "invite" | "reminder" | "changes" | "approved" | "shipped" | "joined" | "applied";
+export type CreatorEmailKind = "invite" | "reminder" | "changes" | "approved" | "shipped" | "joined" | "applied" | "updated";
 export type CreatorEventKind =
   | "sent" | "delivered" | "bounced" | "opened" | "clicked" | "landed" | "signed_up" | "confirmed" | "guideline_sent" | "guideline_read" | "ugc_submitted"
   | "agent_drafted" | "agent_sent" | "reply_read" | "unsubscribed" | "address_changed" | "checked";

@@ -52,7 +52,7 @@ export type BriefBody = {
 export type BriefTerms = { fee: number | null; currency: string; due: string | null; usage: "organic" | "ads"; usageDays: number | null; ships: boolean; extra?: string }; // extra: the team's own agreement terms, one a line
 
 export type SendStatus = "sent" | "opened" | "accepted" | "declined" | "submitted" | "changes" | "approved";
-export type SendEvent = { at: string; kind: SendStatus | "reminder" | "resubmitted" | "signed" | "shipped" | "delivered"; note?: string };
+export type SendEvent = { at: string; kind: SendStatus | "reminder" | "resubmitted" | "signed" | "shipped" | "delivered" | "updated"; note?: string };
 
 /** The product sent to a creator. Kaviar doesn't read carriers: the team sets where it is, and the creator can say it arrived. */
 export type ShipStatus = "preparing" | "shipped" | "delivered";

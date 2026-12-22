@@ -270,6 +270,24 @@ describe("the creator's way in: an emailed link, then a code", () => {
     await requestCode(undefined, form({ email: "ines@team.example" }));
     await expect(verifyCode(undefined, form({ email: "ines@team.example", code: codeIn("ines@team.example")! }))).rejects.toMatchObject({ to: "/creator" });
   });
+  it("a gifted brief never says paid, and its creators hear when it changes, once in six hours", async () => {
+    const s = await wrote({ offer: "gifted" }), { addCreator } = await import("@/lib/creators/roster"), { sendBrief, updateBrief } = await import("@/lib/creators/data");
+    const made = await addCreator({ name: "Ola Berg", email: "ola@team.example", niche: null, country: null, rate: null, handles: [] });
+    if ("error" in made) throw new Error(made.error);
+    await sendBrief(s.brand, s.camp.briefId, [made.id]);
+    const invite = w.resend.to("ola@team.example")[0];
+    expect(invite.subject).toContain("has a gifted brief for you");
+    expect(invite.text).toContain("free. No fee.");
+    const B = w.schema.creatorBriefs, [b] = await w.db.select().from(B).where(eq(B.id, s.camp.briefId));
+    await updateBrief(s.brand.id, b.id, { title: b.title, body: b.body, terms: b.terms });
+    expect(w.resend.to("ola@team.example")).toHaveLength(1); // saved, nothing they read changed
+    await updateBrief(s.brand.id, b.id, { title: b.title, body: b.body, terms: { ...b.terms, due: "2027-02-01" } });
+    const update = w.resend.to("ola@team.example").at(-1)!;
+    expect(update.subject).toBe(`Brief updated: ${b.title}`);
+    expect(update.text).toContain("New due date: February 1");
+    await updateBrief(s.brand.id, b.id, { title: `${b.title}, take two`, body: b.body, terms: { ...b.terms, due: "2027-02-01" } });
+    expect(w.resend.to("ola@team.example")).toHaveLength(2); // the next change waits six hours
+  });
 });
 
 describe("our own email service", () => {
