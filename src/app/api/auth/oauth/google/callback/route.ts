@@ -27,5 +27,5 @@ export async function GET(req: NextRequest) {
       return fail(e instanceof Error ? e.message : "Google sign-in failed");
     }
   }
-  return finishGmailCallback(req, gmailRedirectUri(url.origin));
+  return finishGmailCallback(req, gmailRedirectUri());
 }

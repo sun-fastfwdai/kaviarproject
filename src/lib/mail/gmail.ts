@@ -11,13 +11,14 @@ export function gmailCanRead(scope: string | null | undefined): boolean {
   if (!scope) return false;
   return scope.includes("gmail.readonly") || scope.includes("gmail.modify") || scope.includes("https://mail.google.com/");
 }
-/** Same path Google login uses. The host is the one the person is on. */
-export const gmailRedirectUri = (origin: string) => `${origin.replace(/\/$/, "")}/api/auth/oauth/google/callback`;
+/** The redirect registered on the local Google client (the same one Kay uses). */
+export const gmailRedirectUri = () => `${env.appUrl()}/api/auth/oauth/google/callback`;
+const redirectUri = gmailRedirectUri;
 
-export function gmailAuthorizeUrl(state: string, origin: string): string {
+export function gmailAuthorizeUrl(state: string): string {
   const q = new URLSearchParams({
     client_id: env.google().clientId,
-    redirect_uri: gmailRedirectUri(origin),
+    redirect_uri: redirectUri(),
     response_type: "code",
     scope: GMAIL_SCOPE,
     access_type: "offline",
@@ -30,7 +31,7 @@ export function gmailAuthorizeUrl(state: string, origin: string): string {
 
 type Token = { access_token: string; expires_in?: number; refresh_token?: string; scope?: string };
 
-export async function gmailExchangeCode(code: string, redirect: string): Promise<Token> {
+export async function gmailExchangeCode(code: string, redirect = redirectUri()): Promise<Token> {
   const { clientId, clientSecret } = env.google();
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",

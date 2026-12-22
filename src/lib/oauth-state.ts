@@ -10,7 +10,7 @@ const TTL_MS = 10 * 60_000;
 export async function startOAuth<T extends object>(name: string, data: T): Promise<string> {
   const state = randomToken(18);
   (await cookies()).set(name, sign({ ...data, state, exp: Date.now() + TTL_MS }, env.sessionSecret()), {
-    httpOnly: true, secure: Boolean(process.env.VERCEL) || env.appUrl().startsWith("https://"), sameSite: "lax", path: "/api", maxAge: TTL_MS / 1000,
+    httpOnly: true, secure: env.appUrl().startsWith("https://"), sameSite: "lax", path: "/api", maxAge: TTL_MS / 1000,
   });
   return state;
 }
