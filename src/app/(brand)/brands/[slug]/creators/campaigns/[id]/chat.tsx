@@ -18,14 +18,17 @@ const bubble = { padding: "10px 14px", lineHeight: "20px", whiteSpace: "pre-wrap
 
 export function CampaignChat({ campaignId, lines, ask }: { campaignId: string; lines: Line[]; ask: { label: string; href: string } | null }) {
   const [thread, setThread] = useState(() => visible(lines));
+  const [seen, setSeen] = useState(lines);
   const [text, setText] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => typeof window === "undefined" || localStorage.getItem(CHAT) !== "closed");
   const pane = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { if (localStorage.getItem(CHAT) === "closed") setOpen(false); }, []);
-  useEffect(() => { setThread(visible(lines)); }, [lines]);
+  if (lines !== seen) {
+    setSeen(lines);
+    setThread(visible(lines));
+  }
   const fold = (next: boolean) => { setOpen(next); localStorage.setItem(CHAT, next ? "open" : "closed"); };
 
   useEffect(() => {

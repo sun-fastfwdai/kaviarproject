@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Funnel } from "@/lib/creators/status";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Applicant } from "@/lib/creators/kay";
 import { OpsForms } from "./ops";
 import { Applicants, ReviewModal, type ReviewItem } from "./outreach";
@@ -37,8 +37,8 @@ export function CampaignFunnel(p: {
   onReviewClose?: () => void;
 }) {
   const router = useRouter();
-  const [review, setReview] = useState<{ first: string | null } | null>(p.openReview && p.drafts.length ? { first: null } : null);
-  useEffect(() => { if (p.openReview && p.drafts.length) setReview({ first: null }); }, [p.openReview, p.drafts.length]);
+  const [review, setReview] = useState<{ first: string | null } | null>(null);
+  const showing = review ?? (p.openReview && p.drafts.length ? { first: null } : null);
   const order = STAGE_KEYS.filter((key) => p.ships || (key !== "shipped" && key !== "delivered"));
   const stage = order.includes(p.stage) ? p.stage : "sent";
   const place = (person: FunnelPerson) => stageCell(person, p.ships);
@@ -78,7 +78,7 @@ export function CampaignFunnel(p: {
 
   return (
     <>
-      {review && <ReviewModal slug={p.slug} items={p.drafts} first={review.first} onClose={() => { setReview(null); p.onReviewClose?.(); }} />}
+      {showing && <ReviewModal slug={p.slug} items={p.drafts} first={showing.first} onClose={() => { setReview(null); p.onReviewClose?.(); }} />}
       <Applicants slug={p.slug} people={p.applicants} />
       <div style={{ overflowX: "auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length + 2}, minmax(112px, 1fr))`, gap: 8, minWidth: (order.length + 2) * 120 }}>

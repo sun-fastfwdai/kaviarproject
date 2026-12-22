@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Icon } from "../icon";
@@ -11,8 +11,7 @@ export function SideSwitch({ full, rail }: { full: React.ReactNode; rail: React.
   const path = usePathname();
   const step = useSearchParams().get("step");
   const canvas = /\/creative\/(shoots|editor)(\/|$)/.test(path) || (/\/store$/.test(path) && (step === "build" || step === "review"));
-  const [open, setOpen] = useState(true);
-  useEffect(() => { if (localStorage.getItem(SIDE) === "closed") setOpen(false); }, []);
+  const [open, setOpen] = useState(() => typeof window === "undefined" || localStorage.getItem(SIDE) !== "closed");
   const toggle = () => setOpen((now) => {
     const next = !now;
     localStorage.setItem(SIDE, next ? "open" : "closed");
