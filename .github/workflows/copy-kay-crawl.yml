@@ -1,0 +1,91 @@
+name: Copy Kay crawl data
+
+# Copies Kay production following-crawl tables into Kaviar production.
+# Kalodata, TikHub, and creator-page tables are left alone.
+# Manual only. Type production in the confirm box.
+#
+# Required repo secrets:
+#   KAY_PROD_DATABASE_URL        Kay production session pooler, port 5432
+#   PROD_DIRECT_DATABASE_URL     Kaviar production session pooler, port 5432
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type production to copy Kay crawl tables into Kaviar production
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copy-kay-crawl
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SOURCE_DATABASE_URL: ${{ secrets.KAY_PROD_DATABASE_URL }}
+      DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Require session-mode database URLs
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm }}" != "production" ]; then
+            echo "Confirm must be production."
+            exit 1
+          fi
+          test -n "$SOURCE_DATABASE_URL" || { echo "KAY_PROD_DATABASE_URL is empty."; exit 1; }
+          test -n "$DATABASE_URL" || { echo "PROD_DIRECT_DATABASE_URL is empty."; exit 1; }
+          case "$SOURCE_DATABASE_URL" in
+            *:6543*) echo "KAY_PROD_DATABASE_URL must be the session pooler on port 5432."; exit 1 ;;
+            *:5432*) ;;
+            *) echo "KAY_PROD_DATABASE_URL must be the session pooler on port 5432."; exit 1 ;;
+          esac
+          case "$DATABASE_URL" in
+            *:6543*) echo "PROD_DIRECT_DATABASE_URL must be the session pooler on port 5432."; exit 1 ;;
+            *:5432*) ;;
+            *) echo "PROD_DIRECT_DATABASE_URL must be the session pooler on port 5432."; exit 1 ;;
+          esac
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+
+      - run: npm ci
+
+      - name: Apply Kaviar migrations
+        run: |
+          set -euo pipefail
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" npm run db:migrate
+
+      - name: Copy crawl tables
+        run: |
+          set -euo pipefail
+          dest=$(node -e 'const u=new URL(process.env.DATABASE_URL); process.stdout.write(u.host+u.pathname)')
+          npx tsx scripts/copy-kay-ingest.ts --yes --crawl-only --confirm "$dest"
+
+      - name: Count copied crawl rows
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            SELECT 'tiktok_accounts' AS table_name, count(*) FROM tiktok_accounts
+            UNION ALL SELECT 'tiktok_follow_edges', count(*) FROM tiktok_follow_edges
+            UNION ALL SELECT 'tiktok_seeds', count(*) FROM tiktok_seeds
+            UNION ALL SELECT 'tiktok_crawl_runs', count(*) FROM tiktok_crawl_runs
+            UNION ALL SELECT 'tiktok_page_stats', count(*) FROM tiktok_page_stats
+            ORDER BY 1;
+          "
