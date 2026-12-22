@@ -44,5 +44,5 @@ export async function finishGmailCallback(req: NextRequest, redirectUri: string)
 }
 
 export async function GET(req: NextRequest) {
-  return finishGmailCallback(req, `${env.appUrl()}/api/google/gmail/callback`);
+  return finishGmailCallback(req, `${req.nextUrl.origin}/api/google/gmail/callback`);
 }

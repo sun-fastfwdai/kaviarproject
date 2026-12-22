@@ -11,5 +11,5 @@ export async function GET(req: NextRequest) {
   if (member.brands) return NextResponse.redirect(new URL("/portal", req.url));
   if (!env.googleConfigured()) return NextResponse.redirect(new URL("/mail?gmail=unconfigured", req.url));
   const state = await startOAuth("kv_gmail_oauth", { memberId: member.id });
-  return NextResponse.redirect(gmailAuthorizeUrl(state));
+  return NextResponse.redirect(gmailAuthorizeUrl(state, req.nextUrl.origin));
 }
