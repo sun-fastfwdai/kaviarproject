@@ -85,7 +85,7 @@ export async function internalBoard(id: string, staleDays: number | null) {
     if (!onCampaign.has(a.id)) continue;
     people.push({
       id: a.id, kind: "creator", handle: a.handle.replace(/^@/, ""), email: a.email || null,
-      status: "not_contacted", action: "select", turn: "user", since: a.at, next: "Your turn — applied through the form. Decide whether to add them.",
+      status: "not_contacted", action: "select", drafted: false, turn: "user", since: a.at, next: "Your turn — applied through the form. Decide whether to add them.",
       alert: false, meta: { name: a.name, inbounds: 0 },
     });
   }
