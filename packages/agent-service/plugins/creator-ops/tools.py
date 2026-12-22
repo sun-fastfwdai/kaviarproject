@@ -30,6 +30,7 @@ from urllib.parse import quote
 
 import aiohttp
 
+from ascent.kay_http import kay_headers
 from ascent.tools.registry import ToolContext, tool_error
 
 logger = logging.getLogger("ascent.creator_ops_tools")
@@ -64,11 +65,7 @@ def _kay_base() -> str:
 
 
 def _headers() -> dict[str, str]:
-    out: dict[str, str] = {}
-    token = (os.environ.get("KAY_INTERNAL_TOKEN") or "").strip()
-    if token:
-        out["x-kay-internal-token"] = token
-    return out
+    return kay_headers()
 
 
 _QUOTE_SPLIT = re.compile(

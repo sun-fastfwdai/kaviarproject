@@ -17,6 +17,9 @@ name: Deploy agent-service
 #   RAILWAY_API_TOKEN_PRODUCTION   token for production
 #   RAILWAY_PROJECT_ID             Kaviar Railway project
 #   RAILWAY_SERVICE                optional; defaults to agent-service
+#   DEV_KAY_INTERNAL_TOKEN         shared with the preview web app
+#   PROD_KAY_INTERNAL_TOKEN        shared with production
+#   VERCEL_AUTOMATION_BYPASS_SECRET  lets the develop agent call preview
 
 on:
   push:
@@ -88,6 +91,8 @@ jobs:
       - name: Deploy
         env:
           RAILWAY_API_TOKEN: ${{ steps.target.outputs.env == 'production' && secrets.RAILWAY_API_TOKEN_PRODUCTION || secrets.RAILWAY_API_TOKEN }}
+          KAY_INTERNAL_TOKEN: ${{ steps.target.outputs.env == 'production' && secrets.PROD_KAY_INTERNAL_TOKEN || secrets.DEV_KAY_INTERNAL_TOKEN }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
           test -n "$RAILWAY_API_TOKEN" || { echo "RAILWAY_API_TOKEN is empty"; exit 1; }
@@ -100,6 +105,22 @@ jobs:
             -p "$RAILWAY_PROJECT_ID" \
             -s "$service" \
             -e "$env_name" >/dev/null
+          # The agent writes drafts by calling the matching web app. Preview
+          # also needs the Vercel bypass, or those calls stop at the login wall.
+          if [ "$env_name" = "production" ]; then
+            kay_web="https://kaviarproject.com"
+          else
+            kay_web="https://kaviarproject-git-dev-sun-fastfwdais-projects.vercel.app"
+          fi
+          railway variable set "KAY_WEB_URL=$kay_web" --skip-deploys -p "$RAILWAY_PROJECT_ID" -s "$service" -e "$env_name" >/dev/null
+          test -n "$KAY_INTERNAL_TOKEN" || { echo "KAY_INTERNAL_TOKEN is empty — add the GitHub secret first"; exit 1; }
+          printf '%s' "$KAY_INTERNAL_TOKEN" | railway variable set KAY_INTERNAL_TOKEN --stdin --skip-deploys -p "$RAILWAY_PROJECT_ID" -s "$service" -e "$env_name" >/dev/null
+          if [ "$env_name" != "production" ]; then
+            test -n "$VERCEL_AUTOMATION_BYPASS_SECRET" || { echo "VERCEL_AUTOMATION_BYPASS_SECRET is empty"; exit 1; }
+            printf '%s' "$VERCEL_AUTOMATION_BYPASS_SECRET" | railway variable set VERCEL_AUTOMATION_BYPASS_SECRET --stdin --skip-deploys -p "$RAILWAY_PROJECT_ID" -s "$service" -e "$env_name" >/dev/null
+          fi
+          echo "KAY_WEB_URL $kay_web"
+          echo "KAY_INTERNAL_TOKEN set"
           # The Railpack deploys left a Next.js start command on the service.
           # That command cannot run in the Python image, so pin the Dockerfile
           # builder, start command, and health check before this upload.

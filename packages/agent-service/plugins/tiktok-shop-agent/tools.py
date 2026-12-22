@@ -14,6 +14,7 @@ from typing import Any, Optional
 
 import aiohttp
 
+from ascent.kay_http import kay_headers
 from ascent.tools.registry import ToolContext, tool_error
 
 logger = logging.getLogger("ascent.tiktok_shop_agent")
@@ -56,11 +57,7 @@ def _kay_base() -> str:
 
 
 def _headers() -> dict[str, str]:
-    out: dict[str, str] = {}
-    token = (os.environ.get("KAY_INTERNAL_TOKEN") or "").strip()
-    if token:
-        out["x-kay-internal-token"] = token
-    return out
+    return kay_headers()
 
 
 async def _json_call(method: str, path: str, payload: Optional[dict[str, Any]] = None) -> tuple[int, Any]:

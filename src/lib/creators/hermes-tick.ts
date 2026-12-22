@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { campaignActor } from "./actor";
@@ -72,5 +72,36 @@ export async function drainAgentTicks(limit = 2): Promise<{ ran: number; skipped
 export async function enqueueScheduleTicks(): Promise<number> {
   const rows = await db.select({ id: C.id }).from(C).where(and(eq(C.agentOn, true), eq(C.status, "active"), ne(C.stage, "complete")));
   for (const row of rows) await enqueueAgentTick(row.id, "schedule");
+  return rows.length;
+}
+
+/**
+ * A reply can land after the first tick already finished without a draft.
+ * Queue another reply turn for every campaign where someone wrote last and
+ * no draft is waiting.
+ */
+export async function enqueueWaitingReplyTicks(): Promise<number> {
+  const rows = (await db.execute<{ id: string }>(sql`
+    select distinct c.id
+    from campaigns c
+    join campaign_influencers ci on ci.campaign_id = c.id
+    join email_threads t on t.campaign_influencer_id = ci.id
+    join lateral (
+      select m.direction from email_messages m
+      where m.thread_id = t.id
+      order by m.received_at desc
+      limit 1
+    ) last_msg on true
+    where c.agent_on = true
+      and c.status = 'active'
+      and c.stage <> 'complete'
+      and last_msg.direction = 'inbound'
+      and not exists (
+        select 1 from outreach_drafts d
+        where d.campaign_influencer_id = ci.id
+          and d.status in ('pending_approval', 'queued')
+      )
+  `)).rows;
+  for (const row of rows) await enqueueAgentTick(row.id, "reply");
   return rows.length;
 }

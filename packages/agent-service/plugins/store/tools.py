@@ -41,6 +41,7 @@ import aiohttp
 
 from ascent.agent.session_env import turn_brand_id
 from ascent.agent.tool_executor import emit_event
+from ascent.kay_http import kay_headers
 from ascent.tools.registry import ToolContext, tool_error
 
 logger = logging.getLogger("ascent.store_tools")
@@ -62,11 +63,7 @@ def kay_base() -> str:
 
 def _headers(extra: Optional[dict[str, str]] = None) -> dict[str, str]:
     """Building and editing stores is internal; the token is how Kay knows us."""
-    out = dict(extra or {})
-    token = (os.environ.get("KAY_INTERNAL_TOKEN") or "").strip()
-    if token:
-        out["x-kay-internal-token"] = token
-    return out
+    return kay_headers(extra)
 
 
 def _brand_id(args: dict[str, Any]) -> str:
