@@ -17,10 +17,6 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const [m] = await db.select().from(schema.members).where(eq(schema.members.email, p.data.email)).limit(1);
   // Same message either way, so the form doesn't reveal which emails exist.
   if (!m || !m.passwordHash || !(await verifyPassword(p.data.password, m.passwordHash))) {
-    try {
-      const url = new URL(process.env.DATABASE_URL ?? "");
-      console.error("[login-db]", url.hostname, url.username, m ? "member" : "missing");
-    } catch { console.error("[login-db]", "unreadable"); }
     return { at: Date.now(), error: m && !m.passwordHash ? "This account signs in with Google." : "That email and password don’t match.", email: p.data.email };
   }
   // A brand's or an agency's account gets the same answer as a wrong password: this page says nothing about who it is for.
