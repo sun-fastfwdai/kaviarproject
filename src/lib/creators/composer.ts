@@ -17,6 +17,7 @@ const M = schema.emailMessages;
 const D = schema.outreachDrafts;
 const Deal = schema.campaignInfluencerDeals;
 const Ship = schema.shipments;
+const Conn = schema.emailConnections;
 
 const Written = z.object({
   subject: z.string().min(1).max(200),
@@ -57,7 +58,10 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
     .where(eq(CI.id, campaignInfluencerId))
     .limit(1);
   if (!who) return { error: "That creator is not on a campaign." };
-  const [thread] = await db.select({ id: T.id }).from(T).where(eq(T.campaignInfluencerId, campaignInfluencerId)).limit(1);
+  const [thread] = await db.select({ id: T.id, box: T.emailConnectionId }).from(T).where(eq(T.campaignInfluencerId, campaignInfluencerId)).limit(1);
+  const [mailbox] = thread?.box
+    ? await db.select({ email: Conn.email }).from(Conn).where(eq(Conn.id, thread.box)).limit(1)
+    : [];
   const messages = thread
     ? await db.select({ direction: M.direction, body: M.bodyText, at: M.receivedAt }).from(M).where(eq(M.threadId, thread.id)).orderBy(asc(M.receivedAt))
     : [];
@@ -91,10 +95,11 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
       `Offer: ${OFFER[pay?.offer ?? ""]?.(pay?.fee ?? null) ?? "Not set. Do not name one."}`,
       `Playbook: ${who.playbook}`,
       `Creator: ${who.name || who.handle} (@${who.handle}${who.platform && who.platform !== "unknown" ? ` on ${who.platform}` : ""})${who.niche?.length ? `, posts about ${who.niche.slice(0, 3).join(", ")}` : ""}`,
+      mailbox?.email ? `Write as: ${mailbox.email}. This email leaves from the same mailbox that already wrote this creator.` : "",
       objective ? `Aim: ${objective.goal}` : "Only answer what they raised.",
       `Instruction: ${text}`,
       transcript ? `Thread:\n${transcript}` : "No messages yet.",
-    ].join("\n"),
+    ].filter(Boolean).join("\n"),
   });
   if (!written) return { error: "The draft model returned nothing." };
   let body = written.body.trim();

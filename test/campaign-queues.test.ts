@@ -124,6 +124,69 @@ describe("first-touch queue and reply queue", () => {
     expect(await w.waiting(camp.id)).toHaveLength(0);
   });
 
+  it("sends queued first emails from the brand mailbox pool", async () => {
+    const brand = await w.brand("Poolq");
+    await w.mailbox("one@poolq.example", [brand.id]);
+    await w.mailbox("two@poolq.example", [brand.id]);
+    const camp = await w.campaign(brand, {
+      live: false,
+      people: [
+        { handle: "abe1", name: "Abe Holm", email: "abe@poolq.example" },
+        { handle: "bea1", name: "Bea Holm", email: "bea@poolq.example" },
+      ],
+    });
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+    await prepareFirstTouches(camp.id);
+    expect(await w.kay.launchKayCampaign(brand.id, camp.id, w.member.id)).toEqual({ ok: true });
+    await w.cron();
+    const sent = w.gmail.sends.filter((s) => s.to === "abe@poolq.example" || s.to === "bea@poolq.example");
+    expect(sent).toHaveLength(2);
+    expect(new Set(sent.map((s) => s.from))).toEqual(new Set(["one@poolq.example", "two@poolq.example"]));
+  });
+
+  it("lets a test inbox leave on a new campaign even if that address was written today", async () => {
+    const brand = await w.brand("Testq");
+    await w.mailbox("one@testq.example", [brand.id]);
+    await w.campaign(brand, {
+      people: [{ handle: "sun1", name: "Sun", email: "sun+poolq@kaviarproject.com" }],
+    });
+    expect(w.gmail.sends.filter((s) => s.to === "sun+poolq@kaviarproject.com")).toHaveLength(1);
+    const next = await w.campaign(brand, {
+      people: [{ handle: "sun2", name: "Sun", email: "sun+poolq@kaviarproject.com" }],
+    });
+    expect(w.gmail.sends.filter((s) => s.to === "sun+poolq@kaviarproject.com")).toHaveLength(2);
+    expect(next.id).toBeTruthy();
+  });
+
+  it("writes and sends a reply from the same mailbox that already wrote the creator", async () => {
+    const brand = await w.brand("Sameq");
+    const box = await w.mailbox("keep@sameq.example", [brand.id]);
+    await w.mailbox("other@sameq.example", [brand.id]);
+    const camp = await w.campaign(brand, {
+      people: [{ handle: "nia2", name: "Nia Holm", email: "nia@sameq.example" }],
+    });
+    const firstFrom = w.gmail.sends.find((s) => s.to === "nia@sameq.example")?.from;
+    expect(firstFrom).toBeTruthy();
+
+    w.gmail.answer("nia@sameq.example", "Yes, I want in.");
+    await w.deliverPushes();
+    await w.cron();
+    const [draft] = await w.waiting(camp.id);
+    expect(draft?.intent).toBe("reply");
+    const read = await w.workflow.readDraft(brand.id, draft.id);
+    expect(read?.from).toBe(firstFrom);
+
+    expect(await w.workflow.approveDraft(brand.id, w.member.id, draft.id)).toEqual({ ok: true });
+    await w.cron();
+    const reply = w.gmail.sends.filter((s) => s.to === "nia@sameq.example").at(-1);
+    expect(reply?.from).toBe(firstFrom);
+    const [thread] = await w.db.select().from(w.schema.emailThreads).where(eq(w.schema.emailThreads.campaignInfluencerId, camp.people.nia2));
+    const [fromBox] = await w.db.select({ id: w.schema.emailConnections.id }).from(w.schema.emailConnections).where(eq(w.schema.emailConnections.email, firstFrom!));
+    expect(thread?.emailConnectionId).toBe(fromBox?.id);
+    expect(w.gmail.sends.filter((s) => s.to === "nia@sameq.example").every((s) => s.from === firstFrom)).toBe(true);
+    expect(box.id).toBeTruthy();
+  });
+
   it("does not put a first email on the reply queue, or a reply on the first-touch queue", async () => {
     const brand = await w.brand("Splitq");
     await w.mailbox("hello@splitq.example", [brand.id]);

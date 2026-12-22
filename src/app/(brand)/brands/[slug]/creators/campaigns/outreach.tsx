@@ -30,14 +30,14 @@ export function ReviewModal({ slug, items, first, onClose }: { slug: string; ite
   const [list] = useState(items); // the page refreshes behind us as each one leaves; the pile in hand stays the same
   const [at, setAt] = useState(() => Math.max(0, items.findIndex((d) => d.id === first)));
   const [done, setDone] = useState<Record<string, "approved" | "discarded" | "gone">>({});
-  const [mail, setMail] = useState<{ id: string; to: string; name: string; subject: string; body: string; first: boolean; problem: string | null } | null>(null);
+  const [mail, setMail] = useState<{ id: string; from: string | null; to: string; name: string; subject: string; body: string; first: boolean; problem: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null), [busy, start] = useTransition();
   const now = list[at] ?? null, approved = Object.values(done).filter((d) => d === "approved").length, left = list.filter((d) => !done[d.id]).length;
 
   useEffect(() => {
     if (!now) return;
     let live = true;
-    readDraftAction(slug, now.id).then((d) => { if (!live) return; if (d) setMail(d); else { setDone((x) => ({ ...x, [now.id]: x[now.id] ?? "gone" })); } });
+    readDraftAction(slug, now.id).then((d) => { if (!live) return; if (d) setMail(d); else { setDone((x) => ({ ...x, [now.id]: x[now.id] ?? "gone" })); } }).catch(() => { if (live) setErr("This email could not be loaded."); });
     return () => { live = false; };
   }, [slug, now]);
 
@@ -56,7 +56,7 @@ export function ReviewModal({ slug, items, first, onClose }: { slug: string; ite
   const ready = mail && now && mail.id === now.id, gone = now && done[now.id] === "gone";
 
   return (
-    <Modal icon={<Icon name="mail" size={16} />} title={now ? `Email to ${now.name}` : "All done"} sub={now ? [ready ? mail.to : "", list.length > 1 ? `${left} left` : ""].filter(Boolean).join(" · ") : undefined} onClose={close} width={620}
+    <Modal icon={<Icon name="mail" size={16} />} title={now ? `Email to ${now.name}` : "All done"} sub={now ? [ready && mail.from ? `From ${mail.from}` : "", ready ? mail.to : "", list.length > 1 ? `${left} left` : ""].filter(Boolean).join(" · ") : undefined} onClose={close} width={620}
       footer={now && !gone ? (
         <>
           <button type="button" className="btn quiet" disabled={busy || !ready} onClick={() => settle("discarded")}>Discard</button>

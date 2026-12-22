@@ -13,7 +13,7 @@ import { env } from "../env";
 import { byAgent, record } from "../creators/events";
 import { firstTouchHasForm, replyFormUrl } from "../creators/form";
 import { recordMailEvent } from "./events";
-import { assertSendableCreatorEmail } from "./testRecipients";
+import { assertSendableCreatorEmail, isAllowedTestCreatorEmail } from "./testRecipients";
 
 const CREATOR_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const GMAIL_RATE_WAIT_MS = 70_000;
@@ -147,11 +147,12 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const [assigned] = await db.select().from(A).where(and(eq(A.brandId, job.brandId), eq(A.creatorEmail, to))).limit(1);
   const day = brandDay(new Date(), (await db.select({ timezone: B.timezone }).from(B).where(eq(B.id, job.brandId)).limit(1))[0]?.timezone);
   const boxes = await boxesFor(job.brandId, day.start);
-  // The conversation's own mailbox first: a creator who gave a new address on the sign-up form keeps their thread.
+  // A live thread stays on the mailbox that already wrote this creator. A new campaign's first email is chosen from the pool.
   const liveThread = Boolean(thread?.gmailThreadId);
-  const pin = liveThread ? thread.emailConnectionId ?? assigned?.emailConnectionId : assigned?.emailConnectionId;
+  const pin = liveThread || kind === "reply" ? thread?.emailConnectionId ?? assigned?.emailConnectionId : null;
   const stuck = pin ? boxes.find((b) => b.id === pin) ?? null : null;
-  if (pin && !stuck && (kind === "reply" || liveThread)) throw new Error("The mailbox that already wrote this creator can no longer send");
+  if ((kind === "reply" || liveThread) && pin && !stuck) throw new Error("The mailbox that already wrote this creator can no longer send");
+  if (kind === "reply" && !pin) throw new Error("The mailbox that already wrote this creator can no longer send");
   const first = stuck ?? pickBox(boxes);
   if (!first) throw new Error("No Gmail address is assigned to this brand");
   const prior = thread ? await db.select({ rfc: M.rfcMessageId, subject: M.subject }).from(M).where(eq(M.threadId, thread.id)).orderBy(asc(M.receivedAt)) : [];
@@ -164,7 +165,7 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const text = kind === "first_touch" ? `${words}\n\n${stopLine(draft.campaignInfluencerId, env.postalAddress())}` : words;
   const refs = prior.map((m) => m.rfc).filter((id): id is string => Boolean(id));
   const rfc = newMessageId();
-  const order = [first, ...boxes.filter((b) => b.id !== first.id)];
+  const order = stuck ? [stuck] : [first, ...boxes.filter((b) => b.id !== first.id)];
   let lastError: unknown;
   for (const box of order) {
     try {
@@ -254,10 +255,24 @@ async function settleStale(kind: Kind, before: Date, only?: string): Promise<voi
   }
 }
 
+async function releaseTestCooldown(now: Date, only?: string) {
+  const held = await db.select({ id: J.id, email: I.email }).from(J)
+    .innerJoin(D, eq(D.id, J.draftId))
+    .innerJoin(CI, eq(CI.id, D.campaignInfluencerId))
+    .innerJoin(I, eq(I.id, CI.influencerId))
+    .where(and(eq(J.kind, "first_touch"), eq(J.status, "queued"), eq(J.deferReason, "creator_cooldown"), only ? eq(J.campaignId, only) : undefined));
+  for (const row of held) {
+    if (row.email && isAllowedTestCreatorEmail(row.email)) {
+      await db.update(J).set({ availableAt: now, deferReason: null, updatedAt: now }).where(and(eq(J.id, row.id), eq(J.status, "queued")));
+    }
+  }
+}
+
 async function drainKind(kind: Kind, only?: string): Promise<MailQueueReport> {
   const now = new Date();
   const report = empty();
   await settleStale(kind, new Date(now.getTime() - STALE_SENDING_MS), only);
+  if (kind === "first_touch") await releaseTestCooldown(now, only);
   const jobs = await db.select().from(J).where(and(eq(J.kind, kind), eq(J.status, "queued"), lte(J.availableAt, now), only ? eq(J.campaignId, only) : undefined)).orderBy(asc(J.availableAt)).limit(kind === "reply" ? 50 : 20);
   const brandsOut = new Set<string>();
 
@@ -271,15 +286,15 @@ async function drainKind(kind: Kind, only?: string): Promise<MailQueueReport> {
       if (camp?.stage !== "live" && camp?.stage !== "complete") { report.skipped += 1; continue; }
     }
     if (ci.agreement === "unsubscribed" || ci.agreement === "declined") { await cancel(job.id, "Creator has unsubscribed"); report.cancelled += 1; continue; }
-    if (await optedOut(ci.email)) { await cancel(job.id, "This address asked us to stop, or does not exist"); report.cancelled += 1; continue; }
     if (!ci.email) { await cancel(job.id, "Creator has no email address"); report.cancelled += 1; continue; }
+    if (await optedOut(ci.email)) { await cancel(job.id, "This address asked us to stop, or does not exist"); report.cancelled += 1; continue; }
 
     if (kind === "first_touch") {
       const [already] = await db.select({ id: M.id }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(and(eq(T.campaignInfluencerId, draft.ci), eq(M.direction, "outbound"))).limit(1);
       if (already) { await cancel(job.id, "Creator already received a first touch"); report.cancelled += 1; continue; }
       const to = ci.email.trim().toLowerCase();
       const [assignment] = await db.select({ lastSentAt: A.lastSentAt }).from(A).where(and(eq(A.brandId, job.brandId), eq(A.creatorEmail, to))).limit(1);
-      if (assignment?.lastSentAt && now.getTime() - assignment.lastSentAt.getTime() < CREATOR_COOLDOWN_MS) {
+      if (!isAllowedTestCreatorEmail(to) && assignment?.lastSentAt && now.getTime() - assignment.lastSentAt.getTime() < CREATOR_COOLDOWN_MS) {
         await defer(job.id, new Date(assignment.lastSentAt.getTime() + CREATOR_COOLDOWN_MS), "creator_cooldown");
         report.deferred += 1;
         continue;
@@ -296,13 +311,29 @@ async function drainKind(kind: Kind, only?: string): Promise<MailQueueReport> {
         continue;
       }
       const boxes = await boxesFor(job.brandId, day.start);
-      const [pinned] = await db.select({ id: A.emailConnectionId }).from(A).where(and(eq(A.brandId, job.brandId), eq(A.creatorEmail, to))).limit(1);
-      const box = pinned ? boxes.find((b) => b.id === pinned.id) ?? null : pickBox(boxes);
-      if (box && box.sentToday >= MAILBOX_DAILY_CAP) { await defer(job.id, day.end, "mailbox_quota"); report.deferred += 1; continue; }
-      if (box) {
-        const windowStart = new Date(now.getTime() - (brand?.every ?? 10) * 60_000);
+      const [thread] = await db.select({ emailConnectionId: T.emailConnectionId, gmailThreadId: T.gmailThreadId }).from(T).where(eq(T.campaignInfluencerId, draft.ci)).limit(1);
+      const pin = thread?.gmailThreadId ? thread.emailConnectionId : null;
+      const every = brand?.every ?? 10, burst = brand?.burst ?? 1;
+      const windowStart = new Date(now.getTime() - every * 60_000);
+      let box = pin ? boxes.find((b) => b.id === pin) ?? null : null;
+      if (!pin && boxes.length) {
+        const ready: Box[] = [];
+        for (const candidate of boxes) {
+          if (candidate.sentToday >= MAILBOX_DAILY_CAP) continue;
+          if (await recentCold(candidate.id, windowStart) >= burst) continue;
+          ready.push(candidate);
+        }
+        if (!ready.length) {
+          const full = boxes.every((b) => b.sentToday >= MAILBOX_DAILY_CAP);
+          await defer(job.id, full ? day.end : new Date(now.getTime() + every * 60_000), full ? "mailbox_quota" : "mailbox_cooldown");
+          report.deferred += 1;
+          continue;
+        }
+        box = pickBox(ready);
+      } else if (box) {
+        if (box.sentToday >= MAILBOX_DAILY_CAP) { await defer(job.id, day.end, "mailbox_quota"); report.deferred += 1; continue; }
         const recent = await recentCold(box.id, windowStart);
-        if (recent >= (brand?.burst ?? 1)) { await defer(job.id, new Date(now.getTime() + (brand?.every ?? 10) * 60_000), "mailbox_cooldown"); report.deferred += 1; continue; }
+        if (recent >= burst) { await defer(job.id, new Date(now.getTime() + every * 60_000), "mailbox_cooldown"); report.deferred += 1; continue; }
       }
       const claimed = await db.update(J).set({ status: "sending", attempts: sql`${J.attempts} + 1`, deferReason: null, updatedAt: now }).where(and(eq(J.id, job.id), eq(J.status, "queued"))).returning({ id: J.id });
       if (!claimed.length) { report.skipped += 1; continue; }

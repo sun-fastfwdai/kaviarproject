@@ -38,11 +38,13 @@ const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.repla
 const inWords = (why: string) => (/^Gmail (?:send|refresh)|[{}<>]|fetch|\b\d{3}\b|not configured/i.test(why) ? "Gmail didn’t take this one. Try again." : why);
 
 /** The whole email, to read before anyone approves it. */
-export async function readDraft(brandId: string, draftId: string): Promise<{ id: string; name: string; to: string; subject: string; body: string; first: boolean; problem: string | null } | null> {
-  const [d] = await db.select({ id: D.id, subject: D.subject, body: D.body, intent: D.intent, status: D.status, name: I.name, handle: I.handle, email: I.email, failed: J.lastError }).from(D)
+export async function readDraft(brandId: string, draftId: string): Promise<{ id: string; name: string; from: string | null; to: string; subject: string; body: string; first: boolean; problem: string | null } | null> {
+  const [d] = await db.select({ id: D.id, ci: D.campaignInfluencerId, subject: D.subject, body: D.body, intent: D.intent, status: D.status, name: I.name, handle: I.handle, email: I.email, failed: J.lastError }).from(D)
     .leftJoin(J, and(eq(J.draftId, D.id), eq(J.status, "failed"))).innerJoin(CI, eq(CI.id, D.campaignInfluencerId)).innerJoin(I, eq(I.id, CI.influencerId)).innerJoin(Camp, eq(Camp.id, D.campaignId)).where(and(eq(D.id, draftId), eq(Camp.brandId, brandId))).limit(1);
   if (!d || d.status !== "pending_approval") return null;
-  return { id: d.id, name: d.name || d.handle, to: d.email ?? "", subject: d.subject, body: d.body, first: d.intent === "first_touch", problem: d.failed ? inWords(d.failed) : null };
+  const [thread] = await db.select({ box: Thread.emailConnectionId }).from(Thread).where(eq(Thread.campaignInfluencerId, d.ci)).limit(1);
+  const [box] = thread?.box ? await db.select({ email: Conn.email }).from(Conn).where(eq(Conn.id, thread.box)).limit(1) : [];
+  return { id: d.id, name: d.name || d.handle, from: box?.email ?? null, to: d.email ?? "", subject: d.subject, body: d.body, first: d.intent === "first_touch", problem: d.failed ? inWords(d.failed) : null };
 }
 
 /** Throw a waiting draft away. The agent writes to this person again only when they write to us. */

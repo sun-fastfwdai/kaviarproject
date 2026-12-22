@@ -58,6 +58,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     waiting: !person.replyQueued && (waiting.has(person.id) || person.action === "review_reply"), funnel: person.funnel, sentence: person.sentence, action: person.action, next: person.next, inbounds: person.inbounds, address: person.address, queued: person.queued, replyQueued: person.replyQueued, drafted: person.drafted,
   }));
   const drafted = roster.find((person) => person.drafted && person.funnel === "not_contacted") ?? roster.find((person) => person.drafted);
+  const queue = sp.queue === "first" || sp.queue === "reply" ? sp.queue : null;
   const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : drafted ? stageKey(drafted, board.ships) : "sent";
   const lanes: Record<Lane, PersonCard[]> = { outreach: [], contract: [], seed: [], review: [] };
   let declined = 0;
@@ -115,6 +116,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         applicants={board.applicants}
         agentOn={board.agentOn}
         stage={stage}
+        queue={queue}
         roster={roster}
         form={form}
         products={products}

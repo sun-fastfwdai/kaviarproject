@@ -14,6 +14,7 @@ export { STAGE_KEYS, stageKey, type StageKey };
 export type FunnelPerson = {
   id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null; queued?: boolean; replyQueued?: boolean; drafted?: boolean;
 };
+export type QueueKey = "first" | "reply";
 export type FunnelOpen = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
 const COPY: Record<StageKey, { label: string; blurb: string }> = {
@@ -31,7 +32,7 @@ const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` :
 
 /** The campaign funnel: open a card to see who is sitting in that stage. */
 export function CampaignFunnel(p: {
-  slug: string; id: string; ships: boolean; stage: StageKey; queued?: number; replyQueued?: number;
+  slug: string; id: string; ships: boolean; stage: StageKey; queue?: QueueKey | null; queued?: number; replyQueued?: number;
   roster: FunnelPerson[]; drafts: ReviewItem[]; open: FunnelOpen | null; applicants: Applicant[];
   openReview?: boolean;
   onReviewClose?: () => void;
@@ -70,11 +71,28 @@ export function CampaignFunnel(p: {
   const sitting = (key: StageKey) => p.roster.filter((person) => (key === "sent" ? place(person) === "sent" || place(person) === "closed" : place(person) === key));
   const yours = (key: StageKey) => sitting(key).filter((person) => person.drafted || person.action).length;
   const go = (key: StageKey) => router.push(`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${key}`);
+  const goQueue = (key: QueueKey) => router.push(`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&queue=${key}`);
   const here = sitting(stage);
   const draftFor = new Map(p.drafts.map((draft) => [draft.personId, draft]));
+  const queuedFirst = p.roster.filter((person) => person.queued);
   const queuedReplies = p.roster.filter((person) => person.replyQueued);
+  const queuePeople = p.queue === "reply" ? queuedReplies : p.queue === "first" ? queuedFirst : [];
   const groups = groupsFor(stage, here, p.roster);
   const openPerson = p.open ? p.roster.find((person) => person.id === p.open?.id) : null;
+  const stageCard = (key: StageKey) => {
+    const on = !p.queue && key === stage;
+    const waiting = yours(key);
+    return (
+      <button key={key} type="button" aria-pressed={on} onClick={() => go(key)} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: on ? "var(--ink)" : "var(--line)", background: "#fff" }}>
+        <span className="row between g8">
+          <span className="xs i3">{COPY[key].label}</span>
+          {waiting > 0 && <span className="xs" style={{ color: "var(--amber)", whiteSpace: "nowrap" }}>● {waiting}</span>}
+        </span>
+        <span className="tnum" style={{ fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{fraction(reached(key), key === "sent" ? onList : previous(key))}</span>
+        <span className="xs i3">{note(key)}</span>
+      </button>
+    );
+  };
 
   return (
     <>
@@ -82,43 +100,38 @@ export function CampaignFunnel(p: {
       <Applicants slug={p.slug} people={p.applicants} />
       <div style={{ overflowX: "auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length + 2}, minmax(112px, 1fr))`, gap: 8, minWidth: (order.length + 2) * 120 }}>
-          <button type="button" onClick={() => go("sent")} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: "var(--line)", background: "#fff" }}>
+          <button type="button" aria-pressed={p.queue === "first"} onClick={() => goQueue("first")} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: p.queue === "first" ? "var(--ink)" : "var(--line)", background: "#fff" }}>
             <span className="xs i3">First emails</span>
             <span className="tnum" style={{ display: "block", fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{queued.toLocaleString("en-US")}</span>
             <span className="xs i3">Queued / waiting to send</span>
           </button>
-          <div className="card" style={{ padding: "12px 14px", textAlign: "left", borderColor: "var(--line)", background: "#fff" }}>
+          {stageCard("sent")}
+          <button type="button" aria-pressed={p.queue === "reply"} onClick={() => goQueue("reply")} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: p.queue === "reply" ? "var(--ink)" : "var(--line)", background: "#fff" }}>
             <span className="xs i3">Replies</span>
             <span className="tnum" style={{ display: "block", fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{replyQueued.toLocaleString("en-US")}</span>
             <span className="xs i3">Queued / waiting to send</span>
-          </div>
-          {order.map((key) => {
-            const on = key === stage;
-            const waiting = yours(key);
-            return (
-              <button key={key} type="button" aria-pressed={on} onClick={() => go(key)} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: on ? "var(--ink)" : "var(--line)", background: "#fff" }}>
-                <span className="row between g8">
-                  <span className="xs i3">{COPY[key].label}</span>
-                  {waiting > 0 && <span className="xs" style={{ color: "var(--amber)", whiteSpace: "nowrap" }}>● {waiting}</span>}
-                </span>
-                <span className="tnum" style={{ fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{fraction(reached(key), key === "sent" ? onList : previous(key))}</span>
-                <span className="xs i3">{note(key)}</span>
-              </button>
-            );
-          })}
+          </button>
+          {order.filter((key) => key !== "sent").map(stageCard)}
         </div>
       </div>
-      <span className="xs i3">Open a stage to see who is in it.</span>
-      <div className="col g4">
-        <span className="sm w5">{COPY[stage].label} <span className="tnum">{fraction(reached(stage), stage === "sent" ? onList : previous(stage))}</span></span>
-        <span className="sm i3">{COPY[stage].blurb}</span>
-        <span className="xs i3">{here.length.toLocaleString("en-US")} of {reached(stage).toLocaleString("en-US")} reached this stage. {Math.max(0, reached(stage) - here.filter((person) => place(person) === stage).length).toLocaleString("en-US")} are already further along.</span>
-      </div>
+      <span className="xs i3">{p.queue ? "Open a queue to see every creator waiting in it." : "Open a stage to see who is in it."}</span>
+      {p.queue ? (
+        <div className="col g4">
+          <span className="sm w5">{p.queue === "reply" ? "Replies" : "First emails"} <span className="tnum">{queuePeople.length.toLocaleString("en-US")}</span></span>
+          <span className="sm i3">{p.queue === "reply" ? "Approved replies waiting to send." : "Approved first emails waiting to send."}</span>
+        </div>
+      ) : (
+        <div className="col g4">
+          <span className="sm w5">{COPY[stage].label} <span className="tnum">{fraction(reached(stage), stage === "sent" ? onList : previous(stage))}</span></span>
+          <span className="sm i3">{COPY[stage].blurb}</span>
+          <span className="xs i3">{here.length.toLocaleString("en-US")} of {reached(stage).toLocaleString("en-US")} reached this stage. {Math.max(0, reached(stage) - here.filter((person) => place(person) === stage).length).toLocaleString("en-US")} are already further along.</span>
+        </div>
+      )}
       {p.open && (
         <div className="card col g12" style={{ padding: 14 }}>
           <div className="row between">
             <span className="col g2"><span className="sm w5">{p.open.name}</span><span className="xs i3">{p.open.handle}</span></span>
-            <Link className="btn sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stage}`}>Back</Link>
+            <Link className="btn sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&${p.queue ? `queue=${p.queue}` : `stage=${stage}`}`}>Back</Link>
           </div>
           <div className="col g8" style={{ maxHeight: 360, overflow: "auto" }}>
             {p.open.messages.map((message) => (
@@ -135,25 +148,26 @@ export function CampaignFunnel(p: {
           <OpsForms slug={p.slug} personId={p.open.id} action={openPerson?.action ?? null} funnel={openPerson?.funnel ?? ""} address={openPerson?.address ?? null} />
         </div>
       )}
-      {queuedReplies.length > 0 && (
+      {p.queue && (
         <div className="col g8">
           <div className="row between">
-            <span className="sm w5">Queued replies</span>
-            <span className="xs i3 tnum">{queuedReplies.length}</span>
+            <span className="sm w5">{p.queue === "reply" ? "Queued replies" : "Queued first emails"}</span>
+            <span className="xs i3 tnum">{queuePeople.length}</span>
           </div>
-          <span className="xs i3">Approved replies waiting to send.</span>
-          {queuedReplies.map((person) => (
+          <span className="xs i3">{p.queue === "reply" ? "Approved replies waiting to send." : "Approved first emails waiting to send."}</span>
+          {queuePeople.length === 0 && <span className="sm i3">No one here.</span>}
+          {queuePeople.map((person) => (
             <div key={person.id} className="row g12" style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
               <span className="col fill" style={{ minWidth: 0 }}>
-                <span className="sm w5 ell">{person.name}</span>
+                <span className="sm w5 ell">{person.name} <span className="xs i3">{person.handle}</span></span>
                 <span className="xs i3 ell">{person.sentence}</span>
               </span>
-              <Link className="sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stageKey(person, p.ships)}&reply=${person.id}`}>Open</Link>
+              {p.queue === "reply" && <Link className="sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&queue=${p.queue}&reply=${person.id}`}>Open</Link>}
             </div>
           ))}
         </div>
       )}
-      {groups.map((group) => (
+      {!p.queue && groups.map((group) => (
         <div key={group.title} className="col g8">
           <div className="row between">
             <span className="sm w5">{group.title}</span>

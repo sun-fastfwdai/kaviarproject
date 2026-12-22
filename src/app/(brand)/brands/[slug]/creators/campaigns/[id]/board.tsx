@@ -46,7 +46,7 @@ export function CampaignBoard(p: {
   uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[];
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
-  drafts: DraftCard[]; queued: number; replyQueued: number; stage: StageKey; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
+  drafts: DraftCard[]; queued: number; replyQueued: number; stage: StageKey; queue: "first" | "reply" | null; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
   form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog" | "brand"> | null;
   products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
@@ -153,7 +153,7 @@ export function CampaignBoard(p: {
         )}
 
         {p.tab === "ops" && launched && (
-          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} queued={p.queued} replyQueued={p.replyQueued} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} queue={p.queue} queued={p.queued} replyQueued={p.replyQueued} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
         )}
 
         {p.tab === "campaign" && (

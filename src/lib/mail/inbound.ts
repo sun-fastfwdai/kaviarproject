@@ -151,6 +151,8 @@ export async function syncMailbox(connectionId: string, options: { lookback?: bo
       const our = oursFrom(conn.email, all, book.recipients.map((r) => r.email));
       const match = matchThreadToCreator(gmailThreadId, messages, book.known, book.recipients, our);
       if (!match) continue;
+      const [owned] = await db.select({ box: T.emailConnectionId }).from(T).where(eq(T.campaignInfluencerId, match.campaignInfluencerId)).limit(1);
+      if (owned?.box && owned.box !== connectionId) continue;
       const email = book.recipients.find((r) => r.campaignInfluencerId === match.campaignInfluencerId)?.email ?? null;
       inbound += await storeThread(connectionId, gmailThreadId, messages, match.campaignInfluencerId, email, our, now);
       threads += 1;

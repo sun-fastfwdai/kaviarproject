@@ -180,6 +180,7 @@ const followers = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.
 const M = schema.emailMessages;
 const Thread = schema.emailThreads;
 const Draft = schema.outreachDrafts;
+const Job = schema.outreachSendJobs;
 const Pay = schema.creatorPayments;
 
 /** The brief a launched campaign shows on its Creator brief tab. Read-only; editing stays on the brief page. */
@@ -224,6 +225,20 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   const waiting = drafts.filter((d) => d.status === "pending_approval");
   const queuedOf = new Set(drafts.filter((d) => d.status === "queued" && d.intent === "first_touch").map((d) => d.personId));
   const replyQueuedOf = new Set(drafts.filter((d) => d.status === "queued" && d.intent === "reply").map((d) => d.personId));
+  const queuedDrafts = drafts.filter((d) => d.status === "queued");
+  const holds = queuedDrafts.length
+    ? await db.select({ draftId: Job.draftId, defer: Job.deferReason }).from(Job).where(inArray(Job.draftId, queuedDrafts.map((d) => d.id)))
+    : [];
+  const holdsMap = new Map(holds.map((j) => [j.draftId, j.defer]));
+  const holdOf = new Map(queuedDrafts.map((d) => [`${d.personId}:${d.intent}`, holdsMap.get(d.id) ?? null]));
+  const waitLine = (personId: string, intent: "first_touch" | "reply", fallback: string) => {
+    const why = holdOf.get(`${personId}:${intent}`);
+    if (why === "creator_cooldown") return "Queued · this creator was written today";
+    if (why === "mailbox_cooldown") return "Queued · waiting for the send interval";
+    if (why === "brand_quota" || why === "mailbox_quota") return "Queued · today's send limit is reached";
+    if (why === "gmail_rate_limit") return "Queued · Gmail asked us to wait";
+    return fallback;
+  };
   const today = new Date().toISOString().slice(0, 10);
   const postsOf = new Map<string, { status: string; overdue: boolean; deadline: string | null }[]>();
   for (const post of posts) {
@@ -271,7 +286,7 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
         status: drafted ? (pending?.intent === "first_touch" ? "Approve send" : "Review email") : held ? "Queued" : ops.rowLabel,
         tone: drafted || held ? "amber" : toneOf(ops.funnel, ops.action), lane: laneOf(ops.funnel),
         funnel: ops.funnel, detail: ops.detail,
-        sentence: drafted ? (pending?.intent === "first_touch" ? "First email drafted · waiting for approval" : "Reply drafted · waiting for approval") : queued ? "Queued · waiting to send" : replyQueued ? "Queued · reply waiting to send" : ops.sentence,
+        sentence: drafted ? (pending?.intent === "first_touch" ? "First email drafted · waiting for approval" : "Reply drafted · waiting for approval") : queued ? waitLine(p.id, "first_touch", "Queued · waiting to send") : replyQueued ? waitLine(p.id, "reply", "Queued · reply waiting to send") : ops.sentence,
         action: drafted ? (pending?.intent === "first_touch" ? "send_outreach" : "review_reply") : held ? null : ops.action,
         rowLabel: drafted ? (pending?.intent === "first_touch" ? "Approve send" : "Review email") : held ? "Queued" : ops.rowLabel,
         next: drafted ? "Your turn — review this email and decide whether to send it." : queued ? "Waiting — this first email is queued to send." : replyQueued ? "Waiting — this reply is queued to send." : ops.next,
