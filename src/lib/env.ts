@@ -13,6 +13,15 @@ function need(name: string): string {
 
 export const env = {
   appUrl: () => (read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, ""),
+  /** Links inside outreach mail. Preview and local hosts stay off vercel.app, which Gmail treats as spam. */
+  mailLinkBase: () => {
+    const app = (read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "");
+    try {
+      const host = new URL(app).hostname;
+      if (host === "localhost" || host.endsWith(".vercel.app")) return "https://kaviarproject.com";
+    } catch { /* keep the configured app URL */ }
+    return app;
+  },
   sessionSecret: () => need("SESSION_SECRET"),
   tokenKey: () => need("TOKEN_ENCRYPTION_KEY"),
   cronSecret: () => read("CRON_SECRET"),

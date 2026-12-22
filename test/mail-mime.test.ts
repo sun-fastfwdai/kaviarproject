@@ -18,6 +18,17 @@ function plainText(body: string) {
   return Buffer.from(match![1].replace(/\s+/g, ""), "base64").toString("utf8");
 }
 
+describe("outreach stop links", () => {
+  it("does not put a vercel.app host in the unsubscribe link", async () => {
+    process.env.APP_URL = "https://kaviarproject-git-dev-sun-fastfwdais-projects.vercel.app";
+    process.env.SESSION_SECRET = "a-session-secret-for-tests-only-0123456789";
+    const { stopPageUrl, stopPostUrl } = await import("@/lib/mail/optout");
+    expect(stopPageUrl("person")).toMatch(/^https:\/\/kaviarproject\.com\/u\//);
+    expect(stopPostUrl("person")).toMatch(/^https:\/\/kaviarproject\.com\/api\/u\//);
+    expect(stopPageUrl("person")).not.toContain("vercel.app");
+  });
+});
+
 describe("gmail mime", () => {
   it("puts Content-Type in the headers so the letter is readable", () => {
     const raw = buildGmailRaw({

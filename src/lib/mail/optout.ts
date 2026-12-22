@@ -46,9 +46,9 @@ export async function welcomeBack(email: string): Promise<void> {
 // ------------------------------------------------------------------ the link in every outreach email
 type Ticket = { u: string }; // campaign_influencers.id
 const token = (person: string) => sign({ u: person } satisfies Ticket, env.sessionSecret());
-export const stopPageUrl = (person: string) => `${env.appUrl()}/u/${token(person)}`;
+export const stopPageUrl = (person: string) => `${env.mailLinkBase()}/u/${token(person)}`;
 /** Mail apps post here themselves when someone presses their own Unsubscribe button. */
-export const stopPostUrl = (person: string) => `${env.appUrl()}/api/u/${token(person)}`;
+export const stopPostUrl = (person: string) => `${env.mailLinkBase()}/api/u/${token(person)}`;
 
 export type StopFor = { person: string; email: string; brand: string; stopped: boolean };
 export async function readStop(t: string): Promise<StopFor | null> {
