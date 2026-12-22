@@ -393,6 +393,13 @@
       "when": 1797979000000,
       "tag": "0049_creator_page_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797982000000,
+      "tag": "0050_invite_login_approval",
+      "breakpoints": true
     }
   ]
 }

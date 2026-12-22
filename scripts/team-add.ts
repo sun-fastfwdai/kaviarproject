@@ -17,8 +17,8 @@ async function main() {
   const hash = (await promisify(scrypt)(password.normalize("NFKC"), salt, 64)) as Buffer;
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   await pool.query(
-    `insert into members (email, name, role, password_hash) values ($1, $2, $3, $4)
-     on conflict (email) do update set name = excluded.name, password_hash = excluded.password_hash`,
+    `insert into members (email, name, role, password_hash, approved_at) values ($1, $2, $3, $4, now())
+     on conflict (email) do update set name = excluded.name, password_hash = excluded.password_hash, approved_at = coalesce(members.approved_at, now())`,
     [email, name, process.argv.includes("--owner") ? "owner" : "operator", `scrypt$${salt.toString("base64url")}$${hash.toString("base64url")}`],
   );
   await pool.end();
