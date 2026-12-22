@@ -11,7 +11,8 @@ import { BriefForm } from "../brief-form";
 import { CampaignSetup } from "../setup";
 import { CampaignAgreements } from "../agreements";
 import { maskEmail, type AgreementSigner, type CampaignAgreement } from "@/lib/creators/types";
-import { CampaignFunnel, stageKey, type StageKey } from "../funnel";
+import { CampaignFunnel, type StageKey } from "../funnel";
+import { opsQuery } from "../stage";
 import { OpsBar } from "../outreach";
 import { CampaignPosts, type LivePost } from "./posts";
 import { CampaignChat } from "./chat";
@@ -141,7 +142,7 @@ export function CampaignBoard(p: {
                 {!people && <span className="sm i3" style={{ padding: 16 }}>{launched ? "No creators on this campaign." : "No creators yet. Search above and add them to the list."}</span>}
                 {LANES.flatMap(([k]) => p.lanes[k]).map((c) => (
                   <div key={c.id} className="row g12" style={{ padding: "10px 14px", borderBottom: "1px solid var(--line)" }}>
-                    <span className="col fill" style={{ minWidth: 0 }}>{c.waiting && launched ? <Link className="sm w5 ell" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stageKey(c, p.ships)}&reply=${c.id}`}>{c.name}</Link> : <span className="sm w5 ell">{c.name}</span>}<span className="xs i3 ell">{c.handle} · {c.followers}</span></span>
+                    <span className="col fill" style={{ minWidth: 0 }}>{c.waiting && launched ? <Link className="sm w5 ell" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&${opsQuery(c, p.ships)}&reply=${c.id}`}>{c.name}</Link> : <span className="sm w5 ell">{c.name}</span>}<span className="xs i3 ell">{c.handle} · {c.followers}</span></span>
                     {join.length > 0 && c.id in p.agreedBy && <span className={`pill ${p.agreedBy[c.id] ? "green" : ""}`}>{p.agreedBy[c.id] ? "Agreed" : "Not agreed"}</span>}
                     <span className={`pill ${c.waiting ? "amber" : c.tone}`}>{c.waiting ? "Needs a reply" : c.status}</span>
                     <span className="sm tnum" style={{ width: 64, textAlign: "right" }}>{c.fee}</span>

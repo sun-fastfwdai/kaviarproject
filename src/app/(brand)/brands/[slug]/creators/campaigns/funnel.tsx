@@ -7,19 +7,18 @@ import type { Applicant } from "@/lib/creators/kay";
 import { OpsForms } from "./ops";
 import { Applicants, ReviewModal, type ReviewItem } from "./outreach";
 import { ReplyForm } from "./reply";
-import { STAGE_KEYS, stageCell, stageKey, type StageKey } from "./stage";
+import { STAGE_KEYS, stageCell, type StageKey } from "./stage";
 
-export { STAGE_KEYS, stageKey, type StageKey };
+export { STAGE_KEYS, type StageKey };
 
 export type FunnelPerson = {
-  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null; queued?: boolean; replyQueued?: boolean; drafted?: boolean;
+  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null; queued?: boolean; replyQueued?: boolean; drafted?: boolean; waiting?: boolean;
 };
 export type QueueKey = "first" | "reply";
 export type FunnelOpen = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
 const COPY: Record<StageKey, { label: string; blurb: string }> = {
   sent: { label: "Sent", blurb: "Mail that went out and has no reply yet. A missing reply is not counted as a response." },
-  replied: { label: "Replied", blurb: "The first reply. Answering it moves them into negotiation." },
   negotiating: { label: "Negotiating", blurb: "They have written more than once. Terms are still open." },
   signed: { label: "Signed up", blurb: "The signup form is in. Shipping starts once the address is here." },
   shipped: { label: "Shipped", blurb: "A tracking number is on the parcel. Delivery is the next fact." },
@@ -47,7 +46,7 @@ export function CampaignFunnel(p: {
     const from = order.indexOf(key);
     return p.roster.filter((person) => {
       const where = place(person);
-      return where !== "closed" && order.indexOf(where) >= from;
+      return where !== "closed" && where !== "replied" && order.indexOf(where) >= from;
     }).length;
   };
   const emailed = p.roster.filter((person) => person.funnel !== "not_contacted").length;
@@ -55,15 +54,16 @@ export function CampaignFunnel(p: {
   const replyQueued = p.replyQueued ?? p.roster.filter((person) => person.replyQueued).length;
   const onList = p.roster.length;
   const reached = (key: StageKey) => (key === "sent" ? emailed : atLeast(key));
+  const repliedOnce = p.roster.filter((person) => person.inbounds >= 1 && person.funnel !== "closed").length;
   const previous = (key: StageKey) => {
     const i = order.indexOf(key);
     if (i <= 0) return onList;
+    if (key === "negotiating") return repliedOnce;
     const prior = order[i - 1];
     return prior === "sent" ? emailed : atLeast(prior);
   };
   const note = (key: StageKey) => {
     if (key === "sent") return "Reached / on the campaign";
-    if (key === "replied") return "Replies / people reached";
     const of = key === "negotiating" ? "Of replies" : key === "signed" ? "Of negotiation" : key === "shipped" ? "Of signups" : key === "delivered" ? "Of shipped" : "Of delivered";
     const share = pct(reached(key), previous(key));
     return share ? `${of} · ${share}` : of;
@@ -76,6 +76,10 @@ export function CampaignFunnel(p: {
   const draftFor = new Map(p.drafts.map((draft) => [draft.personId, draft]));
   const queuedFirst = p.roster.filter((person) => person.queued);
   const queuedReplies = p.roster.filter((person) => person.replyQueued);
+  const replyDraftIds = new Set(p.drafts.filter((draft) => draft.intent === "reply").map((draft) => draft.personId));
+  const replyDrafts = p.roster.filter((person) => replyDraftIds.has(person.id) && !person.replyQueued);
+  const replyTurn = p.roster.filter((person) => !person.replyQueued && !replyDraftIds.has(person.id) && (person.waiting || person.action === "review_reply"));
+  const replyCount = replyDrafts.length || replyTurn.length || replyQueued;
   const queuePeople = p.queue === "reply" ? queuedReplies : p.queue === "first" ? queuedFirst : [];
   const groups = groupsFor(stage, here, p.roster);
   const openPerson = p.open ? p.roster.find((person) => person.id === p.open?.id) : null;
@@ -107,9 +111,12 @@ export function CampaignFunnel(p: {
           </button>
           {stageCard("sent")}
           <button type="button" aria-pressed={p.queue === "reply"} onClick={() => goQueue("reply")} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: p.queue === "reply" ? "var(--ink)" : "var(--line)", background: "#fff" }}>
-            <span className="xs i3">Replies</span>
-            <span className="tnum" style={{ display: "block", fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{replyQueued.toLocaleString("en-US")}</span>
-            <span className="xs i3">Queued / waiting to send</span>
+            <span className="row between g8">
+              <span className="xs i3">Replies</span>
+              {(replyDrafts.length + replyTurn.length) > 0 && <span className="xs" style={{ color: "var(--amber)", whiteSpace: "nowrap" }}>● {replyDrafts.length + replyTurn.length}</span>}
+            </span>
+            <span className="tnum" style={{ display: "block", fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{replyCount.toLocaleString("en-US")}</span>
+            <span className="xs i3">{replyDrafts.length ? "Drafts / waiting for approval" : replyTurn.length ? "Replies / waiting for a draft" : "Queued / waiting to send"}</span>
           </button>
           {order.filter((key) => key !== "sent").map(stageCard)}
         </div>
@@ -117,8 +124,8 @@ export function CampaignFunnel(p: {
       <span className="xs i3">{p.queue ? "Open a queue to see every creator waiting in it." : "Open a stage to see who is in it."}</span>
       {p.queue ? (
         <div className="col g4">
-          <span className="sm w5">{p.queue === "reply" ? "Replies" : "First emails"} <span className="tnum">{queuePeople.length.toLocaleString("en-US")}</span></span>
-          <span className="sm i3">{p.queue === "reply" ? "Approved replies waiting to send." : "Approved first emails waiting to send."}</span>
+          <span className="sm w5">{p.queue === "reply" ? "Replies" : "First emails"} <span className="tnum">{(p.queue === "reply" ? replyDrafts.length + replyTurn.length + queuedReplies.length : queuePeople.length).toLocaleString("en-US")}</span></span>
+          <span className="sm i3">{p.queue === "reply" ? "Reply drafts wait here. Approve one to send it." : "Approved first emails waiting to send."}</span>
         </div>
       ) : (
         <div className="col g4">
@@ -148,13 +155,13 @@ export function CampaignFunnel(p: {
           <OpsForms slug={p.slug} personId={p.open.id} action={openPerson?.action ?? null} funnel={openPerson?.funnel ?? ""} address={openPerson?.address ?? null} />
         </div>
       )}
-      {p.queue && (
+      {p.queue === "first" && (
         <div className="col g8">
           <div className="row between">
-            <span className="sm w5">{p.queue === "reply" ? "Queued replies" : "Queued first emails"}</span>
+            <span className="sm w5">Queued first emails</span>
             <span className="xs i3 tnum">{queuePeople.length}</span>
           </div>
-          <span className="xs i3">{p.queue === "reply" ? "Approved replies waiting to send." : "Approved first emails waiting to send."}</span>
+          <span className="xs i3">Approved first emails waiting to send.</span>
           {queuePeople.length === 0 && <span className="sm i3">No one here.</span>}
           {queuePeople.map((person) => (
             <div key={person.id} className="row g12" style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
@@ -162,10 +169,40 @@ export function CampaignFunnel(p: {
                 <span className="sm w5 ell">{person.name} <span className="xs i3">{person.handle}</span></span>
                 <span className="xs i3 ell">{person.sentence}</span>
               </span>
-              {p.queue === "reply" && <Link className="sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&queue=${p.queue}&reply=${person.id}`}>Open</Link>}
             </div>
           ))}
         </div>
+      )}
+      {p.queue === "reply" && (
+        <>
+          {[
+            { title: "Drafted", note: "Reply emails waiting for approval.", people: replyDrafts },
+            { title: "Your turn", note: "They wrote. A reply draft is needed.", people: replyTurn },
+            { title: "Queued", note: "Approved replies waiting to send.", people: queuedReplies },
+          ].filter((group) => group.people.length > 0 || group.title === "Drafted").map((group) => (
+            <div key={group.title} className="col g8">
+              <div className="row between">
+                <span className="sm w5">{group.title}</span>
+                <span className="xs i3 tnum">{group.people.length}</span>
+              </div>
+              <span className="xs i3">{group.note}</span>
+              {group.people.length === 0 && <span className="sm i3">No one here.</span>}
+              {group.people.map((person) => {
+                const draft = draftFor.get(person.id);
+                return (
+                  <div key={person.id} className="row g12" style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
+                    <span className="col fill" style={{ minWidth: 0 }}>
+                      <span className="sm w5 ell">{person.name} <span className="xs i3">{person.handle}</span></span>
+                      <span className="xs i3 ell">{draft ? `${draft.subject} · ${person.sentence}` : person.sentence}</span>
+                    </span>
+                    {draft && draft.intent === "reply" && <button type="button" className="btn sm" onClick={() => setReview({ first: draft.id })}>Approve</button>}
+                    <Link className="sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&queue=reply&reply=${person.id}`}>Open</Link>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </>
       )}
       {!p.queue && groups.map((group) => (
         <div key={group.title} className="col g8">

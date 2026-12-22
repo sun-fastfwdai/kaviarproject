@@ -10,9 +10,9 @@ import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
 import { campaignChat } from "@/lib/creators/actor";
 import { prepareFirstTouches } from "@/lib/creators/launch-mail";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
-import { stageKey, type StageKey } from "../stage";
+import { opsQuery, type StageKey } from "../stage";
 
-const STAGES = ["sent", "replied", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
+const STAGES = ["sent", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
 
 export const metadata = { title: "Creator campaign" };
 export const instant = false;
@@ -57,9 +57,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     id: person.id, name: person.name, handle: person.handle, followers: person.followers, fee: person.fee, status: person.status, tone: person.tone,
     waiting: !person.replyQueued && (waiting.has(person.id) || person.action === "review_reply"), funnel: person.funnel, sentence: person.sentence, action: person.action, next: person.next, inbounds: person.inbounds, address: person.address, queued: person.queued, replyQueued: person.replyQueued, drafted: person.drafted,
   }));
-  const drafted = roster.find((person) => person.drafted && person.funnel === "not_contacted") ?? roster.find((person) => person.drafted);
-  const queue = sp.queue === "first" || sp.queue === "reply" ? sp.queue : null;
-  const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : drafted ? stageKey(drafted, board.ships) : "sent";
+  const replyDraft = board.drafts.some((draft) => draft.intent === "reply");
+  const queue = sp.stage === "replied" ? "reply" : sp.queue === "first" ? "first" : sp.queue === "reply" ? "reply" : !sp.stage && replyDraft ? "reply" : null;
+  const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : "sent";
   const lanes: Record<Lane, PersonCard[]> = { outreach: [], contract: [], seed: [], review: [] };
   let declined = 0;
   for (const person of board.people) {
