@@ -37,4 +37,22 @@ describe("mail pool", () => {
       await db.delete(schema.emailConnections).where(eq(schema.emailConnections.id, gone.id));
     }
   });
+
+  it("counts a connected address assigned to the brand", async () => {
+    const { db, schema } = await import("@/lib/db");
+    const { listMailBrands } = await import("@/lib/mail/data");
+    const tag = `count-${Date.now()}`;
+    const [brand] = await db.insert(schema.brands).values({ slug: `mail-${tag}`, name: `Mail ${tag}`, timezone: "UTC" }).returning();
+    const [box] = await db.insert(schema.emailConnections).values({
+      email: `box-${tag}@local.test`, accessToken: "local", refreshToken: "local", status: "connected",
+    }).returning();
+    await db.insert(schema.brandOutreachMailboxes).values({ brandId: brand.id, emailConnectionId: box.id });
+    try {
+      const row = (await listMailBrands()).find((b) => b.id === brand.id);
+      expect(row?.connected).toBe(1);
+    } finally {
+      await db.delete(schema.brands).where(eq(schema.brands.id, brand.id));
+      await db.delete(schema.emailConnections).where(eq(schema.emailConnections.id, box.id));
+    }
+  });
 });

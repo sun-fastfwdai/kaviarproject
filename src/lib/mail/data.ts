@@ -40,7 +40,7 @@ export async function listMailBrands(): Promise<MailBrand[]> {
   const rows = await db.select({
     id: B.id, slug: B.slug, name: B.name, timezone: B.timezone,
     dailySendLimit: B.dailySendLimit, sendEveryMinutes: B.sendEveryMinutes, sendsPerBurst: B.sendsPerBurst,
-    connected: sql<number>`(select count(*)::int from brand_outreach_mailboxes p join email_connections e on e.id = p.email_connection_id where p.brand_id = ${B.id} and e.status = 'connected')`,
+    connected: sql<number>`(select count(*)::int from brand_outreach_mailboxes p join email_connections e on e.id = p.email_connection_id where p.brand_id = ${B}.id and e.status = 'connected')`,
   }).from(B).where(isNull(B.deletedAt)).orderBy(asc(B.name));
   return rows;
 }
