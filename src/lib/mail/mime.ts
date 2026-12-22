@@ -73,16 +73,17 @@ export function buildGmailRaw(args: SendGmailArgs): string {
   if (args.stopUrl) headers.push(`List-Unsubscribe: <${args.stopUrl}>`, "List-Unsubscribe-Post: List-Unsubscribe=One-Click");
   const alt = `kaviar_alt_${randomBytes(8).toString("hex")}`;
   const html = args.html ?? htmlBody(args.text);
-  const primary = [`Content-Type: multipart/alternative; boundary="${alt}"`, "", `--${alt}\r\n${base64Part("text/plain", args.text)}`, "", `--${alt}\r\n${base64Part("text/html", html)}`, "", `--${alt}--`].join("\r\n");
+  const alternative = [`--${alt}`, base64Part("text/plain", args.text), `--${alt}`, base64Part("text/html", html), `--${alt}--`].join("\r\n");
   const files = args.attachments ?? [];
   let message: string;
   if (files.length) {
     const mixed = `kaviar_mixed_${randomBytes(8).toString("hex")}`;
     headers.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
-    const parts = files.map((file) => attachmentPart(mixed, file)).join("\r\n\r\n");
-    message = `${headers.join("\r\n")}\r\n\r\n--${mixed}\r\n${primary}\r\n\r\n${parts}\r\n\r\n--${mixed}--`;
+    const parts = files.map((file) => attachmentPart(mixed, file)).join("\r\n");
+    message = `${headers.join("\r\n")}\r\n\r\n--${mixed}\r\nContent-Type: multipart/alternative; boundary="${alt}"\r\n\r\n${alternative}\r\n${parts}\r\n--${mixed}--`;
   } else {
-    message = `${headers.join("\r\n")}\r\n\r\n${primary}`;
+    headers.push(`Content-Type: multipart/alternative; boundary="${alt}"`);
+    message = `${headers.join("\r\n")}\r\n\r\n${alternative}`;
   }
   return Buffer.from(message, "utf8").toString("base64url");
 }
