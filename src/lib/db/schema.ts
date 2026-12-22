@@ -44,6 +44,15 @@ export const sessions = pgTable("sessions", {
   createdAt: tz("created_at").notNull().defaultNow(),
 });
 
+/** Server-side OAuth round-trip. The cookie alone fails when Connect starts on one host and the provider returns to another. */
+export const oauthStates = pgTable("oauth_states", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  expiresAt: tz("expires_at").notNull(),
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
+
 // ---------------------------------------------------------------- Brands + their connected sources
 export const brands = pgTable("brands", {
   id: uuid("id").primaryKey().defaultRandom(),
