@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { localInfraEnabled } from "../localInfra";
@@ -77,7 +77,7 @@ export async function mailStatus(): Promise<MailStatus> {
   const mailCron = cronTone(mailRun, 15 * 60_000);
   const watchCron = topic ? cronTone(watchRun, 26 * 60 * 60_000) : { tone: "off" as Tone, value: "off", detail: "GMAIL_PUBSUB_TOPIC is empty" };
 
-  const boxes = await db.select().from(C).orderBy(asc(C.email));
+  const boxes = await db.select().from(C).where(ne(C.status, "revoked")).orderBy(asc(C.email));
   const pins = await db.select({ id: schema.brandOutreachMailboxes.emailConnectionId, name: schema.brands.name }).from(schema.brandOutreachMailboxes).innerJoin(schema.brands, eq(schema.brands.id, schema.brandOutreachMailboxes.brandId));
   const outbound = await db.execute<{ id: string; at: Date | string | null }>(sql`
     select email_connection_id::text as id, max(received_at) as at

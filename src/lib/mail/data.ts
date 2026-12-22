@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, eq, isNull, sql } from "drizzle-orm";
+import { asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 
 /** Cold mail one address may send in a day, every brand counted together. Not editable. */
@@ -58,7 +58,7 @@ export async function getMailBrand(slug: string): Promise<(MailBrand & { assigne
 }
 
 export async function listPool(): Promise<PoolBox[]> {
-  const boxes = await db.select({ id: C.id, email: C.email, status: C.status }).from(C).orderBy(asc(C.email));
+  const boxes = await db.select({ id: C.id, email: C.email, status: C.status }).from(C).where(ne(C.status, "revoked")).orderBy(asc(C.email));
   if (!boxes.length) return [];
   const pins = await db.select({ id: P.emailConnectionId, slug: B.slug, name: B.name }).from(P).innerJoin(B, eq(B.id, P.brandId)).where(isNull(B.deletedAt));
   return boxes.map((b) => ({ ...b, brands: pins.filter((p) => p.id === b.id).map((p) => ({ slug: p.slug, name: p.name })) }));

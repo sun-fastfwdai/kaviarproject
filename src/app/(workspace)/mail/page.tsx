@@ -66,12 +66,10 @@ export default async function MailPage({ searchParams }: { searchParams: Promise
                 </span>
                 <span className={`pill ${b.status === "connected" ? "green" : b.status === "error" ? "amber" : ""}`}>{b.status}</span>
                 <span className="xs i3 tnum" style={{ width: 72, textAlign: "right" }}>{MAILBOX_DAILY_CAP}/day</span>
-                {b.status !== "revoked" && (
-                  <form action={disconnectMailbox}>
-                    <input type="hidden" name="connection" value={b.id} />
-                    <button type="submit" className="btn quiet sm">Disconnect</button>
-                  </form>
-                )}
+                <form action={disconnectMailbox}>
+                  <input type="hidden" name="connection" value={b.id} />
+                  <button type="submit" className="btn quiet sm">Disconnect</button>
+                </form>
               </div>
             ))}
           </div>
