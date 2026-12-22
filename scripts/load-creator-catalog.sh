@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Replace crawl and affiliate catalog tables from a local Kaviar snapshot.
-# GitHub Actions downloads the dump, then this script writes DATABASE_URL.
+# GitHub Actions downloads the per-table dumps, then this script writes DATABASE_URL.
 set -euo pipefail
 
-dump="${1:-}"
+dump_dir="${1:-}"
 manifest="${2:-}"
 
-if [ -z "$dump" ] || [ ! -f "$dump" ]; then
-  echo "Pass the catalog dump path."
+if [ -z "$dump_dir" ] || [ ! -d "$dump_dir" ]; then
+  echo "Pass the catalog dump directory."
   exit 1
 fi
 if [ -z "${DATABASE_URL:-}" ]; then
@@ -23,25 +23,43 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${GITHUB_REF:-}" != "refs/heads/dev"
   exit 1
 fi
 
-echo "Emptying crawl and affiliate catalog tables."
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-TRUNCATE
-  tiktok_kalodata_creator_categories,
-  tiktok_kalodata_creators,
-  tiktok_page_stats,
-  tiktok_follow_edges,
-  tiktok_seeds,
-  tiktok_crawl_runs,
+# Parents before children. One table per connection so a long restore does not
+# keep a single session open across the whole catalog.
+TABLES=(
   tiktok_accounts
-CASCADE;
-SQL
+  tiktok_crawl_runs
+  tiktok_seeds
+  tiktok_page_stats
+  tiktok_follow_edges
+  tiktok_kalodata_creators
+  tiktok_kalodata_creator_categories
+)
 
-echo "Loading catalog dump."
-if [[ "$dump" == *.gz ]]; then
-  gzip -dc "$dump" | psql "$DATABASE_URL" -v ON_ERROR_STOP=1
-else
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$dump"
-fi
+load_table() {
+  local table="$1"
+  local dump="${dump_dir}/${table}.sql.gz"
+  if [ ! -f "$dump" ]; then
+    echo "Missing dump ${dump}."
+    exit 1
+  fi
+  echo "Loading ${table}"
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SET statement_timeout = 0; TRUNCATE ${table} CASCADE;"
+  { echo "SET statement_timeout = 0;"; gzip -dc "$dump"; } | psql "$DATABASE_URL" -v ON_ERROR_STOP=1
+}
+
+for table in "${TABLES[@]}"; do
+  attempt=1
+  until load_table "$table"; do
+    if [ "$attempt" -ge 4 ]; then
+      echo "Failed to load ${table}."
+      exit 1
+    fi
+    echo "Retry ${table} after a dropped connection (${attempt})."
+    attempt=$((attempt + 1))
+    sleep $((attempt * 10))
+  done
+  sleep 2
+done
 
 echo "Catalog counts"
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
