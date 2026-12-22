@@ -8,6 +8,7 @@ import { applyKayDefaults, getCampaignBrief } from "@/lib/creators/form";
 import { agreementState } from "@/lib/creators/agreements";
 import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
 import { campaignChat } from "@/lib/creators/actor";
+import { prepareFirstTouches } from "@/lib/creators/launch-mail";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
 import type { StageKey } from "../funnel";
 
@@ -41,6 +42,13 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   ]);
   if (!board) notFound();
   const launched = board.stage === "live" || board.stage === "complete";
+  if (!launched) {
+    const prepared = await prepareFirstTouches(id, 4);
+    if (prepared.drafted) {
+      const again = await getKayBoard(brand.id, id);
+      if (again) board.drafts = again.drafts;
+    }
+  }
   const asked = sp.tab === "brief" ? "overview" : sp.tab === "agreements" ? "campaign" : sp.tab;
   const allowed = launched ? ["ops", "people", "campaign", "creator", "content", "performance"] : ["overview", "people", "campaign", "creator"];
   const tab = (allowed.includes(String(asked)) ? asked : launched ? "ops" : "overview") as CampaignTab;

@@ -17,6 +17,7 @@ import { OpsBar } from "../outreach";
 import { CampaignPosts, type LivePost } from "./posts";
 import { CampaignChat } from "./chat";
 import { CreatorBriefRead } from "./creator-brief";
+import { ReviewModal } from "../outreach";
 import type { CampaignBriefView } from "@/lib/creators/kay";
 
 export type CampaignTab = "overview" | "people" | "ops" | "campaign" | "creator" | "content" | "performance";
@@ -69,7 +70,8 @@ export function CampaignBoard(p: {
   const agreementsDone = join.length > 0;
   const creatorBriefDone = Boolean(p.linked);
   const creatorsDone = people > 0;
-  const ready = planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone;
+  const firstEmailDone = p.drafts.length > 0;
+  const ready = planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone && firstEmailDone;
   const launched = p.status === "live" || p.status === "complete";
   const tabs: [CampaignTab, string][] = launched ? LIVE_TABS : TABS;
   return (
@@ -100,16 +102,26 @@ export function CampaignBoard(p: {
               ["Creators & budget", planDone ? [goalLabel, p.weeks ? `${p.weeks} weeks` : "", p.budget].filter(Boolean).join(" · ") : "Goal, timeline, and budget are not set", "people"],
               ["Campaign brief", [briefDone ? (p.form?.objective || "Confirmed") : "Not confirmed", agreementsDone ? `${p.agreed} of ${p.assigned} agreed to usage rights` : "Usage rights not saved"].join(" · "), "campaign"],
               ["Creator brief", p.linked?.title ?? "Not assigned", "creator"],
+              ...(!launched ? [["First email", firstEmailDone ? `${p.drafts.length} ready to read` : "The first email is not written yet", "overview"] as [string, string, CampaignTab]] : []),
               ...(launched ? [["Content", `${p.uploads.length} files`, "content"], ["Performance", `${p.approved} approved`, "performance"]] as [string, string, CampaignTab][] : []),
             ] as [string, string, CampaignTab][]).map(([label, detail, tab], i) => (
               <div key={label} className="row between g12" style={{ padding: "12px 14px", borderTop: i ? "1px solid var(--line)" : undefined }}>
                 <span className="col g2 fill" style={{ minWidth: 0 }}><span className="sm w5">{label}</span><span className="xs i3 ell">{detail}</span></span>
-                <button type="button" className="btn quiet sm" onClick={() => go(tab)}>Open</button>
+                {label === "First email"
+                  ? <button type="button" className="btn quiet sm" disabled={!firstEmailDone} onClick={() => setReviewing(true)}>Read</button>
+                  : <button type="button" className="btn quiet sm" onClick={() => go(tab)}>Open</button>}
               </div>
             ))}
+            {!launched && p.drafts[0] && (
+              <div className="col g6" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)" }}>
+                <span className="xs i3">First email · {p.drafts[0].name}</span>
+                <span className="sm w5">{p.drafts[0].subject}</span>
+                <span className="xs i3">{p.drafts[0].preview}</span>
+              </div>
+            )}
             <div className="row between g12" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)" }}>
               <span className="xs i3">{p.status === "live" ? "Live" : ready ? "Ready" : "Not ready"}</span>
-              <LaunchBar slug={p.slug} id={p.id} live={p.status === "live"} missing={[planDone ? "" : "plan", briefDone ? "" : "brief", agreementsDone ? "" : "usage rights", creatorBriefDone ? "" : "creator brief", creatorsDone ? "" : "creators"].filter(Boolean)} />
+              <LaunchBar slug={p.slug} id={p.id} live={p.status === "live"} missing={[planDone ? "" : "plan", briefDone ? "" : "brief", agreementsDone ? "" : "usage rights", creatorBriefDone ? "" : "creator brief", creatorsDone ? "" : "creators", firstEmailDone ? "" : "first email"].filter(Boolean)} />
             </div>
           </div>
         )}
@@ -184,6 +196,7 @@ export function CampaignBoard(p: {
           <CampaignChat key={p.id} campaignId={p.id} lines={p.chat} ask={p.ask} />
         </div>
       )}
+      {!launched && reviewing && <ReviewModal slug={p.slug} items={p.drafts} first={p.drafts[0]?.id ?? null} onClose={() => setReviewing(false)} />}
     </div>
   );
 }

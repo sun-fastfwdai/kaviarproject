@@ -105,48 +105,52 @@ export async function runDraftAgent(opts: { campaignId?: string; trigger?: strin
   const unique = [...new Map([...wrote, ...due].map((person) => [person.ci, person])).values()].slice(0, LIMIT);
   const allowed = new Map(unique.map((person) => [person.ci, person])), staged = new Set<string>();
   if (unique.length) {
-    const client = new Anthropic({ maxRetries: 1, timeout: 120_000 });
-    const messages: Anthropic.MessageParam[] = [{
-      role: "user",
-      content: `[tick:${opts.trigger ?? "schedule"}]\nCreators:\n${unique.map((person) => `- ${person.ci} ${person.name} (@${person.handle}): ${person.note}`).join("\n")}`,
-    }];
-    for (let step = 0; step < 3; step += 1) {
-      const msg = await client.messages.create({
-        model: AGENTS.kaya.model,
-        max_tokens: 1500,
-        system: SYSTEM,
-        tools: [{
-          name: "create_draft",
-          description: "Stage one email for approval. Pass who and what the email must do. Do not write the subject or the body.",
-          input_schema: {
-            type: "object",
-            properties: {
-              creator: { type: "string", description: "The campaign influencer id from the list." },
-              instruction: { type: "string", description: "What this email must do. Not the email itself." },
+    try {
+      const client = new Anthropic({ maxRetries: 1, timeout: 120_000 });
+      const messages: Anthropic.MessageParam[] = [{
+        role: "user",
+        content: `[tick:${opts.trigger ?? "schedule"}]\nCreators:\n${unique.map((person) => `- ${person.ci} ${person.name} (@${person.handle}): ${person.note}`).join("\n")}`,
+      }];
+      for (let step = 0; step < 3; step += 1) {
+        const msg = await client.messages.create({
+          model: AGENTS.kaya.model,
+          max_tokens: 1500,
+          system: SYSTEM,
+          tools: [{
+            name: "create_draft",
+            description: "Stage one email for approval. Pass who and what the email must do. Do not write the subject or the body.",
+            input_schema: {
+              type: "object",
+              properties: {
+                creator: { type: "string", description: "The campaign influencer id from the list." },
+                instruction: { type: "string", description: "What this email must do. Not the email itself." },
+              },
+              required: ["creator", "instruction"],
             },
-            required: ["creator", "instruction"],
-          },
-        }],
-        messages,
-      });
-      const uses = msg.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use");
-      if (!uses.length) break;
-      messages.push({ role: "assistant", content: msg.content });
-      const results: Anthropic.ToolResultBlockParam[] = [];
-      for (const use of uses) {
-        const input = use.input as { creator?: string; instruction?: string };
-        const person = allowed.get(input.creator ?? "");
-        const instruction = input.instruction?.trim() ?? "";
-        let content: string;
-        if (use.name !== "create_draft") content = "You can only stage drafts.";
-        else if (!person) content = "That creator is not on this tick.";
-        else if (staged.has(person.ci)) content = "That creator already has a draft from this tick.";
-        else if (!instruction || /^(subject|body)\s*:/i.test(instruction)) content = "Pass an instruction, not a subject or a body.";
-        else { staged.add(person.ci); content = await stage(person, instruction); }
-        results.push({ type: "tool_result", tool_use_id: use.id, content });
+          }],
+          messages,
+        });
+        const uses = msg.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use");
+        if (!uses.length) break;
+        messages.push({ role: "assistant", content: msg.content });
+        const results: Anthropic.ToolResultBlockParam[] = [];
+        for (const use of uses) {
+          const input = use.input as { creator?: string; instruction?: string };
+          const person = allowed.get(input.creator ?? "");
+          const instruction = input.instruction?.trim() ?? "";
+          let content: string;
+          if (use.name !== "create_draft") content = "You can only stage drafts.";
+          else if (!person) content = "That creator is not on this tick.";
+          else if (staged.has(person.ci)) content = "That creator already has a draft from this tick.";
+          else if (!instruction || /^(subject|body)\s*:/i.test(instruction)) content = "Pass an instruction, not a subject or a body.";
+          else { staged.add(person.ci); content = await stage(person, instruction); }
+          results.push({ type: "tool_result", tool_use_id: use.id, content });
+        }
+        messages.push({ role: "user", content: results });
+        if (staged.size === unique.length) break;
       }
-      messages.push({ role: "user", content: results });
-      if (staged.size === unique.length) break;
+    } catch (e) {
+      note = (e as Error).message?.slice(0, 200) || "The draft model returned nothing.";
     }
   }
   if (!fresh.length && !unique.length) return { drafted: 0, reply: "No drafts. Nothing was waiting." };

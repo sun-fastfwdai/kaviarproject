@@ -75,7 +75,7 @@ export async function seedConversation(m: Awaited<ReturnType<typeof loadMailMods
   const [person] = await db.insert(schema.influencers).values({
     handle: `creator-${tag}`, platform: "tiktok", name: "Test Creator", email: `si.choi85+${tag}@gmail.com`,
   }).returning();
-  const [campaign] = await db.insert(schema.kayCampaigns).values({ brandId: brand.id, name: `Campaign ${tag}` }).returning();
+  const [campaign] = await db.insert(schema.kayCampaigns).values({ brandId: brand.id, name: `Campaign ${tag}`, stage: "live" }).returning();
   const [ci] = await db.insert(schema.campaignInfluencers).values({ campaignId: campaign.id, influencerId: person.id }).returning();
   return { brand, box, person, campaign, ci };
 }

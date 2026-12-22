@@ -106,9 +106,9 @@ export async function saveCampaignSetupAction(slug: string, campaignId: string, 
 }
 
 export async function launchCampaignAction(slug: string, campaignId: string): Promise<{ error?: string }> {
-  const { brand } = await ctx(slug);
+  const { me, brand } = await ctx(slug);
   if (!z.string().uuid().safeParse(campaignId).success) return { error: "That campaign isn’t here." };
-  const r = await launchKayCampaign(brand.id, campaignId);
+  const r = await launchKayCampaign(brand.id, campaignId, me.id);
   if ("error" in r) return r;
   fresh(slug);
   return {};

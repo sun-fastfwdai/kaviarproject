@@ -248,9 +248,13 @@ async function drainKind(kind: Kind, only?: string): Promise<MailQueueReport> {
 
   for (let i = 0; i < jobs.length; i += 1) {
     const job = jobs[i];
-    const [draft] = await db.select({ id: D.id, ci: D.campaignInfluencerId }).from(D).where(eq(D.id, job.draftId)).limit(1);
+    const [draft] = await db.select({ id: D.id, ci: D.campaignInfluencerId, campaignId: D.campaignId }).from(D).where(eq(D.id, job.draftId)).limit(1);
     const [ci] = draft ? await db.select({ email: I.email, agreement: Deal.agreementStatus }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).leftJoin(Deal, eq(Deal.campaignInfluencerId, CI.id)).where(eq(CI.id, draft.ci)).limit(1) : [];
     if (!draft || !ci) { await cancel(job.id, draft ? "Creator is no longer on this campaign" : "Draft no longer exists"); report.cancelled += 1; continue; }
+    if (kind === "first_touch") {
+      const [camp] = await db.select({ stage: Camp.stage }).from(Camp).where(eq(Camp.id, draft.campaignId)).limit(1);
+      if (camp?.stage !== "live" && camp?.stage !== "complete") { report.skipped += 1; continue; }
+    }
     if (ci.agreement === "unsubscribed" || ci.agreement === "declined") { await cancel(job.id, "Creator has unsubscribed"); report.cancelled += 1; continue; }
     if (await optedOut(ci.email)) { await cancel(job.id, "This address asked us to stop, or does not exist"); report.cancelled += 1; continue; }
     if (!ci.email) { await cancel(job.id, "Creator has no email address"); report.cancelled += 1; continue; }

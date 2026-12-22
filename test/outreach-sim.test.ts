@@ -32,11 +32,13 @@ describe("outreach:sim", () => {
       delete process.env.OUTREACH_TEST_RECIPIENTS_ONLY;
     }
   });
-  it("runs all four conversations on a campaign of its own, twice", async () => {
+  it("runs all four conversations on a campaign of its own, twice", { timeout: 30_000 }, async () => {
     const other = await w.brand("Real brand");
     await w.mailbox("real@brand.example", [other.id]);
-    const real = await w.campaign(other, { people: [{ handle: "real_one", email: "real@creator.example" }] });
-    await w.cron(); await w.approveAll(other.id, real.id); // approved mail of a real brand, waiting for its own run
+    const real = await w.campaign(other, { live: false, people: [{ handle: "real_one", email: "real@creator.example" }] });
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+    await prepareFirstTouches(real.id);
+    await w.approveAll(other.id, real.id); // approved mail of a real brand, waiting for its own run
 
     const one = await sim.runSim({ ...who, wait: 50, every: 10 }), bad = one.lines.filter((l) => !l.ok);
     expect(bad).toEqual([]);

@@ -28,14 +28,15 @@ beforeAll(async () => {
   w = await startWorld("e2e");
   brand = await w.brand("Lumi");
   await w.mailbox("hello@lumi.example", [brand.id]);
-  camp = await w.campaign(brand, { name: "Jelly mist launch", people: WHO.map((h) => ({ handle: h, name: `${h[0].toUpperCase()}${h.slice(1)} Holm`, email: mail(h) })) });
+  camp = await w.campaign(brand, { live: false, name: "Jelly mist launch", people: WHO.map((h) => ({ handle: h, name: `${h[0].toUpperCase()}${h.slice(1)} Holm`, email: mail(h) })) });
 }, 120_000);
 afterAll(async () => { await w?.stop(); });
 
 describe("creators, from the long list to paid", () => {
-  it("1. the long list: the agent writes first emails, and nothing leaves", async () => {
+  it("1. the long list: the first emails are written before launch, and nothing leaves", async () => {
     expect(Object.values(await gate()).every((s) => s === "open")).toBe(true);
-    await w.cron(); await w.cron();
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+    expect(await prepareFirstTouches(camp.id)).toMatchObject({ drafted: 5 });
     expect(await w.waiting(camp.id)).toHaveLength(5);
     expect(await columns()).toEqual({ ana: "not_contacted", ben: "not_contacted", cyd: "not_contacted", dot: "not_contacted", eve: "not_contacted" });
     expect(await person("ana")).toMatchObject({ action: "send_outreach", rowLabel: "Approve send" });
@@ -44,7 +45,7 @@ describe("creators, from the long list to paid", () => {
     expect(w.claude.written[0]).toContain("Offer: Gifted. They get the product free. No fee.");
   });
 
-  it("2. a person reads, edits, throws away and approves; only approved ones go", async () => {
+  it("2. a person reads and edits; launch is the yes that starts the send", async () => {
     const drafts = await w.waiting(camp.id), of = (h: string) => drafts.find((d) => d.campaignInfluencerId === id(h))!;
     const read = await w.workflow.readDraft(brand.id, of("ana").id);
     expect(read).toMatchObject({ to: mail("ana"), first: true, problem: null });
@@ -52,8 +53,8 @@ describe("creators, from the long list to paid", () => {
     expect(await w.workflow.approveDraft(brand.id, w.member.id, of("ana").id)).toHaveProperty("error"); // a second press does nothing
     const other = await w.brand("Other");
     expect(await w.workflow.approveDraft(other.id, w.member.id, of("ben").id)).toHaveProperty("error"); // another brand can't
-    for (const h of ["ben", "cyd", "dot", "eve"]) expect(await w.workflow.approveDraft(brand.id, w.member.id, of(h).id)).toEqual({ ok: true });
-    await w.cron();
+    expect(w.gmail.sends).toHaveLength(0); // approved, but the campaign is still a draft
+    expect(await w.kay.launchKayCampaign(brand.id, camp.id, w.member.id)).toEqual({ ok: true });
     expect(w.gmail.sends.map((s) => s.to).sort()).toEqual(WHO.map(mail));
     expect(sentTo("ana")[0].text).toContain("we loved your last video");
     expect(new Set(Object.values(await columns()))).toEqual(new Set(["awaiting_reply"]));
@@ -181,24 +182,26 @@ describe("nothing leaves without a yes", () => {
     const b = await w.brand("Gate");
     await w.mailbox("hi@gate.example", [b.id]);
     const c = await w.campaign(b, { people: [{ handle: "ida", email: "ida@gate-creator.example" }] }), J = w.schema.outreachSendJobs, D = w.schema.outreachDrafts;
-    await w.cron();
+    w.gmail.answer("ida@gate-creator.example", "How long is the video?");
+    await w.deliverPushes(); await w.cron();
     const [d] = await w.waiting(c.id);
-    await w.db.insert(J).values({ draftId: d.id, campaignId: c.id, brandId: b.id, kind: "first_touch" });
+    await w.db.insert(J).values({ draftId: d.id, campaignId: c.id, brandId: b.id, kind: "reply" });
     await w.db.update(D).set({ status: "queued" }).where(eq(D.id, d.id)); // marked as queued, but no name against it
-    expect((await w.cron()).body?.firstTouch).toMatchObject({ sent: 0, cancelled: 1 });
-    expect(w.gmail.sends.filter((s) => s.to === "ida@gate-creator.example")).toHaveLength(0);
+    expect((await w.cron()).body?.reply).toMatchObject({ sent: 0, cancelled: 1 });
+    expect(w.gmail.sends.filter((s) => s.to === "ida@gate-creator.example")).toHaveLength(1);
   });
   it("two people pressing approve together: one yes counts, one email goes, with that person's words", async () => {
     const b = await w.brand("Race");
     await w.mailbox("hi@race.example", [b.id]);
     const c = await w.campaign(b, { people: [{ handle: "jan", email: "jan@race-creator.example" }] });
-    await w.cron();
+    w.gmail.answer("jan@race-creator.example", "How long is the video?");
+    await w.deliverPushes(); await w.cron();
     const [d] = await w.waiting(c.id), tries = await Promise.all([1, 2, 3, 4].map((i) => w.workflow.approveDraft(b.id, w.member.id, d.id, { subject: "Hello", body: `Version ${i}` })));
     expect(tries.filter((r) => "ok" in r)).toHaveLength(1);
     await w.cron();
     const out = w.gmail.sends.filter((s) => s.to === "jan@race-creator.example");
-    expect(out).toHaveLength(1);
-    expect(out[0].text).toContain(`Version ${tries.findIndex((r) => "ok" in r) + 1}`);
+    expect(out).toHaveLength(2);
+    expect(out[1].text).toContain(`Version ${tries.findIndex((r) => "ok" in r) + 1}`);
   });
 });
 
@@ -208,11 +211,6 @@ describe("the agent's switch", () => {
     await w.mailbox("hi@quiet.example", [quiet.id]);
     const c = await w.campaign(quiet, { people: [{ handle: "fin", email: "fin@quiet-creator.example" }] });
     expect(await w.kay.setAgent(quiet.id, c.id, false)).toBe(true);
-    await w.cron();
-    expect(await w.waiting(c.id)).toHaveLength(0);
-    const { enqueueOutreach } = await import("@/lib/mail/queue");
-    await enqueueOutreach({ campaignInfluencerId: c.people.fin, subject: "Hello", body: "Want to join?", memberId: w.member.id });
-    await w.cron();
     w.gmail.answer("fin@quiet-creator.example", "What is it about?");
     await w.deliverPushes(); await w.cron();
     expect(await w.column(quiet.id, c.id, c.people.fin)).toMatchObject({ inbounds: 1, rowLabel: "Reply needed" });
@@ -238,11 +236,16 @@ describe("the agent's switch", () => {
   it("a draft with a blank left in it, or Claude being down, stages nothing and breaks nothing", async () => {
     const b = await w.brand("Blank");
     await w.mailbox("hi@blank.example", [b.id]);
-    const c = await w.campaign(b, { people: [{ handle: "hub", email: "hub@blank-creator.example" }] }), write = w.claude.write;
+    const c = await w.campaign(b, { live: false, people: [{ handle: "hub", email: "hub@blank-creator.example" }] }), write = w.claude.write;
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
     w.claude.write = () => ({ subject: "Hi [name]", body: "Join us" });
-    expect((await w.cron()).status).toBe(200);
-    expect(await w.waiting(c.id)).toHaveLength(0);
-    w.claude.write = write; w.claude.down = true;
+    expect(await prepareFirstTouches(c.id)).toMatchObject({ drafted: 1 }); // a blank from the model falls back to the campaign facts
+    expect(await w.waiting(c.id)).toHaveLength(1);
+    w.claude.write = write;
+    expect(await w.kay.launchKayCampaign(b.id, c.id, w.member.id)).toEqual({ ok: true });
+    w.gmail.answer("hub@blank-creator.example", "How long is the video?");
+    await w.deliverPushes();
+    w.claude.down = true;
     expect((await w.cron()).status).toBe(200);
     expect(await w.waiting(c.id)).toHaveLength(0);
     w.claude.down = false; await w.cron();

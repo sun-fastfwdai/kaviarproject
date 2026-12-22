@@ -21,10 +21,12 @@ let n = 0;
 /** One creator who has had their first email. */
 async function wrote(v: { email?: string; send?: boolean; offer?: "gifted" | "paid" } = {}) {
   const tag = `x${++n}`, brand = await w.brand(`Brand${tag}`), box = `hello@${tag}.example`, conn = await w.mailbox(box, [brand.id]), email = v.email ?? `maya@${tag}mail.example`, handle = `maya_${tag}`;
-  const camp = await w.campaign(brand, { offer: v.offer, people: [{ handle, name: "Maya Lind", email }] }), ci = camp.people[handle];
-  await w.cron();
-  await w.approveAll(brand.id, camp.id);
-  if (v.send !== false) await w.cron();
+  const camp = await w.campaign(brand, { offer: v.offer, live: v.send !== false, people: [{ handle, name: "Maya Lind", email }] }), ci = camp.people[handle];
+  if (v.send === false) {
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+    await prepareFirstTouches(camp.id);
+    await w.approveAll(brand.id, camp.id);
+  }
   return { brand, box, conn, camp, ci, email, handle };
 }
 const sentTo = (email: string) => w.gmail.sends.filter((s) => s.to === email.toLowerCase());
@@ -93,8 +95,9 @@ describe("someone who asks us to stop", () => {
     // A person writing by hand, and a new campaign's agent, are stopped too.
     const { enqueueOutreach } = await import("@/lib/mail/queue");
     expect(await enqueueOutreach({ campaignInfluencerId: s.ci, subject: "Hi again", body: "Hello" })).toHaveProperty("error");
-    const later = await w.campaign(s.brand, { people: [{ handle: `again_${++n}`, email }] });
-    await w.cron();
+    const later = await w.campaign(s.brand, { live: false, people: [{ handle: `again_${++n}`, email }] });
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+    await prepareFirstTouches(later.id);
     expect(await w.waiting(later.id)).toHaveLength(0);
   });
   it("opening the link changes nothing: mail scanners open every link", async () => {

@@ -100,8 +100,8 @@ export async function creatorIdsOnCampaign(campaignId: string): Promise<string[]
   return people.map((p) => p.id);
 }
 
-/** Live only after the form, the creator brief, and at least one creator are in place. */
-export async function launchKayCampaign(brandId: string, campaignId: string): Promise<{ ok: true } | { error: string }> {
+/** Live only after the form, the creator brief, the first emails, and at least one creator are in place. Launch starts those emails. */
+export async function launchKayCampaign(brandId: string, campaignId: string, memberId: string): Promise<{ ok: true } | { error: string }> {
   const [row] = await db.select({ id: C.id, ready: B.ready, briefId: B.studioBriefId, productInfo: B.productInfo, budget: B.budget, compensation: B.compensation, agreements: C.agreements }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
   if (!row) return { error: "That campaign isn’t on this brand." };
   const product = (row.productInfo as { name?: string } | null)?.name?.trim() ?? "";
@@ -111,7 +111,15 @@ export async function launchKayCampaign(brandId: string, campaignId: string): Pr
   if (!row.briefId) return { error: "Assign a creator brief, or make one." };
   const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(P).where(and(eq(P.campaignId, campaignId), onCampaign));
   if (!n?.n) return { error: "Find at least one creator and assign them." };
+  const { firstTouchesReady, mailboxReady, reachableCreators, startLaunchMail } = await import("./launch-mail");
+  if (!(await reachableCreators(campaignId))) return { error: "Add an email for at least one creator." };
+  if (!(await firstTouchesReady(campaignId))) return { error: "Write the first email and read it before this opens." };
+  const { prepareFirstTouches } = await import("./launch-mail");
+  await prepareFirstTouches(campaignId);
+  if (!(await mailboxReady(brandId))) return { error: "Connect a Gmail address for this brand under Mail first." };
   await db.update(C).set({ stage: "live", updatedAt: new Date() }).where(eq(C.id, campaignId));
+  try { await startLaunchMail(brandId, campaignId, memberId); }
+  catch (e) { console.error("[launch mail]", e instanceof Error ? e.message : e); }
   return { ok: true };
 }
 

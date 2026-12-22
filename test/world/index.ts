@@ -123,7 +123,12 @@ export async function startWorld(name: string) {
       await saveCampaignAgreements(brand.id, id, null, [{ id: "usage", title: "Usage rights", body: "We may use the video in ads for 90 days." }]);
       const [brief] = await db.insert(schema.creatorBriefs).values({ brandId: brand.id, title: `${name} brief`, body: BODY, terms: { fee: v.fee ?? null, currency: "USD", due: null, usage: "ads", usageDays: 90, ships: offer === "gifted" }, createdBy: member.id }).returning();
       await kay.assignBrief(brand.id, id, brief.id);
-      if (v.live !== false) { const live = await kay.launchKayCampaign(brand.id, id); if ("error" in live) throw new Error(live.error); }
+      if (v.live !== false) {
+        const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+        await prepareFirstTouches(id);
+        const live = await kay.launchKayCampaign(brand.id, id, member.id);
+        if ("error" in live) throw new Error(live.error);
+      }
       return { id, people, form: form.path, token: form.path.split("/").pop()!, briefId: brief.id };
     },
 

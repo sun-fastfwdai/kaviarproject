@@ -15,9 +15,6 @@ async function contacted(handles: string[], v: { brand?: string; box?: string } 
   const tag = Math.random().toString(36).slice(2, 7), brand = await w.brand(v.brand ?? "Lumi"), box = `hello-${tag}@lumi.example`, conn = await w.mailbox(box, [brand.id]);
   const people = handles.map((h) => ({ handle: `${h}_${tag}`, name: h[0].toUpperCase() + h.slice(1), email: `${h}-${tag}@mail.example` }));
   const camp = await w.campaign(brand, { people });
-  for (let i = 0; i < Math.ceil(people.length / 4); i += 1) await w.cron();
-  await w.approveAll(brand.id, camp.id);
-  await w.cron();
   const at = (h: string) => ({ ci: camp.people[`${h}_${tag}`], email: `${h}-${tag}@mail.example` });
   return { brand, box, conn, camp, at };
 }
@@ -129,7 +126,6 @@ describe("which mailbox writes, and when", () => {
     await w.mailbox("one@pin.example", [brand.id]);
     await w.mailbox("two@pin.example", [brand.id], { lastSentAt: new Date(0) });
     const camp = await w.campaign(brand, { people: [{ handle: "kit_pin", email: "kit@pinmail.example" }, { handle: "lou_pin", email: "lou@pinmail.example" }] });
-    await w.cron(); await w.approveAll(brand.id, camp.id); await w.cron();
     const firsts = w.gmail.sends.filter((s) => s.to.endsWith("@pinmail.example"));
     expect(new Set(firsts.map((s) => s.from)).size).toBe(2); // two new people: the load is shared
     const kit = firsts.find((s) => s.to === "kit@pinmail.example")!;
@@ -157,8 +153,8 @@ describe("which mailbox writes, and when", () => {
     const camp = await w.campaign(brand, { people: ["a", "b", "c"].map((h) => ({ handle: `${h}_pace`, email: `${h}@pacemail.example` })) });
     const sent = () => w.gmail.sends.filter((s) => s.to.endsWith("@pacemail.example")).length;
     const J = w.schema.outreachSendJobs, tenLater = async () => { await w.db.update(J).set({ availableAt: new Date() }).where(and(eq(J.campaignId, camp.id), eq(J.status, "queued"))); await w.db.update(w.schema.emailMessages).set({ receivedAt: new Date(Date.now() - 11 * 60_000) }).where(eq(w.schema.emailMessages.fromAddr, "slow@pace.example")); };
-    await w.cron(); await w.approveAll(brand.id, camp.id);
-    expect((await w.cron()).body?.firstTouch).toMatchObject({ sent: 1, deferred: 2 });
+    expect(sent()).toBe(1);
+    expect((await w.db.select().from(J).where(and(eq(J.campaignId, camp.id), eq(J.status, "queued")))).length).toBe(2);
     expect((await w.cron()).body?.firstTouch.sent).toBe(0); // ten minutes haven't passed
     await tenLater(); await w.cron();
     expect(sent()).toBe(2);
@@ -174,26 +170,26 @@ describe("which mailbox writes, and when", () => {
     const brand = await w.brand("Twice");
     await w.mailbox("hi@twice.example", [brand.id]);
     const a = await w.campaign(brand, { people: [{ handle: "max_a", email: "max@twicemail.example" }] }), b = await w.campaign(brand, { people: [{ handle: "max_b", email: "MAX@twicemail.example" }] });
-    await w.cron(); await w.approveAll(brand.id, a.id); await w.cron(); await w.approveAll(brand.id, b.id);
-    expect((await w.cron()).body?.firstTouch).toMatchObject({ sent: 0, deferred: 1 });
     expect(w.gmail.sends.filter((s) => s.to === "max@twicemail.example")).toHaveLength(1);
+    expect((await w.db.select().from(w.schema.outreachSendJobs).where(eq(w.schema.outreachSendJobs.campaignId, b.id))).map((j) => j.deferReason)).toEqual(["creator_cooldown"]);
   });
 
   it("when Gmail says slow down, everything waits and nothing is lost", async () => {
-    const s = await contacted(["zed"]), camp = await w.campaign(s.brand, { people: [{ handle: "nat_rate", email: "nat@ratemail.example" }] });
-    await w.cron(); await w.approveAll(s.brand.id, camp.id);
+    const s = await contacted(["zed"]);
     w.gmail.failSends = [{ status: 403, body: '{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}' }];
-    expect((await w.cron()).body?.firstTouch).toMatchObject({ sent: 0, failed: 0, deferred: 1 });
+    const camp = await w.campaign(s.brand, { people: [{ handle: "nat_rate", email: "nat@ratemail.example" }] });
+    expect(w.gmail.sends.filter((x) => x.to === "nat@ratemail.example")).toHaveLength(0);
+    expect((await w.db.select().from(w.schema.outreachSendJobs).where(eq(w.schema.outreachSendJobs.campaignId, camp.id))).some((j) => j.status === "queued")).toBe(true);
     await w.db.update(w.schema.outreachSendJobs).set({ availableAt: new Date() }).where(eq(w.schema.outreachSendJobs.campaignId, camp.id));
     expect((await w.cron()).body?.firstTouch.sent).toBe(1);
   });
 
   const J = () => w.schema.outreachSendJobs, minutesAgo = (campaignId: string) => w.db.update(J()).set({ updatedAt: new Date(Date.now() - 3 * 60_000) }).where(eq(J().campaignId, campaignId));
   it("a send cut off halfway is found in Sent, not sent twice", async () => {
-    const s = await contacted(["zoe"]), camp = await w.campaign(s.brand, { people: [{ handle: "oda_cut", email: "oda@cutmail.example" }] });
-    await w.cron(); await w.approveAll(s.brand.id, camp.id);
+    const s = await contacted(["zoe"]);
     w.gmail.dropAfterSend = true; // Gmail took it, and the answer never reached us
-    expect((await w.cron()).body?.firstTouch).toMatchObject({ sent: 0, failed: 0, deferred: 1 });
+    const camp = await w.campaign(s.brand, { people: [{ handle: "oda_cut", email: "oda@cutmail.example" }] });
+    expect((await w.db.select().from(J()).where(eq(J().campaignId, camp.id))).some((j) => j.status === "sending" || j.status === "queued")).toBe(true);
     expect((await w.cron()).body?.firstTouch.sent).toBe(0); // too soon to judge
     await minutesAgo(camp.id); await w.cron(); await w.cron();
     expect(w.gmail.sends.filter((x) => x.to === "oda@cutmail.example")).toHaveLength(1);
@@ -202,10 +198,10 @@ describe("which mailbox writes, and when", () => {
     expect(await w.events(camp.people.oda_cut)).toEqual(expect.arrayContaining(["agent_drafted", "sent", "agent_sent"]));
   });
   it("one Gmail never took is sent again, and only given back to a person after four tries", async () => {
-    const s = await contacted(["zia"]), camp = await w.campaign(s.brand, { people: [{ handle: "ola_down", email: "ola@downmail.example" }] });
-    await w.cron(); await w.approveAll(s.brand.id, camp.id);
+    const s = await contacted(["zia"]);
     w.gmail.failSends = [{ status: 503, body: "Backend Error" }];
-    await w.cron(); await minutesAgo(camp.id); await w.cron();
+    const camp = await w.campaign(s.brand, { people: [{ handle: "ola_down", email: "ola@downmail.example" }] });
+    await minutesAgo(camp.id); await w.cron();
     expect(w.gmail.sends.filter((x) => x.to === "ola@downmail.example")).toHaveLength(1);
 
     w.gmail.answer("ola@downmail.example", "How long is the video?");
@@ -218,10 +214,10 @@ describe("which mailbox writes, and when", () => {
     expect((await w.workflow.readDraft(s.brand.id, back.id))?.problem).toBe("Gmail isn’t answering. Try again later.");
   });
   it("one Gmail refuses comes back to the review pile with the reason, and goes out when approved again", async () => {
-    const s = await contacted(["zara"]), camp = await w.campaign(s.brand, { people: [{ handle: "pam_no", email: "pam@nomail.example" }] });
-    await w.cron(); await w.approveAll(s.brand.id, camp.id);
+    const s = await contacted(["zara"]);
     w.gmail.failSends = [{ status: 400, body: '{"error":{"message":"Invalid To header"}}' }];
-    expect((await w.cron()).body?.firstTouch.failed).toBe(1);
+    const camp = await w.campaign(s.brand, { people: [{ handle: "pam_no", email: "pam@nomail.example" }] });
+    expect(w.gmail.sends.filter((x) => x.to === "pam@nomail.example")).toHaveLength(0);
     const [back] = await w.waiting(camp.id);
     expect((await w.workflow.readDraft(s.brand.id, back.id))?.problem).toBe("Gmail didn’t take this one. Try again.");
     await w.approveAll(s.brand.id, camp.id);
