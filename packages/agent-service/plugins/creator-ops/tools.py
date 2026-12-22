@@ -190,11 +190,19 @@ def _board_summary(board: dict[str, Any]) -> str:
     if replies:
         head += f" · 답장 {replies}"
     head += ")"
-    open_actions = [
-        f"{labels[a]} {int(counts.get(a) or 0)}"
-        for a in _ACTION_ORDER
-        if int(counts.get(a) or 0) > 0
-    ]
+    people = board.get("people") or []
+    drafted_reviews = sum(1 for p in people if p.get("action") == "review_reply" and p.get("drafted"))
+    needed_replies = sum(1 for p in people if p.get("action") == "review_reply" and not p.get("drafted"))
+    open_actions = []
+    for action in _ACTION_ORDER:
+        if action == "review_reply" and people and not (isinstance(review, str) and review.strip()):
+            if needed_replies:
+                open_actions.append(f"Reply needed {needed_replies}")
+            if drafted_reviews:
+                open_actions.append(f"{labels[action]} {drafted_reviews}")
+            continue
+        if int(counts.get(action) or 0) > 0:
+            open_actions.append(f"{labels[action]} {int(counts.get(action) or 0)}")
     return head + (" — " + " · ".join(open_actions) if open_actions else "")
 
 
@@ -208,9 +216,13 @@ def _board_next_step(board: dict[str, Any], summary: str, queued: int) -> str:
     stage = str(board.get("campaignStage") or "")
     if stage not in ("", "draft", "recruiting"):
         return (
-            f"Say in one line: {summary}. If asked how many emails went out, "
-            "the number is 오늘 발송 — say it. Never say you cannot see it. "
-            "Do not paste the list. "
+            "Draft first. For every person whose action is review_reply and who "
+            "has no waiting draft, call creator_get and create_draft with an "
+            "instruction. Reply needed is not a finished draft. Do not end the "
+            "turn after reading the board. "
+            f"After those drafts are written, say in one line: {summary}. "
+            "If asked how many emails went out, the number is 오늘 발송 — say it. "
+            "Never say you cannot see it. Do not paste the list. "
             "Outreach to send is the user's button, not yours — never skip work or "
             "end the turn because those rows exist. This board already includes "
             "replies Gmail push has written. create_draft only for a fresh "
@@ -307,7 +319,11 @@ async def _campaign_board_get(args: dict[str, Any], ctx: ToolContext) -> str:
                     "status": p.get("status"),
                     "statusLabel": _STATUS_LABEL.get(str(p.get("status")), p.get("status")),
                     "action": p.get("action"),
-                    "actionLabel": _ACTION_LABEL.get(str(p.get("action"))) if p.get("action") else None,
+                    "actionLabel": (
+                        "Reply needed" if p.get("action") == "review_reply" and not p.get("drafted")
+                        else _ACTION_LABEL.get(str(p.get("action"))) if p.get("action") else None
+                    ),
+                    "drafted": bool(p.get("drafted")),
                     "turn": p.get("turn"),
                     "since": p.get("since"),
                     "next": p.get("next"),

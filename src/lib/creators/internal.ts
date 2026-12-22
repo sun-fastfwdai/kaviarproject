@@ -55,6 +55,7 @@ function personRow(p: BoardPerson, email: string | null, since: string | null) {
     email,
     status: p.funnel,
     action: p.action,
+    drafted: p.drafted,
     turn: turnOf(p.funnel, p.action),
     since,
     next: p.next,
