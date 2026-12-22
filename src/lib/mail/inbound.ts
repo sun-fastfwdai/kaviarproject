@@ -259,8 +259,12 @@ export async function catchUpMailboxes(): Promise<{ read: number; failed: number
     const [t] = await db.select({ seen: sql<string | null>`max(${T.lastCheckedAt})`, n: sql<number>`count(*)::int` }).from(T).where(eq(T.emailConnectionId, box.id));
     if (!t?.n || (t.seen && now.getTime() - new Date(t.seen).getTime() < CATCH_UP_MS)) continue;
     try {
-      if (box.history) await applyGmailHistory(box.id, box.history);
-      else await syncMailbox(box.id, { lookback: true });
+      // Read only the campaign threads we already know. A history cursor that
+      // fell behind can name the whole inbox, and that burns the Gmail quota
+      // before the reply on our thread is fetched.
+      const known = await db.select({ gmailThreadId: T.gmailThreadId }).from(T).where(eq(T.emailConnectionId, box.id));
+      const onlyThreadIds = known.map((row) => row.gmailThreadId).filter((id): id is string => Boolean(id));
+      if (onlyThreadIds.length) await syncMailbox(box.id, { onlyThreadIds });
       await db.update(T).set({ lastCheckedAt: now }).where(eq(T.emailConnectionId, box.id));
       read += 1;
     } catch (error) {

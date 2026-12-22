@@ -105,7 +105,7 @@ jobs:
           # builder, start command, and health check before this upload.
           python3 scripts/pin-agent-railway.py "$service" "$env_name" || {
             echo "Could not pin the Railway service config. Deploying anyway."
-            railway logs -s "$service" -e "$env_name" -n 40 || true
+            railway logs -s "$service" --lines 40 || true
           }
           # Variable changes do not count as a watched-file change, so Railway
           # skips the upload and leaves the old container up. A fresh file under
