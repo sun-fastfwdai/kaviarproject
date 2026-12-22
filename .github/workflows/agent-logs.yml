@@ -1,0 +1,34 @@
+name: Agent logs
+
+# Read the current Railway agent logs without redeploying.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which agent to read
+        type: choice
+        options: [develop, production]
+        default: develop
+
+permissions:
+  contents: read
+
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli@latest
+
+      - name: Print the current agent logs
+        env:
+          RAILWAY_API_TOKEN: ${{ inputs.environment == 'production' && secrets.RAILWAY_API_TOKEN_PRODUCTION || secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+          RAILWAY_SERVICE: ${{ secrets.RAILWAY_SERVICE }}
+        run: |
+          set -euo pipefail
+          test -n "$RAILWAY_API_TOKEN" || { echo "RAILWAY_API_TOKEN is empty"; exit 1; }
+          test -n "$RAILWAY_PROJECT_ID" || { echo "RAILWAY_PROJECT_ID is empty"; exit 1; }
+          export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
+          service="${RAILWAY_SERVICE:-agent-service}"
+          railway logs --deployment -s "$service" -e "${{ inputs.environment }}" --lines 200
