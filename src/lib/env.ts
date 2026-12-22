@@ -18,7 +18,7 @@ export const env = {
     const app = (read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "");
     try {
       const host = new URL(app).hostname;
-      if (host === "localhost" || host.endsWith(".vercel.app")) return "https://kaviarproject.com";
+      if (host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1" || host.endsWith(".vercel.app")) return "https://kaviarproject.com";
     } catch { /* keep the configured app URL */ }
     return app;
   },

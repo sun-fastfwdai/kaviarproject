@@ -1,5 +1,5 @@
 /** Outreach mail has to arrive as a readable letter, not as the raw MIME source. */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildGmailRaw } from "@/lib/mail/mime";
 
 function decode(raw: string) {
@@ -19,13 +19,20 @@ function plainText(body: string) {
 }
 
 describe("outreach stop links", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
   it("does not put a vercel.app host in the unsubscribe link", async () => {
-    process.env.APP_URL = "https://kaviarproject-git-dev-sun-fastfwdais-projects.vercel.app";
-    process.env.SESSION_SECRET = "a-session-secret-for-tests-only-0123456789";
+    vi.stubEnv("APP_URL", "https://kaviarproject-git-dev-sun-fastfwdais-projects.vercel.app");
+    vi.stubEnv("SESSION_SECRET", "a-session-secret-for-tests-only-0123456789");
     const { stopPageUrl, stopPostUrl } = await import("@/lib/mail/optout");
     expect(stopPageUrl("person")).toMatch(/^https:\/\/kaviarproject\.com\/u\//);
     expect(stopPostUrl("person")).toMatch(/^https:\/\/kaviarproject\.com\/api\/u\//);
     expect(stopPageUrl("person")).not.toContain("vercel.app");
+  });
+  it("does not put localhost in the unsubscribe link", async () => {
+    vi.stubEnv("APP_URL", "http://localhost:3000");
+    vi.stubEnv("SESSION_SECRET", "a-session-secret-for-tests-only-0123456789");
+    const { stopPageUrl } = await import("@/lib/mail/optout");
+    expect(stopPageUrl("person")).toMatch(/^https:\/\/kaviarproject\.com\/u\//);
   });
 });
 
