@@ -10,7 +10,7 @@ import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
 import { campaignChat } from "@/lib/creators/actor";
 import { prepareFirstTouches } from "@/lib/creators/launch-mail";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
-import type { StageKey } from "../funnel";
+import { stageKey, type StageKey } from "../stage";
 
 const STAGES = ["sent", "replied", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
 
@@ -52,12 +52,13 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const asked = sp.tab === "brief" ? "overview" : sp.tab === "agreements" ? "campaign" : sp.tab;
   const allowed = launched ? ["ops", "people", "campaign", "creator", "content", "performance"] : ["overview", "people", "campaign", "creator"];
   const tab = (allowed.includes(String(asked)) ? asked : launched ? "ops" : "overview") as CampaignTab;
-  const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : "sent";
   const waiting = new Set(replies.map((r) => r.id));
   const roster: PersonCard[] = board.people.map((person) => ({
     id: person.id, name: person.name, handle: person.handle, followers: person.followers, fee: person.fee, status: person.status, tone: person.tone,
-    waiting: waiting.has(person.id) || person.action === "review_reply", funnel: person.funnel, sentence: person.sentence, action: person.action, next: person.next, inbounds: person.inbounds, address: person.address, queued: person.queued,
+    waiting: !person.replyQueued && (waiting.has(person.id) || person.action === "review_reply"), funnel: person.funnel, sentence: person.sentence, action: person.action, next: person.next, inbounds: person.inbounds, address: person.address, queued: person.queued, replyQueued: person.replyQueued, drafted: person.drafted,
   }));
+  const drafted = roster.find((person) => person.drafted && person.funnel === "not_contacted") ?? roster.find((person) => person.drafted);
+  const stage = (STAGES as readonly string[]).includes(String(sp.stage)) ? String(sp.stage) as StageKey : drafted ? stageKey(drafted, board.ships) : "sent";
   const lanes: Record<Lane, PersonCard[]> = { outreach: [], contract: [], seed: [], review: [] };
   let declined = 0;
   for (const person of board.people) {
@@ -110,6 +111,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         open={open}
         drafts={board.drafts}
         queued={board.queued}
+        replyQueued={board.replyQueued}
         applicants={board.applicants}
         agentOn={board.agentOn}
         stage={stage}

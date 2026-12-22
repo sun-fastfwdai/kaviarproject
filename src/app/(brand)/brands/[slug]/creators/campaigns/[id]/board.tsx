@@ -23,9 +23,9 @@ export type CampaignTab = "overview" | "people" | "ops" | "campaign" | "creator"
 export type Lane = "outreach" | "contract" | "seed" | "review";
 export type PersonCard = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue"; waiting?: boolean;
-  funnel: Funnel; sentence: string; action: string | null; next: string; inbounds: number; address: string | null; queued?: boolean;
+  funnel: Funnel; sentence: string; action: string | null; next: string; inbounds: number; address: string | null; queued?: boolean; replyQueued?: boolean; drafted?: boolean;
 };
-export type DraftCard = { id: string; personId: string; name: string; handle: string; group: string; subject: string; preview: string };
+export type DraftCard = { id: string; personId: string; name: string; handle: string; group: string; intent: string; subject: string; preview: string };
 export type WaitingReply = { id: string; name: string; handle: string; preview: string };
 export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
@@ -46,7 +46,7 @@ export function CampaignBoard(p: {
   uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[];
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
-  drafts: DraftCard[]; queued: number; stage: StageKey; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
+  drafts: DraftCard[]; queued: number; replyQueued: number; stage: StageKey; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
   form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog" | "brand"> | null;
   products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
@@ -56,6 +56,7 @@ export function CampaignBoard(p: {
 }) {
   const router = useRouter();
   const [reviewing, setReviewing] = useState(false);
+  const [reviewFirst, setReviewFirst] = useState<string | null>(null);
   const go = (tab: CampaignTab) => router.push(`/brands/${p.slug}/creators/campaigns/${p.id}?tab=${tab}`);
   const people = Object.values(p.lanes).reduce((n, xs) => n + xs.length, 0);
   const base = `/brands/${p.slug}/creators`;
@@ -103,17 +104,20 @@ export function CampaignBoard(p: {
               <div key={label} className="row between g12" style={{ padding: "12px 14px", borderTop: i ? "1px solid var(--line)" : undefined }}>
                 <span className="col g2 fill" style={{ minWidth: 0 }}><span className="sm w5">{label}</span><span className="xs i3 ell">{detail}</span></span>
                 {label === "First email"
-                  ? <button type="button" className="btn quiet sm" disabled={!firstEmailDone} onClick={() => setReviewing(true)}>Read</button>
+                  ? <button type="button" className="btn quiet sm" disabled={!firstEmailDone} onClick={() => { setReviewFirst(p.drafts[0]?.id ?? null); setReviewing(true); }}>Approve</button>
                   : <button type="button" className="btn quiet sm" onClick={() => go(tab)}>Open</button>}
               </div>
             ))}
-            {!launched && p.drafts[0] && (
-              <div className="col g6" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)" }}>
-                <span className="xs i3">First email · {p.drafts[0].name}</span>
-                <span className="sm w5">{p.drafts[0].subject}</span>
-                <span className="xs i3">{p.drafts[0].preview}</span>
+            {!launched && p.drafts.map((draft) => (
+              <div key={draft.id} className="row between g12" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)", alignItems: "center" }}>
+                <span className="col g2 fill" style={{ minWidth: 0 }}>
+                  <span className="xs i3">First email · {draft.name}</span>
+                  <span className="sm w5 ell">{draft.subject}</span>
+                  <span className="xs i3 ell">{draft.preview}</span>
+                </span>
+                <button type="button" className="btn sm" onClick={() => { setReviewFirst(draft.id); setReviewing(true); }}>Approve</button>
               </div>
-            )}
+            ))}
             <div className="row between g12" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)" }}>
               <span className="xs i3">{p.status === "live" ? "Live" : ready ? "Ready" : "Not ready"}</span>
               <LaunchBar slug={p.slug} id={p.id} live={p.status === "live"} missing={[planDone ? "" : "plan", briefDone ? "" : "brief", agreementsDone ? "" : "usage rights", creatorBriefDone ? "" : "creator brief", creatorsDone ? "" : "creators", firstEmailDone ? "" : "first email"].filter(Boolean)} />
@@ -149,7 +153,7 @@ export function CampaignBoard(p: {
         )}
 
         {p.tab === "ops" && launched && (
-          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} queued={p.queued} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} queued={p.queued} replyQueued={p.replyQueued} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
         )}
 
         {p.tab === "campaign" && (
@@ -191,7 +195,7 @@ export function CampaignBoard(p: {
           <CampaignChat key={p.id} campaignId={p.id} lines={p.chat} ask={p.ask} />
         </div>
       )}
-      {!launched && reviewing && <ReviewModal slug={p.slug} items={p.drafts} first={p.drafts[0]?.id ?? null} onClose={() => setReviewing(false)} />}
+      {!launched && reviewing && <ReviewModal slug={p.slug} items={p.drafts} first={reviewFirst} onClose={() => { setReviewing(false); setReviewFirst(null); }} />}
     </div>
   );
 }

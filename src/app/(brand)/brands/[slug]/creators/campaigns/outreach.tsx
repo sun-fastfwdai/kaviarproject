@@ -7,7 +7,7 @@ import type { GateRow } from "@/lib/creators/gate";
 import type { Applicant } from "@/lib/creators/kay";
 import { applicantAction, approveDraftAction, discardDraftAction, gateAction, readDraftAction, setAgentAction, tickGateAction } from "../actions";
 
-export type ReviewItem = { id: string; personId: string; name: string; handle: string };
+export type ReviewItem = { id: string; personId: string; name: string; handle: string; subject?: string; preview?: string; intent?: string };
 
 /** Above the funnel: whether the agent writes, the emails waiting for a person, and the launch check. */
 export function OpsBar({ slug, id, agentOn, drafts, onReview }: { slug: string; id: string; agentOn: boolean; drafts: number; onReview: () => void }) {
@@ -62,10 +62,10 @@ export function ReviewModal({ slug, items, first, onClose }: { slug: string; ite
           <button type="button" className="btn quiet" disabled={busy || !ready} onClick={() => settle("discarded")}>Discard</button>
           {left > 1 && <button type="button" className="btn quiet" disabled={busy} onClick={() => next(done)}>Skip</button>}
           <span className="fill" />
-          <button type="button" className="btn dark" disabled={busy || !ready || !mail.subject.trim() || !mail.body.trim()} onClick={() => settle("approved")}>{busy ? "Saving…" : "Approve and send"}</button>
+          <button type="button" className="btn dark" disabled={busy || !ready || !mail.subject.trim() || !mail.body.trim()} onClick={() => settle("approved")}>{busy ? "Saving…" : "Approve"}</button>
         </>
       ) : <><span className="fill" />{gone && left > 0 ? <button type="button" className="btn dark" onClick={() => next(done)}>Next</button> : <button type="button" className="btn dark" onClick={close}>Close</button>}</>}>
-      {!now ? <span className="sm i2">{approved ? `${approved} approved. They go out within 10 minutes.` : "Nothing was sent."}</span>
+      {!now ? <span className="sm i2">{approved ? `${approved} approved. First emails wait in the first-touch queue. Replies wait in the reply queue.` : "Nothing was sent."}</span>
         : gone ? <span className="sm i2">This email is no longer waiting.</span>
         : !ready ? <div className="col g12" aria-busy="true"><div className="skel" style={{ height: 38 }} /><div className="skel" style={{ height: 240 }} /></div>
         : (

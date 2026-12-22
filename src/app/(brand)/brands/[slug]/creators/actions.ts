@@ -424,7 +424,7 @@ export async function markPaidAction(slug: string, personId: string): Promise<{ 
   return r;
 }
 
-/** Queue a reply to a creator on this brand. It leaves from the mailbox that already writes them. */
+/** Save a reply draft for a creator on this brand. Approval puts it on the reply queue. */
 export async function replyToCreator(slug: string, campaignInfluencerId: string, subject: string, body: string): Promise<{ ok: true } | { error: string }> {
   const { me, brand } = await ctx(slug);
   const r = await queueCampaignReply(brand.id, me.id, campaignInfluencerId, subject, body);

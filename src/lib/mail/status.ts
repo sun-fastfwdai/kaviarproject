@@ -122,6 +122,8 @@ export async function mailStatus(): Promise<MailStatus> {
     select
       (select count(*)::int from outreach_drafts where status = 'pending_approval') as drafts,
       (select count(*)::int from outreach_send_jobs where status = 'queued') as send_queued,
+      (select count(*)::int from outreach_send_jobs where status = 'queued' and kind = 'first_touch') as first_queued,
+      (select count(*)::int from outreach_send_jobs where status = 'queued' and kind = 'reply') as reply_queued,
       (select count(*)::int from outreach_send_jobs where status = 'failed') as send_failed,
       (select count(*)::int from outreach_inbound_jobs where status = 'queued') as inbound_queued,
       (select count(*)::int from outreach_inbound_jobs where status = 'failed') as inbound_failed,
@@ -182,6 +184,8 @@ export async function mailStatus(): Promise<MailStatus> {
     pipeline: [
       { key: "drafts", label: "Drafts waiting", value: counts.drafts ?? 0 },
       { key: "send_queued", label: "Send queued", value: counts.send_queued ?? 0 },
+      { key: "first_queued", label: "First emails queued", value: counts.first_queued ?? 0 },
+      { key: "reply_queued", label: "Replies queued", value: counts.reply_queued ?? 0 },
       { key: "send_failed", label: "Send failed", value: counts.send_failed ?? 0 },
       { key: "inbound_queued", label: "Inbound queued", value: counts.inbound_queued ?? 0 },
       { key: "inbound_failed", label: "Inbound failed", value: counts.inbound_failed ?? 0 },

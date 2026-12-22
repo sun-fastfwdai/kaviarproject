@@ -100,7 +100,7 @@ export async function creatorIdsOnCampaign(campaignId: string): Promise<string[]
   return people.map((p) => p.id);
 }
 
-/** Live only after the form, the creator brief, the first emails, and at least one creator are in place. Launch starts those emails. */
+/** Live only after the form, the creator brief, the first emails, and at least one creator are in place. Launch queues those emails. */
 export async function launchKayCampaign(brandId: string, campaignId: string, memberId: string): Promise<{ ok: true } | { error: string }> {
   const [row] = await db.select({ id: C.id, ready: B.ready, briefId: B.studioBriefId, productInfo: B.productInfo, budget: B.budget, compensation: B.compensation, agreements: C.agreements }).from(C).leftJoin(B, eq(B.campaignId, C.id)).where(and(eq(C.id, campaignId), eq(C.brandId, brandId))).limit(1);
   if (!row) return { error: "That campaign isn’t on this brand." };
@@ -146,20 +146,26 @@ export type BoardPerson = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue";
   lane: "outreach" | "contract" | "seed" | "review" | null;
   funnel: Funnel; detail: StatusDetail | null; sentence: string; action: ActionKind | null; rowLabel: string; next: string; inbounds: number;
-  /** Approved and waiting for the send queue. The mail has not left yet. */
+  /** Approved first email waiting for the first-touch queue. The mail has not left yet. */
   queued: boolean;
+  /** Approved reply waiting for the reply queue. The mail has not left yet. */
+  replyQueued: boolean;
+  /** A draft is waiting for a person to approve it. */
+  drafted: boolean;
   /** Where their product goes, for the person shipping it. */
   address: string | null;
 };
 /** Someone who applied through the open form and is waiting for a yes or no. */
 export type Applicant = { id: string; name: string; handle: string; email: string; at: string | null; timelineOk: boolean | null; note: string | null };
-export type BoardDraft = { id: string; personId: string; name: string; handle: string; group: string; subject: string; preview: string };
+export type BoardDraft = { id: string; personId: string; name: string; handle: string; group: string; intent: string; subject: string; preview: string };
 export type KayBoard = {
   id: string; title: string; stage: string; product: string | null; goal: string; offer: string; due: string | null; fee: number | null; budget: number | null; ships: boolean;
   people: BoardPerson[];
   drafts: BoardDraft[];
   /** First emails approved and waiting to leave. */
   queued: number;
+  /** Replies approved and waiting to leave. */
+  replyQueued: number;
   applicants: Applicant[];
   /** Whether the agent may write drafts here. It never sends either way. */
   agentOn: boolean;
@@ -213,10 +219,11 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   }).from(M).innerJoin(Thread, eq(Thread.id, M.threadId)).where(and(inArray(Thread.campaignInfluencerId, ids), inArray(M.direction, ["inbound", "outbound"]))).orderBy(asc(M.receivedAt)) : [];
   const drafts = await db.select({
     id: Draft.id, personId: Draft.campaignInfluencerId, group: Draft.uiGroup, subject: Draft.subject, body: Draft.body,
-    mode: Draft.threadMode, at: Draft.createdAt, focus: Draft.focusKeys, status: Draft.status,
+    mode: Draft.threadMode, at: Draft.createdAt, focus: Draft.focusKeys, status: Draft.status, intent: Draft.intent,
   }).from(Draft).where(and(eq(Draft.campaignId, id), inArray(Draft.status, ["pending_approval", "queued"])));
   const waiting = drafts.filter((d) => d.status === "pending_approval");
-  const queuedOf = new Set(drafts.filter((d) => d.status === "queued" && d.group === "first_touch").map((d) => d.personId));
+  const queuedOf = new Set(drafts.filter((d) => d.status === "queued" && d.intent === "first_touch").map((d) => d.personId));
+  const replyQueuedOf = new Set(drafts.filter((d) => d.status === "queued" && d.intent === "reply").map((d) => d.personId));
   const today = new Date().toISOString().slice(0, 10);
   const postsOf = new Map<string, { status: string; overdue: boolean; deadline: string | null }[]>();
   for (const post of posts) {
@@ -256,20 +263,29 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
         ships,
       });
       const queued = queuedOf.has(p.id) && ops.funnel === "not_contacted";
+      const replyQueued = replyQueuedOf.has(p.id);
+      const drafted = Boolean(pending);
+      const held = queued || replyQueued;
       return ahead({
         id: p.id, name: p.name || p.handle, handle: `@${p.handle}`, followers: followers(p.followers), fee: usd(fee),
-        status: queued ? "Queued" : ops.rowLabel, tone: queued ? "amber" : toneOf(ops.funnel, ops.action), lane: laneOf(ops.funnel),
-        funnel: ops.funnel, detail: ops.detail, sentence: queued ? "Queued · waiting to send" : ops.sentence, action: queued ? null : ops.action, rowLabel: queued ? "Queued" : ops.rowLabel, next: queued ? "Waiting — this first email is queued to send." : ops.next,
+        status: drafted ? (pending?.intent === "first_touch" ? "Approve send" : "Review email") : held ? "Queued" : ops.rowLabel,
+        tone: drafted || held ? "amber" : toneOf(ops.funnel, ops.action), lane: laneOf(ops.funnel),
+        funnel: ops.funnel, detail: ops.detail,
+        sentence: drafted ? (pending?.intent === "first_touch" ? "First email drafted · waiting for approval" : "Reply drafted · waiting for approval") : queued ? "Queued · waiting to send" : replyQueued ? "Queued · reply waiting to send" : ops.sentence,
+        action: drafted ? (pending?.intent === "first_touch" ? "send_outreach" : "review_reply") : held ? null : ops.action,
+        rowLabel: drafted ? (pending?.intent === "first_touch" ? "Approve send" : "Review email") : held ? "Queued" : ops.rowLabel,
+        next: drafted ? "Your turn — review this email and decide whether to send it." : queued ? "Waiting — this first email is queued to send." : replyQueued ? "Waiting — this reply is queued to send." : ops.next,
         inbounds: (mailOf.get(p.id) ?? []).filter((m) => m.direction === "inbound").length,
-        queued, address: (p.address as { line?: string } | null)?.line?.trim() || null,
+        queued, replyQueued, drafted, address: (p.address as { line?: string } | null)?.line?.trim() || null,
       }, sideOf.get(mailOfPerson(p.email)));
     }),
     applicants: applied.map((a) => ({ id: a.id, name: a.name || a.handle, handle: `@${a.handle}`, email: a.email ?? "", at: a.at?.toISOString() ?? null, timelineOk: a.timelineOk, note: a.note })),
     agentOn: row.agentOn,
     queued: queuedOf.size,
+    replyQueued: replyQueuedOf.size,
     drafts: waiting.map((d) => {
       const who = named.get(d.personId);
-      return { id: d.id, personId: d.personId, name: who?.name || who?.handle || "Creator", handle: who ? `@${who.handle}` : "", group: d.group, subject: d.subject, preview: d.body.replace(/\s+/g, " ").trim().slice(0, 140) };
+      return { id: d.id, personId: d.personId, name: who?.name || who?.handle || "Creator", handle: who ? `@${who.handle}` : "", group: d.group, intent: d.intent, subject: d.subject, preview: d.body.replace(/\s+/g, " ").trim().slice(0, 140) };
     }),
     brief: studio?.brief ?? null,
     uploads: studio?.uploads ?? [],
@@ -288,6 +304,7 @@ function ahead(p: BoardPerson, side: BoardPerson | undefined): BoardPerson {
   if (!side || p.funnel === "closed") return p;
   const saidNo = side.funnel === "closed" && FAR[p.funnel] < FAR.accepted; // turned the brief down in their portal
   if (!saidNo && (FAR[side.funnel] < FAR.accepted || FAR[side.funnel] <= FAR[p.funnel])) return p;
+  if (p.drafted && p.funnel !== "not_contacted") return { ...p, funnel: side.funnel, lane: side.lane };
   const action = p.action === "review_reply" ? p.action : null;
   return { ...p, funnel: side.funnel, status: side.status, tone: side.tone, lane: side.lane, sentence: `${side.status} in their portal`, action, next: action ? p.next : "" };
 }
@@ -321,7 +338,7 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
       return {
         id: s.id, email: s.email.trim().toLowerCase(), address: null, name: s.name, handle: top ? `@${top.handle}` : s.email, followers: top?.followers != null ? followers(top.followers) : "—", fee: usd(s.fee ?? terms.fee),
         status: SEND[s.status].label, tone: SEND[s.status].tone, lane: laneOf(s.status, Boolean(s.agreement), s.shipping?.status === "delivered"),
-        funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0, queued: false,
+        funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0, queued: false, replyQueued: false, drafted: false,
       };
     }),
     uploads: latest.map((u) => ({

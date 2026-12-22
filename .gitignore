@@ -43,6 +43,9 @@ next-env.d.ts
 # local Gmail stand-in
 .local/
 
+# supabase CLI scratch
+/supabase/.temp/
+
 # python
 __pycache__/
 *.py[cod]

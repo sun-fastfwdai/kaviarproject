@@ -1,0 +1,94 @@
+name: Drain mail queues
+
+# Vercel Cron only ticks production. Preview never receives those runs, so the
+# first-touch queue and the reply queue sit until something calls /api/cron/mail.
+# This workflow is that caller, once for preview and once for production.
+#
+#   preview     → VERCEL_PREVIEW_DOMAIN
+#   production  → VERCEL_PRODUCTION_DOMAIN, or kaviarproject.vercel.app
+#
+# Preview is behind Vercel Authentication. The automation bypass secret opens
+# that door; CRON_SECRET is what the mail route itself checks.
+#
+# Required repo secrets:
+#   CRON_SECRET                         same value Vercel uses, or
+#   DEV_CRON_SECRET / PROD_CRON_SECRET  if the two environments diverge
+#   VERCEL_PREVIEW_DOMAIN
+#   VERCEL_PRODUCTION_DOMAIN            optional
+#   VERCEL_AUTOMATION_BYPASS_SECRET     preview only
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which queues to drain
+        type: choice
+        options: [both, preview, production]
+        default: both
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drain-mail-queues
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.event_name == 'schedule' || inputs.environment == 'both' || inputs.environment == 'preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Drain the preview queues
+        env:
+          DOMAIN: ${{ secrets.VERCEL_PREVIEW_DOMAIN }}
+          CRON_SECRET: ${{ secrets.DEV_CRON_SECRET || secrets.CRON_SECRET }}
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$DOMAIN" || { echo "VERCEL_PREVIEW_DOMAIN is empty"; exit 1; }
+          test -n "$CRON_SECRET" || { echo "DEV_CRON_SECRET and CRON_SECRET are empty"; exit 1; }
+          test -n "$BYPASS" || { echo "VERCEL_AUTOMATION_BYPASS_SECRET is empty"; exit 1; }
+          drain() {
+            local path="$1"
+            local code
+            code=$(curl -sS -o /tmp/cron-body.txt -w '%{http_code}' --max-time 280 \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              -H "x-vercel-protection-bypass: $BYPASS" \
+              "https://$DOMAIN$path")
+            echo "preview $path → $code"
+            cat /tmp/cron-body.txt
+            echo
+            test "$code" = "200"
+          }
+          drain /api/cron/mail
+          drain /api/cron/agent-tick
+
+  production:
+    if: github.event_name == 'schedule' || inputs.environment == 'both' || inputs.environment == 'production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Drain the production queues
+        env:
+          DOMAIN: ${{ secrets.VERCEL_PRODUCTION_DOMAIN }}
+          CRON_SECRET: ${{ secrets.PROD_CRON_SECRET || secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          domain="${DOMAIN:-kaviarproject.vercel.app}"
+          test -n "$CRON_SECRET" || { echo "PROD_CRON_SECRET and CRON_SECRET are empty"; exit 1; }
+          drain() {
+            local path="$1"
+            local code
+            code=$(curl -sS -o /tmp/cron-body.txt -w '%{http_code}' --max-time 280 \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              "https://$domain$path")
+            echo "production $path → $code"
+            cat /tmp/cron-body.txt
+            echo
+            test "$code" = "200"
+          }
+          drain /api/cron/mail
+          drain /api/cron/agent-tick

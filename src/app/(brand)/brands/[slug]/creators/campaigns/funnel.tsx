@@ -7,12 +7,12 @@ import type { Applicant } from "@/lib/creators/kay";
 import { OpsForms } from "./ops";
 import { Applicants, ReviewModal, type ReviewItem } from "./outreach";
 import { ReplyForm } from "./reply";
+import { STAGE_KEYS, stageCell, stageKey, type StageKey } from "./stage";
 
-export const STAGE_KEYS = ["sent", "replied", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
-export type StageKey = (typeof STAGE_KEYS)[number];
+export { STAGE_KEYS, stageKey, type StageKey };
 
 export type FunnelPerson = {
-  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null; queued?: boolean;
+  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null; queued?: boolean; replyQueued?: boolean; drafted?: boolean;
 };
 export type FunnelOpen = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
@@ -26,28 +26,12 @@ const COPY: Record<StageKey, { label: string; blurb: string }> = {
   posted: { label: "Posted", blurb: "A live post is in. Payment is the last step when money is due." },
 };
 
-export function stageKey(person: { funnel: Funnel; inbounds: number }, ships: boolean): StageKey {
-  const where = cell(person, ships);
-  return where === "closed" ? "sent" : where;
-}
-
-function cell(person: { funnel: Funnel; inbounds: number }, ships: boolean): StageKey | "closed" {
-  if (person.funnel === "closed") return "closed";
-  if (person.funnel === "posted" || person.funnel === "completed") return "posted";
-  if (ships && person.funnel === "delivered") return "delivered";
-  if (ships && person.funnel === "shipped") return "shipped";
-  if (person.funnel === "accepted") return "signed";
-  if (person.inbounds >= 2) return "negotiating";
-  if (person.inbounds >= 1) return "replied";
-  return "sent";
-}
-
 const fraction = (n: number, d: number) => (d > 0 ? `${n.toLocaleString("en-US")}/${d.toLocaleString("en-US")}` : "0");
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : null);
 
 /** The campaign funnel: open a card to see who is sitting in that stage. */
 export function CampaignFunnel(p: {
-  slug: string; id: string; ships: boolean; stage: StageKey; queued?: number;
+  slug: string; id: string; ships: boolean; stage: StageKey; queued?: number; replyQueued?: number;
   roster: FunnelPerson[]; drafts: ReviewItem[]; open: FunnelOpen | null; applicants: Applicant[];
   openReview?: boolean;
   onReviewClose?: () => void;
@@ -57,7 +41,7 @@ export function CampaignFunnel(p: {
   useEffect(() => { if (p.openReview && p.drafts.length) setReview({ first: null }); }, [p.openReview, p.drafts.length]);
   const order = STAGE_KEYS.filter((key) => p.ships || (key !== "shipped" && key !== "delivered"));
   const stage = order.includes(p.stage) ? p.stage : "sent";
-  const place = (person: FunnelPerson) => cell(person, p.ships);
+  const place = (person: FunnelPerson) => stageCell(person, p.ships);
   const atLeast = (key: StageKey) => {
     const from = order.indexOf(key);
     return p.roster.filter((person) => {
@@ -67,6 +51,7 @@ export function CampaignFunnel(p: {
   };
   const emailed = p.roster.filter((person) => person.funnel !== "not_contacted").length;
   const queued = p.queued ?? p.roster.filter((person) => person.queued).length;
+  const replyQueued = p.replyQueued ?? p.roster.filter((person) => person.replyQueued).length;
   const onList = p.roster.length;
   const reached = (key: StageKey) => (key === "sent" ? emailed : atLeast(key));
   const previous = (key: StageKey) => {
@@ -83,10 +68,11 @@ export function CampaignFunnel(p: {
     return share ? `${of} · ${share}` : of;
   };
   const sitting = (key: StageKey) => p.roster.filter((person) => (key === "sent" ? place(person) === "sent" || place(person) === "closed" : place(person) === key));
-  const yours = (key: StageKey) => sitting(key).filter((person) => person.action).length;
+  const yours = (key: StageKey) => sitting(key).filter((person) => person.drafted || person.action).length;
   const go = (key: StageKey) => router.push(`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${key}`);
   const here = sitting(stage);
-  const draftFor = new Map(p.drafts.map((draft) => [draft.personId, draft.id]));
+  const draftFor = new Map(p.drafts.map((draft) => [draft.personId, draft]));
+  const queuedReplies = p.roster.filter((person) => person.replyQueued);
   const groups = groupsFor(stage, here, p.roster);
   const openPerson = p.open ? p.roster.find((person) => person.id === p.open?.id) : null;
 
@@ -95,12 +81,17 @@ export function CampaignFunnel(p: {
       {review && <ReviewModal slug={p.slug} items={p.drafts} first={review.first} onClose={() => { setReview(null); p.onReviewClose?.(); }} />}
       <Applicants slug={p.slug} people={p.applicants} />
       <div style={{ overflowX: "auto" }}>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length + 1}, minmax(112px, 1fr))`, gap: 8, minWidth: (order.length + 1) * 120 }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length + 2}, minmax(112px, 1fr))`, gap: 8, minWidth: (order.length + 2) * 120 }}>
           <button type="button" onClick={() => go("sent")} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: "var(--line)", background: "#fff" }}>
-            <span className="xs i3">Queued</span>
+            <span className="xs i3">First emails</span>
             <span className="tnum" style={{ display: "block", fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{queued.toLocaleString("en-US")}</span>
-            <span className="xs i3">Approved / waiting to send</span>
+            <span className="xs i3">Queued / waiting to send</span>
           </button>
+          <div className="card" style={{ padding: "12px 14px", textAlign: "left", borderColor: "var(--line)", background: "#fff" }}>
+            <span className="xs i3">Replies</span>
+            <span className="tnum" style={{ display: "block", fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{replyQueued.toLocaleString("en-US")}</span>
+            <span className="xs i3">Queued / waiting to send</span>
+          </div>
           {order.map((key) => {
             const on = key === stage;
             const waiting = yours(key);
@@ -137,8 +128,29 @@ export function CampaignFunnel(p: {
               </div>
             ))}
           </div>
-          {openPerson?.action === "review_reply" && <ReplyForm slug={p.slug} personId={p.open.id} subject={p.open.subject} />}
+          {openPerson?.drafted && draftFor.get(openPerson.id) && (
+            <button type="button" className="btn sm" onClick={() => setReview({ first: draftFor.get(openPerson.id)!.id })}>Approve draft</button>
+          )}
+          {openPerson?.action === "review_reply" && !openPerson.drafted && <ReplyForm slug={p.slug} personId={p.open.id} subject={p.open.subject} />}
           <OpsForms slug={p.slug} personId={p.open.id} action={openPerson?.action ?? null} funnel={openPerson?.funnel ?? ""} address={openPerson?.address ?? null} />
+        </div>
+      )}
+      {queuedReplies.length > 0 && (
+        <div className="col g8">
+          <div className="row between">
+            <span className="sm w5">Queued replies</span>
+            <span className="xs i3 tnum">{queuedReplies.length}</span>
+          </div>
+          <span className="xs i3">Approved replies waiting to send.</span>
+          {queuedReplies.map((person) => (
+            <div key={person.id} className="row g12" style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
+              <span className="col fill" style={{ minWidth: 0 }}>
+                <span className="sm w5 ell">{person.name}</span>
+                <span className="xs i3 ell">{person.sentence}</span>
+              </span>
+              <Link className="sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stageKey(person, p.ships)}&reply=${person.id}`}>Open</Link>
+            </div>
+          ))}
         </div>
       )}
       {groups.map((group) => (
@@ -155,9 +167,9 @@ export function CampaignFunnel(p: {
               <div key={person.id} className="row g12" style={{ padding: "8px 0", borderBottom: "1px solid var(--line)", alignItems: "center" }}>
                 <span className="col fill" style={{ minWidth: 0 }}>
                   <span className="sm w5 ell">{person.name}</span>
-                  <span className="xs i3 ell">{draft ? person.next : person.sentence}</span>
+                  <span className="xs i3 ell">{draft ? `${draft.subject} · ${person.sentence}` : person.sentence}</span>
                 </span>
-                {draft && <button type="button" className="btn sm" onClick={() => setReview({ first: draft })}>Review email</button>}
+                {draft && <button type="button" className="btn sm" onClick={() => setReview({ first: draft.id })}>Approve</button>}
                 <Link className="sm" href={`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&stage=${stage}&reply=${person.id}`}>Open</Link>
               </div>
             );
@@ -171,23 +183,27 @@ export function CampaignFunnel(p: {
 function groupsFor(stage: StageKey, here: FunnelPerson[], roster: FunnelPerson[]): { title: string; note?: string; people: FunnelPerson[] }[] {
   if (stage === "sent") {
     const dropped = roster.filter((person) => person.funnel === "closed");
-    const turn = here.filter((person) => person.action && person.funnel !== "closed");
+    const drafted = here.filter((person) => person.drafted && person.funnel !== "closed");
+    const turn = here.filter((person) => person.action && !person.drafted && person.funnel !== "closed");
     const queued = here.filter((person) => person.queued && person.funnel !== "closed");
-    const notSent = here.filter((person) => person.funnel === "not_contacted" && !person.action && !person.queued);
-    const quiet = here.filter((person) => !person.action && person.funnel !== "not_contacted" && person.funnel !== "closed");
+    const notSent = here.filter((person) => person.funnel === "not_contacted" && !person.action && !person.queued && !person.drafted);
+    const quiet = here.filter((person) => !person.action && !person.drafted && person.funnel !== "not_contacted" && person.funnel !== "closed");
     return [
-      { title: "Your turn", note: "A first email is waiting for approval.", people: turn },
-      { title: "Queued", note: "Approved and waiting to send.", people: queued },
+      { title: "Drafted", note: "First emails waiting for approval.", people: drafted },
+      { title: "Your turn", note: "The next move is yours.", people: turn },
+      { title: "Queued", note: "Approved first emails waiting to send.", people: queued },
       { title: "Not sent yet", note: "No email has gone out.", people: notSent },
       { title: "No reply", note: "The mail went out. A missing reply is not a response.", people: quiet },
       { title: "Dropped", note: "Taken off the campaign.", people: dropped },
     ].filter((group) => group.people.length > 0);
   }
-  const turn = here.filter((person) => person.action);
-  const waiting = here.filter((person) => !person.action);
+  const drafted = here.filter((person) => person.drafted && !person.replyQueued);
+  const turn = here.filter((person) => person.action && !person.drafted && !person.replyQueued);
+  const waiting = here.filter((person) => !person.action && !person.drafted && !person.replyQueued);
   const waitingTitle = stage === "shipped" ? "In transit" : "Waiting";
   const waitingNote = stage === "shipped" ? "Waiting on delivery." : "The next move is theirs.";
   const out = [];
+  if (drafted.length) out.push({ title: "Drafted", note: "Reply emails waiting for approval.", people: drafted });
   if (turn.length) out.push({ title: stage === "signed" ? "Ready to ship" : "Your turn", note: "The next move is yours.", people: turn });
   if (waiting.length) out.push({ title: waitingTitle, note: waitingNote, people: waiting });
   return out.length ? out : [{ title: "Waiting", people: here }];

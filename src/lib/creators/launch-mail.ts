@@ -1,7 +1,6 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { drainMailQueue } from "../mail/queue";
 import { stageInstructedDraft } from "./composer";
 import { firstTouchHasForm } from "./form";
 import { record } from "./events";
@@ -98,16 +97,12 @@ export async function mailboxReady(brandId: string): Promise<boolean> {
   return Boolean(box);
 }
 
-/** Launch is the yes for the first emails. Approve the ones still waiting, then send what the brand's pace allows. */
+/** Launch is the yes for the first emails. Approve the ones still waiting and leave them queued. The mail worker sends them on the brand's pace. */
 export async function startLaunchMail(brandId: string, campaignId: string, memberId: string): Promise<void> {
   const waiting = await db.select({ id: D.id }).from(D).where(and(eq(D.campaignId, campaignId), eq(D.intent, "first_touch"), eq(D.status, "pending_approval")));
   for (const draft of waiting) {
     const approved = await approveDraft(brandId, memberId, draft.id);
     if ("error" in approved) console.error("[launch mail]", draft.id, approved.error);
-  }
-  for (let i = 0; i < 8; i += 1) {
-    const report = await drainMailQueue(campaignId);
-    if (report.firstTouch.sent === 0) break;
   }
 }
 

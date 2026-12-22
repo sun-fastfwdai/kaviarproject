@@ -1,14 +1,17 @@
 import "server-only";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { stripRe } from "./mime";
-import { enqueueOutreach } from "./queue";
+import { optedOut } from "./optout";
+import { record } from "../creators/events";
 
 const T = schema.emailThreads;
 const M = schema.emailMessages;
 const CI = schema.campaignInfluencers;
 const Camp = schema.kayCampaigns;
 const I = schema.influencers;
+const D = schema.outreachDrafts;
+const Deal = schema.campaignInfluencerDeals;
 
 export type WaitingReply = { id: string; name: string; handle: string; preview: string };
 export type CampaignLetter = { id: string; direction: "inbound" | "outbound"; body: string; at: string };
@@ -73,10 +76,29 @@ export async function campaignThread(brandId: string, campaignId: string, person
   };
 }
 
-/** Queue a reply on the mailbox that already writes this creator. It does not send in this request. */
+/** Save a reply as a draft. Approval puts it on the reply queue. Nothing leaves in this request. */
 export async function queueCampaignReply(brandId: string, memberId: string, campaignInfluencerId: string, subject: string, body: string): Promise<{ ok: true } | { error: string }> {
-  const [row] = await db.select({ brandId: Camp.brandId }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).where(eq(CI.id, campaignInfluencerId)).limit(1);
+  const text = subject.trim().slice(0, 200), words = body.trim().slice(0, 20_000);
+  if (!text || !words) return { error: "Add a subject and a message." };
+  const [row] = await db.select({
+    brandId: Camp.brandId, campaignId: CI.campaignId, email: I.email, agreement: Deal.agreementStatus,
+  }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(I, eq(I.id, CI.influencerId)).leftJoin(Deal, eq(Deal.campaignInfluencerId, CI.id)).where(eq(CI.id, campaignInfluencerId)).limit(1);
   if (!row || row.brandId !== brandId) return { error: "That creator is not on this campaign." };
-  const queued = await enqueueOutreach({ campaignInfluencerId, subject, body, intent: "reply", memberId });
-  return "error" in queued ? queued : { ok: true };
+  if (!row.email) return { error: "This creator has no email address." };
+  if (row.agreement === "unsubscribed" || row.agreement === "declined") return { error: "This creator is not taking mail." };
+  const off = await optedOut(row.email);
+  if (off) return { error: off === "bounced" ? "Mail to this address bounces." : "This creator asked us to stop." };
+  const [waiting] = await db.select({ id: D.id }).from(D).where(and(eq(D.campaignInfluencerId, campaignInfluencerId), inArray(D.status, ["pending_approval", "queued"]))).limit(1);
+  if (waiting) return { error: "A draft is already waiting for this creator." };
+  const [thread] = await db.select({ id: T.id }).from(T).where(eq(T.campaignInfluencerId, campaignInfluencerId)).limit(1);
+  const [sent] = thread
+    ? await db.select({ id: M.id }).from(M).where(and(eq(M.threadId, thread.id), eq(M.direction, "outbound"))).limit(1)
+    : [];
+  if (!sent) return { error: "The first email has not gone out yet." };
+  const [draft] = await db.insert(D).values({
+    campaignId: row.campaignId, campaignInfluencerId, intent: "reply", threadMode: "reply",
+    subject: text, body: words, status: "pending_approval", uiGroup: "general", priority: 1,
+  }).returning({ id: D.id });
+  if (draft) await record({ kind: "checked", key: `draft:${draft.id}`, person: campaignInfluencerId, campaignId: row.campaignId, meta: { drafted: true, by: memberId } });
+  return { ok: true };
 }

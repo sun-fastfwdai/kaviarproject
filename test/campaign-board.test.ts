@@ -49,6 +49,23 @@ describe("campaign board roster", () => {
     expect(await w.column(brand.id, camp.id, camp.people.dee)).toMatchObject({ funnel: "not_contacted" });
   });
 
+  it("keeps a first draft on the board so it can be approved before it is queued", async () => {
+    const brand = await w.brand("Drafted");
+    await w.mailbox("hello@drafted.example", [brand.id]);
+    const camp = await w.campaign(brand, {
+      live: false,
+      people: [{ handle: "kim", name: "Kim Holm", email: "kim@drafted.example" }],
+    });
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+    await prepareFirstTouches(camp.id);
+
+    const board = (await w.kay.getKayBoard(brand.id, camp.id))!;
+    expect(board.drafts).toHaveLength(1);
+    expect(board.drafts[0]).toMatchObject({ intent: "first_touch", personId: camp.people.kim });
+    expect(board.people[0]).toMatchObject({ drafted: true, funnel: "not_contacted", action: "send_outreach", queued: false });
+    expect(board.queued).toBe(0);
+  });
+
   it("counts an approved first email as queued until it leaves", async () => {
     const brand = await w.brand("Queued");
     await w.mailbox("hello@queued.example", [brand.id]);
@@ -121,6 +138,7 @@ describe("a mailbox that cannot send", () => {
     const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
     await prepareFirstTouches(camp.id);
     expect(await w.kay.launchKayCampaign(brand.id, camp.id, w.member.id)).toEqual({ ok: true });
+    await w.cron();
     expect(w.gmail.sends.filter((s) => s.to === "hal@pinned.example" || s.to === "ivy@pinned.example").every((s) => s.from === "open@pinned.example")).toBe(true);
     expect(w.gmail.sends.filter((s) => s.to === "ivy@pinned.example")).toHaveLength(1);
   });

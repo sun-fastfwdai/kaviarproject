@@ -27,6 +27,8 @@ export async function publishMailStatus(status: MailStatus): Promise<void> {
     watch_tone: card("watch")?.tone ?? "off",
     drafts: pipeline.drafts ?? 0,
     send_queued: pipeline.send_queued ?? 0,
+    first_queued: pipeline.first_queued ?? 0,
+    reply_queued: pipeline.reply_queued ?? 0,
     send_failed: pipeline.send_failed ?? 0,
     inbound_queued: pipeline.inbound_queued ?? 0,
     inbound_failed: pipeline.inbound_failed ?? 0,

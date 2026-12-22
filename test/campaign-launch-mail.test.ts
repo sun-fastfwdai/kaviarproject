@@ -10,7 +10,7 @@ beforeAll(async () => { w = await startWorld("launchmail"); }, 120_000);
 afterAll(async () => { await w?.stop(); });
 
 describe("first emails around launch", () => {
-  it("writes the first draft before launch, and launch starts the send", async () => {
+  it("writes the first draft before launch, and launch queues it without sending", async () => {
     const brand = await w.brand("Launchmail");
     await w.mailbox("hello@launchmail.example", [brand.id]);
     const camp = await w.campaign(brand, { live: false, people: [{ handle: "nia", name: "Nia Holm", email: "nia@launchmail.example" }] });
@@ -25,10 +25,17 @@ describe("first emails around launch", () => {
 
     const launched = await w.kay.launchKayCampaign(brand.id, camp.id, w.member.id);
     expect(launched).toEqual({ ok: true });
-    expect(w.gmail.sends.filter((s) => s.to === "nia@launchmail.example")).toHaveLength(1);
+    expect(w.gmail.sends.filter((s) => s.to === "nia@launchmail.example")).toHaveLength(0);
     expect(await w.waiting(camp.id)).toHaveLength(0);
+    const board = (await w.kay.getKayBoard(brand.id, camp.id))!;
+    expect(board.queued).toBe(1);
+    expect(board.people[0]).toMatchObject({ queued: true, funnel: "not_contacted", status: "Queued" });
     const [row] = await w.db.select({ stage: w.schema.kayCampaigns.stage }).from(w.schema.kayCampaigns).where(eq(w.schema.kayCampaigns.id, camp.id));
     expect(row?.stage).toBe("live");
+
+    await w.cron();
+    expect(w.gmail.sends.filter((s) => s.to === "nia@launchmail.example")).toHaveLength(1);
+    expect((await w.kay.getKayBoard(brand.id, camp.id))!.queued).toBe(0);
   });
 
   it("does not launch until a first draft is ready", async () => {

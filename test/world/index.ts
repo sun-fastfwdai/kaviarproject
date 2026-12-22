@@ -128,6 +128,11 @@ export async function startWorld(name: string) {
         await prepareFirstTouches(id);
         const live = await kay.launchKayCampaign(brand.id, id, member.id);
         if ("error" in live) throw new Error(live.error);
+        const { drainMailQueue } = await import("@/lib/mail/queue");
+        for (let i = 0; i < 8; i += 1) {
+          const report = await drainMailQueue(id);
+          if (report.firstTouch.sent === 0) break;
+        }
       }
       return { id, people, form: form.path, token: form.path.split("/").pop()!, briefId: brief.id };
     },

@@ -5,7 +5,7 @@ name: CI
 # branch's database beside these checks. It does not block the deploys.
 #
 # Kaviar locks with package-lock.json, so this is npm, not pnpm.
-# There is no Vercel queue check: mail leaves through /api/cron/mail.
+# Mail leaves through /api/cron/mail. GitHub Actions drains that queue for preview and production.
 
 on:
   push:

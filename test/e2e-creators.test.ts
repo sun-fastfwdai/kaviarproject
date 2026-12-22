@@ -55,6 +55,8 @@ describe("creators, from the long list to paid", () => {
     expect(await w.workflow.approveDraft(other.id, w.member.id, of("ben").id)).toHaveProperty("error"); // another brand can't
     expect(w.gmail.sends).toHaveLength(0); // approved, but the campaign is still a draft
     expect(await w.kay.launchKayCampaign(brand.id, camp.id, w.member.id)).toEqual({ ok: true });
+    expect(w.gmail.sends).toHaveLength(0);
+    await w.cron();
     expect(w.gmail.sends.map((s) => s.to).sort()).toEqual(WHO.map(mail));
     expect(sentTo("ana")[0].text).toContain("we loved your last video");
     expect(new Set(Object.values(await columns()))).toEqual(new Set(["awaiting_reply"]));
@@ -243,6 +245,7 @@ describe("the agent's switch", () => {
     expect(await w.waiting(c.id)).toHaveLength(1);
     w.claude.write = write;
     expect(await w.kay.launchKayCampaign(b.id, c.id, w.member.id)).toEqual({ ok: true });
+    await w.cron();
     w.gmail.answer("hub@blank-creator.example", "How long is the video?");
     await w.deliverPushes();
     w.claude.down = true;
