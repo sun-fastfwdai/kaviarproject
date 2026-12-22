@@ -56,7 +56,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const waiting = new Set(replies.map((r) => r.id));
   const roster: PersonCard[] = board.people.map((person) => ({
     id: person.id, name: person.name, handle: person.handle, followers: person.followers, fee: person.fee, status: person.status, tone: person.tone,
-    waiting: waiting.has(person.id) || person.action === "review_reply", funnel: person.funnel, sentence: person.sentence, action: person.action, next: person.next, inbounds: person.inbounds, address: person.address,
+    waiting: waiting.has(person.id) || person.action === "review_reply", funnel: person.funnel, sentence: person.sentence, action: person.action, next: person.next, inbounds: person.inbounds, address: person.address, queued: person.queued,
   }));
   const lanes: Record<Lane, PersonCard[]> = { outreach: [], contract: [], seed: [], review: [] };
   let declined = 0;
@@ -109,6 +109,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         replies={replies}
         open={open}
         drafts={board.drafts}
+        queued={board.queued}
         applicants={board.applicants}
         agentOn={board.agentOn}
         stage={stage}

@@ -17,16 +17,20 @@ async function brandId(slug: string): Promise<string | null> {
   return b?.id ?? null;
 }
 
-export async function saveMailLimits(form: FormData): Promise<void> {
+export async function saveMailLimits(form: FormData): Promise<{ ok: true } | { error: string }> {
   await requireTeam();
   const slug = String(form.get("slug") ?? "");
   const id = await brandId(slug);
   const daily = whole(form.get("daily"), DAILY_MIN, DAILY_MAX);
   const every = whole(form.get("every"), EVERY_MIN, EVERY_MAX);
   const burst = whole(form.get("burst"), BURST_MIN, BURST_MAX);
-  if (!id || daily == null || every == null || burst == null) return;
+  if (!id) return { error: "That brand is no longer here." };
+  if (daily == null) return { error: "Per day must be a whole number from 1." };
+  if (burst == null) return { error: "Emails each window must be a whole number from 1 to 50." };
+  if (every == null) return { error: "Minutes between must be a whole number from 1 to 60." };
   await db.update(schema.brands).set({ dailySendLimit: daily, sendEveryMinutes: every, sendsPerBurst: burst }).where(eq(schema.brands.id, id));
   fresh(slug);
+  return { ok: true };
 }
 
 export async function assignMailbox(form: FormData): Promise<void> {

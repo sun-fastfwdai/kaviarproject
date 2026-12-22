@@ -6,12 +6,11 @@ import { Icon } from "@/components/icon";
 import { Select } from "@/components/select";
 import type { Funnel } from "@/lib/creators/status";
 import type { Applicant } from "@/lib/creators/kay";
-import { assignBriefAction, assignPoolCampaignAction, deleteCampaignAction, launchCampaignAction, searchPoolAction } from "../../actions";
+import { assignBriefAction, assignPoolCampaignAction, launchCampaignAction, searchPoolAction } from "../../actions";
 import { BriefForm } from "../brief-form";
 import { CampaignSetup } from "../setup";
 import { CampaignAgreements } from "../agreements";
 import { maskEmail, type AgreementSigner, type CampaignAgreement } from "@/lib/creators/types";
-import { NewCampaignButton } from "../new-button";
 import { CampaignFunnel, stageKey, type StageKey } from "../funnel";
 import { OpsBar } from "../outreach";
 import { CampaignPosts, type LivePost } from "./posts";
@@ -24,7 +23,7 @@ export type CampaignTab = "overview" | "people" | "ops" | "campaign" | "creator"
 export type Lane = "outreach" | "contract" | "seed" | "review";
 export type PersonCard = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue"; waiting?: boolean;
-  funnel: Funnel; sentence: string; action: string | null; next: string; inbounds: number; address: string | null;
+  funnel: Funnel; sentence: string; action: string | null; next: string; inbounds: number; address: string | null; queued?: boolean;
 };
 export type DraftCard = { id: string; personId: string; name: string; handle: string; group: string; subject: string; preview: string };
 export type WaitingReply = { id: string; name: string; handle: string; preview: string };
@@ -47,7 +46,7 @@ export function CampaignBoard(p: {
   uploads: { id: string; creator: string; name: string; label: string; status: "review" | "changes" | "approved"; mime: string }[];
   posts: LivePost[];
   replies: WaitingReply[]; open: OpenReply | null;
-  drafts: DraftCard[]; stage: StageKey; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
+  drafts: DraftCard[]; queued: number; stage: StageKey; roster: PersonCard[]; applicants: Applicant[]; agentOn: boolean;
   form: Omit<Parameters<typeof BriefForm>[0], "slug" | "campaignId" | "catalog" | "brand"> | null;
   products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
@@ -83,11 +82,7 @@ export function CampaignBoard(p: {
             <Select label="Campaign" variant="chip" size="sm" width={220} value={p.id} items={p.campaigns.map((c) => ({ value: c.id, label: c.title, sub: c.product ?? undefined }))} onChange={(id) => router.push(`/brands/${p.slug}/creators/campaigns/${id}?tab=${p.tab}`)} />
             <span className={`pill ${p.statusTone}`}>{p.status}</span>
           </span>
-          <span className="row g8" style={{ alignItems: "center" }}>
-            {launched && <OpsBar slug={p.slug} id={p.id} agentOn={p.agentOn} drafts={p.drafts.length} onReview={() => { setReviewing(true); if (p.tab !== "ops") go("ops"); }} />}
-            <DeleteCampaign slug={p.slug} id={p.id} name={p.title} />
-            <NewCampaignButton slug={p.slug} label="New" small />
-          </span>
+          {launched && <OpsBar slug={p.slug} id={p.id} agentOn={p.agentOn} drafts={p.drafts.length} onReview={() => { setReviewing(true); if (p.tab !== "ops") go("ops"); }} />}
         </div>
 
         <div className="tabs" role="tablist">
@@ -154,7 +149,7 @@ export function CampaignBoard(p: {
         )}
 
         {p.tab === "ops" && launched && (
-          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} queued={p.queued} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
         )}
 
         {p.tab === "campaign" && (
@@ -254,39 +249,6 @@ function ContentPile({ uploads, href }: { uploads: { id: string; creator: string
       )}
       <Link className="btn sm" href={href} style={{ alignSelf: "flex-start" }}>Content Library<Icon name="arrow-r" size={12} /></Link>
     </div>
-  );
-}
-
-function DeleteCampaign({ slug, id, name }: { slug: string; id: string; name: string }) {
-  const router = useRouter();
-  const [ask, setAsk] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, start] = useTransition();
-  const ready = typed.trim() === name.trim();
-  const close = () => { setAsk(false); setTyped(""); setErr(null); };
-  const remove = () => {
-    if (!ready) return;
-    start(async () => {
-      setErr(null);
-      const r = await deleteCampaignAction(slug, id, typed.trim());
-      if (r.error) { setErr(r.error); return; }
-      router.push(`/brands/${slug}/creators/campaigns`);
-    });
-  };
-  if (!ask) return <button type="button" className="btn sm" onClick={() => setAsk(true)}>Delete</button>;
-  return (
-    <span className="col g6" style={{ width: 220 }}>
-      <span className="xs i3">Type “{name}” to delete it.</span>
-      <input value={typed} autoFocus maxLength={80} placeholder="Campaign name" aria-label={`Type ${name} to delete`}
-        onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") remove(); }}
-        style={{ width: "100%", height: 28, border: "1px solid var(--line)", borderRadius: 8, padding: "0 8px", background: "transparent", font: "inherit", fontSize: 12, color: "inherit" }} />
-      <span className="row g6">
-        <button type="button" className="btn sm" disabled={!ready || busy} onClick={remove}>{busy ? "Deleting…" : "Delete"}</button>
-        <button type="button" className="btn quiet sm" disabled={busy} onClick={close}>Keep</button>
-      </span>
-      {err && <span className="xs" style={{ color: "var(--red)" }}>{err}</span>}
-    </span>
   );
 }
 

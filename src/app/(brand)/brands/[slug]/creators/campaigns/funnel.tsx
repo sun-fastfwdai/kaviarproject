@@ -12,7 +12,7 @@ export const STAGE_KEYS = ["sent", "replied", "negotiating", "signed", "shipped"
 export type StageKey = (typeof STAGE_KEYS)[number];
 
 export type FunnelPerson = {
-  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null;
+  id: string; name: string; handle: string; sentence: string; next: string; action: string | null; funnel: Funnel; inbounds: number; address: string | null; queued?: boolean;
 };
 export type FunnelOpen = { id: string; name: string; handle: string; subject: string; messages: { id: string; direction: "inbound" | "outbound"; body: string; at: string }[] };
 
@@ -47,7 +47,7 @@ const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` :
 
 /** The campaign funnel: open a card to see who is sitting in that stage. */
 export function CampaignFunnel(p: {
-  slug: string; id: string; ships: boolean; stage: StageKey;
+  slug: string; id: string; ships: boolean; stage: StageKey; queued?: number;
   roster: FunnelPerson[]; drafts: ReviewItem[]; open: FunnelOpen | null; applicants: Applicant[];
   openReview?: boolean;
   onReviewClose?: () => void;
@@ -66,6 +66,7 @@ export function CampaignFunnel(p: {
     }).length;
   };
   const emailed = p.roster.filter((person) => person.funnel !== "not_contacted").length;
+  const queued = p.queued ?? p.roster.filter((person) => person.queued).length;
   const onList = p.roster.length;
   const reached = (key: StageKey) => (key === "sent" ? emailed : atLeast(key));
   const previous = (key: StageKey) => {
@@ -94,7 +95,12 @@ export function CampaignFunnel(p: {
       {review && <ReviewModal slug={p.slug} items={p.drafts} first={review.first} onClose={() => { setReview(null); p.onReviewClose?.(); }} />}
       <Applicants slug={p.slug} people={p.applicants} />
       <div style={{ overflowX: "auto" }}>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length}, minmax(112px, 1fr))`, gap: 8, minWidth: order.length * 120 }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length + 1}, minmax(112px, 1fr))`, gap: 8, minWidth: (order.length + 1) * 120 }}>
+          <button type="button" onClick={() => go("sent")} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: "var(--line)", background: "#fff" }}>
+            <span className="xs i3">Queued</span>
+            <span className="tnum" style={{ display: "block", fontSize: 28, lineHeight: "34px", fontWeight: 500, letterSpacing: "-0.02em" }}>{queued.toLocaleString("en-US")}</span>
+            <span className="xs i3">Approved / waiting to send</span>
+          </button>
           {order.map((key) => {
             const on = key === stage;
             const waiting = yours(key);
@@ -166,10 +172,12 @@ function groupsFor(stage: StageKey, here: FunnelPerson[], roster: FunnelPerson[]
   if (stage === "sent") {
     const dropped = roster.filter((person) => person.funnel === "closed");
     const turn = here.filter((person) => person.action && person.funnel !== "closed");
-    const notSent = here.filter((person) => person.funnel === "not_contacted" && !person.action);
+    const queued = here.filter((person) => person.queued && person.funnel !== "closed");
+    const notSent = here.filter((person) => person.funnel === "not_contacted" && !person.action && !person.queued);
     const quiet = here.filter((person) => !person.action && person.funnel !== "not_contacted" && person.funnel !== "closed");
     return [
       { title: "Your turn", note: "A first email is waiting for approval.", people: turn },
+      { title: "Queued", note: "Approved and waiting to send.", people: queued },
       { title: "Not sent yet", note: "No email has gone out.", people: notSent },
       { title: "No reply", note: "The mail went out. A missing reply is not a response.", people: quiet },
       { title: "Dropped", note: "Taken off the campaign.", people: dropped },

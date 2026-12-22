@@ -49,6 +49,25 @@ describe("campaign board roster", () => {
     expect(await w.column(brand.id, camp.id, camp.people.dee)).toMatchObject({ funnel: "not_contacted" });
   });
 
+  it("counts an approved first email as queued until it leaves", async () => {
+    const brand = await w.brand("Queued");
+    await w.mailbox("hello@queued.example", [brand.id]);
+    const camp = await w.campaign(brand, {
+      live: false,
+      people: [{ handle: "jan", name: "Jan Holm", email: "jan@queued.example" }],
+    });
+    const { prepareFirstTouches } = await import("@/lib/creators/launch-mail");
+    await prepareFirstTouches(camp.id);
+    const [draft] = await w.waiting(camp.id);
+    expect(await w.workflow.approveDraft(brand.id, w.member.id, draft.id)).toEqual({ ok: true });
+
+    const board = (await w.kay.getKayBoard(brand.id, camp.id))!;
+    expect(board.queued).toBe(1);
+    expect(board.drafts).toHaveLength(0);
+    expect(board.people[0]).toMatchObject({ queued: true, funnel: "not_contacted", status: "Queued" });
+    expect(w.gmail.sends.filter((s) => s.to === "jan@queued.example")).toHaveLength(0);
+  });
+
   it("counts a creator as sent only after the campaign email left", async () => {
     const brand = await w.brand("Left");
     await w.mailbox("hello@left.example", [brand.id]);

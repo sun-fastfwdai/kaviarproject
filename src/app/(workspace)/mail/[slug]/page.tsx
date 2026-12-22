@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { requireTeam } from "@/lib/auth";
 import { getMailBrand, MAILBOX_DAILY_CAP } from "@/lib/mail/data";
 import { Bar } from "@/components/shell/parts";
-import { assignMailbox, saveMailLimits, unassignMailbox } from "../actions";
+import { assignMailbox, unassignMailbox } from "../actions";
+import { MailLimitsForm } from "./limits-form";
 
 export const metadata = { title: "Mail" };
 export const instant = false;
@@ -24,26 +25,7 @@ export default async function MailBrandPage({ params }: { params: Promise<{ slug
             <p className="lead">{brand.connected} connected · {MAILBOX_DAILY_CAP} a day per address · day resets at midnight, {brand.timezone}</p>
           </div>
 
-          <form action={saveMailLimits} className="card col g16" style={{ padding: 16 }}>
-            <input type="hidden" name="slug" value={brand.slug} />
-            <span className="sm w5">How many to send</span>
-            <div className="row g12" style={{ flexWrap: "wrap" }}>
-              <label className="col g6">
-                <span className="label">Per day</span>
-                <div className="input" style={{ width: 120 }}><input name="daily" type="number" min={1} defaultValue={brand.dailySendLimit} required /></div>
-              </label>
-              <label className="col g6">
-                <span className="label">Emails each window</span>
-                <div className="input" style={{ width: 120 }}><input name="burst" type="number" min={1} max={50} defaultValue={brand.sendsPerBurst} required /></div>
-              </label>
-              <label className="col g6">
-                <span className="label">Minutes between</span>
-                <div className="input" style={{ width: 120 }}><input name="every" type="number" min={1} max={60} defaultValue={brand.sendEveryMinutes} required /></div>
-              </label>
-            </div>
-            <span className="xs i3">First emails only. Replies don’t count toward the daily limit.</span>
-            <button type="submit" className="btn dark" style={{ alignSelf: "flex-start" }}>Save</button>
-          </form>
+          <MailLimitsForm slug={brand.slug} daily={brand.dailySendLimit} burst={brand.sendsPerBurst} every={brand.sendEveryMinutes} />
 
           <div className="card">
             <div className="row between" style={{ padding: "12px 16px", borderBottom: "1px solid var(--line)" }}>

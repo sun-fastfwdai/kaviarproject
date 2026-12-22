@@ -146,6 +146,8 @@ export type BoardPerson = {
   id: string; name: string; handle: string; followers: string; fee: string; status: string; tone: "" | "green" | "amber" | "red" | "blue";
   lane: "outreach" | "contract" | "seed" | "review" | null;
   funnel: Funnel; detail: StatusDetail | null; sentence: string; action: ActionKind | null; rowLabel: string; next: string; inbounds: number;
+  /** Approved and waiting for the send queue. The mail has not left yet. */
+  queued: boolean;
   /** Where their product goes, for the person shipping it. */
   address: string | null;
 };
@@ -156,6 +158,8 @@ export type KayBoard = {
   id: string; title: string; stage: string; product: string | null; goal: string; offer: string; due: string | null; fee: number | null; budget: number | null; ships: boolean;
   people: BoardPerson[];
   drafts: BoardDraft[];
+  /** First emails approved and waiting to leave. */
+  queued: number;
   applicants: Applicant[];
   /** Whether the agent may write drafts here. It never sends either way. */
   agentOn: boolean;
@@ -209,8 +213,10 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   }).from(M).innerJoin(Thread, eq(Thread.id, M.threadId)).where(and(inArray(Thread.campaignInfluencerId, ids), inArray(M.direction, ["inbound", "outbound"]))).orderBy(asc(M.receivedAt)) : [];
   const drafts = await db.select({
     id: Draft.id, personId: Draft.campaignInfluencerId, group: Draft.uiGroup, subject: Draft.subject, body: Draft.body,
-    mode: Draft.threadMode, at: Draft.createdAt, focus: Draft.focusKeys,
-  }).from(Draft).where(and(eq(Draft.campaignId, id), eq(Draft.status, "pending_approval")));
+    mode: Draft.threadMode, at: Draft.createdAt, focus: Draft.focusKeys, status: Draft.status,
+  }).from(Draft).where(and(eq(Draft.campaignId, id), inArray(Draft.status, ["pending_approval", "queued"])));
+  const waiting = drafts.filter((d) => d.status === "pending_approval");
+  const queuedOf = new Set(drafts.filter((d) => d.status === "queued" && d.group === "first_touch").map((d) => d.personId));
   const today = new Date().toISOString().slice(0, 10);
   const postsOf = new Map<string, { status: string; overdue: boolean; deadline: string | null }[]>();
   for (const post of posts) {
@@ -225,7 +231,7 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
     list.push({ direction: line.direction === "inbound" ? "inbound" : "outbound", at: line.at, body: line.body });
     mailOf.set(line.ci, list);
   }
-  const draftOf = new Map(drafts.map((d) => [d.personId, d]));
+  const draftOf = new Map(waiting.map((d) => [d.personId, d]));
   const pay = row.compensation as { fee?: number | null; offer?: string } | null;
   const time = row.timeline as { due?: string } | null;
   const fee = pay?.fee ?? null;
@@ -249,17 +255,19 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
         payment: p.payStatus ? { status: p.payStatus, amount: Number(p.payAmount ?? 0) } : null,
         ships,
       });
+      const queued = queuedOf.has(p.id) && ops.funnel === "not_contacted";
       return ahead({
         id: p.id, name: p.name || p.handle, handle: `@${p.handle}`, followers: followers(p.followers), fee: usd(fee),
-        status: ops.rowLabel, tone: toneOf(ops.funnel, ops.action), lane: laneOf(ops.funnel),
-        funnel: ops.funnel, detail: ops.detail, sentence: ops.sentence, action: ops.action, rowLabel: ops.rowLabel, next: ops.next,
+        status: queued ? "Queued" : ops.rowLabel, tone: queued ? "amber" : toneOf(ops.funnel, ops.action), lane: laneOf(ops.funnel),
+        funnel: ops.funnel, detail: ops.detail, sentence: queued ? "Queued · waiting to send" : ops.sentence, action: queued ? null : ops.action, rowLabel: queued ? "Queued" : ops.rowLabel, next: queued ? "Waiting — this first email is queued to send." : ops.next,
         inbounds: (mailOf.get(p.id) ?? []).filter((m) => m.direction === "inbound").length,
-        address: (p.address as { line?: string } | null)?.line?.trim() || null,
+        queued, address: (p.address as { line?: string } | null)?.line?.trim() || null,
       }, sideOf.get(mailOfPerson(p.email)));
     }),
     applicants: applied.map((a) => ({ id: a.id, name: a.name || a.handle, handle: `@${a.handle}`, email: a.email ?? "", at: a.at?.toISOString() ?? null, timelineOk: a.timelineOk, note: a.note })),
     agentOn: row.agentOn,
-    drafts: drafts.map((d) => {
+    queued: queuedOf.size,
+    drafts: waiting.map((d) => {
       const who = named.get(d.personId);
       return { id: d.id, personId: d.personId, name: who?.name || who?.handle || "Creator", handle: who ? `@${who.handle}` : "", group: d.group, subject: d.subject, preview: d.body.replace(/\s+/g, " ").trim().slice(0, 140) };
     }),
@@ -313,7 +321,7 @@ async function studioSide(brandId: string, briefId: string, usd: (n: number | nu
       return {
         id: s.id, email: s.email.trim().toLowerCase(), address: null, name: s.name, handle: top ? `@${top.handle}` : s.email, followers: top?.followers != null ? followers(top.followers) : "—", fee: usd(s.fee ?? terms.fee),
         status: SEND[s.status].label, tone: SEND[s.status].tone, lane: laneOf(s.status, Boolean(s.agreement), s.shipping?.status === "delivered"),
-        funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0,
+        funnel, detail: null, sentence: "", action: null, rowLabel: SEND[s.status].label, next: "", inbounds: 0, queued: false,
       };
     }),
     uploads: latest.map((u) => ({
