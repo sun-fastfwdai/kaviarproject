@@ -4,6 +4,10 @@ name: Inspect dev database
 # Prints host, user, and member emails only. Never prints the database URL or a password.
 
 on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/inspect-dev-db.yml
   workflow_dispatch:
 
 permissions:
