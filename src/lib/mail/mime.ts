@@ -124,3 +124,9 @@ export function isGmailRateLimit(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /quota exceeded|rateLimitExceeded|userRateLimitExceeded|queries per minute|too many requests/i.test(message);
 }
+
+/** This Google account can sign in, but Gmail itself is not available to send. */
+export function isGmailMailDisabled(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /mail service not enabled/i.test(message);
+}

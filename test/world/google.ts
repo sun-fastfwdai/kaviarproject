@@ -16,6 +16,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 export class FakeGmail {
   boxes = new Map<string, Box>();
   dead = new Set<string>();
+  /** Mailboxes whose Gmail send answers Mail service not enabled. */
+  disabled = new Set<string>();
   /** What Pub/Sub would have pushed, in order. */
   notices: Notice[] = [];
   sends: { from: string; to: string; subject: string; text: string; headers: Record<string, string>; threadId: string; id: string }[] = [];
@@ -93,6 +95,7 @@ export class FakeGmail {
     if (!box) return json({ error: { code: 401, message: "Invalid Credentials" } }, 401);
     const path = url.pathname.replace("/gmail/v1/users/me", "");
     if (path === "/messages/send") {
+      if (this.disabled.has(box.email)) return json({ error: { code: 400, message: "Mail service not enabled", errors: [{ message: "Mail service not enabled", domain: "global", reason: "failedPrecondition" }], status: "FAILED_PRECONDITION" } }, 400);
       const fail = this.failSends.shift();
       if (fail) return new Response(fail.body, { status: fail.status });
       const body = JSON.parse(String(init.body)) as { raw: string; threadId?: string }, out = this.send(box, body.raw, body.threadId);

@@ -3,7 +3,7 @@ import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { MAILBOX_DAILY_CAP } from "./data";
 import { brandDay } from "./day";
-import { isGmailRateLimit, newMessageId, stripRe, UnsureSendError } from "./mime";
+import { isGmailMailDisabled, isGmailRateLimit, newMessageId, stripRe, UnsureSendError } from "./mime";
 import { gmailPort } from "./port";
 import { gmailAccess } from "./tokens";
 import { findSentTo } from "./read";
@@ -148,11 +148,12 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const day = brandDay(new Date(), (await db.select({ timezone: B.timezone }).from(B).where(eq(B.id, job.brandId)).limit(1))[0]?.timezone);
   const boxes = await boxesFor(job.brandId, day.start);
   // The conversation's own mailbox first: a creator who gave a new address on the sign-up form keeps their thread.
-  const pin = thread?.gmailThreadId ? thread.emailConnectionId ?? assigned?.emailConnectionId : assigned?.emailConnectionId;
+  const liveThread = Boolean(thread?.gmailThreadId);
+  const pin = liveThread ? thread.emailConnectionId ?? assigned?.emailConnectionId : assigned?.emailConnectionId;
   const stuck = pin ? boxes.find((b) => b.id === pin) ?? null : null;
-  if (pin && !stuck) throw new Error("The mailbox that already wrote this creator can no longer send");
-  const box = stuck ?? pickBox(boxes);
-  if (!box) throw new Error("No Gmail address is assigned to this brand");
+  if (pin && !stuck && (kind === "reply" || liveThread)) throw new Error("The mailbox that already wrote this creator can no longer send");
+  const first = stuck ?? pickBox(boxes);
+  if (!first) throw new Error("No Gmail address is assigned to this brand");
   const prior = thread ? await db.select({ rfc: M.rfcMessageId, subject: M.subject }).from(M).where(eq(M.threadId, thread.id)).orderBy(asc(M.receivedAt)) : [];
   const join = draft.threadMode !== "new" && Boolean(thread?.gmailThreadId);
   const canonical = prior.find((m) => m.subject)?.subject ?? null;
@@ -163,37 +164,51 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const text = kind === "first_touch" ? `${words}\n\n${stopLine(draft.campaignInfluencerId, env.postalAddress())}` : words;
   const refs = prior.map((m) => m.rfc).filter((id): id is string => Boolean(id));
   const rfc = newMessageId();
-  const live = await gmailAccess(box.id);
-  const sent = await gmailPort().send({
-    accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text, messageId: rfc,
-    stopUrl: stopPostUrl(draft.campaignInfluencerId),
-    threadId: join ? thread?.gmailThreadId : null, inReplyTo: join ? refs.at(-1) ?? null : null, references: join ? refs : undefined,
-  });
-  // It has left. Everything about it is written down together, or not at all: half of it would send the email twice.
-  const now = new Date();
-  await db.transaction(async (tx) => {
-    const [savedThread] = thread
-      ? await tx.update(T).set({ gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).where(eq(T.id, thread.id)).returning({ id: T.id })
-      : await tx.insert(T).values({ campaignInfluencerId: draft.campaignInfluencerId, gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).returning({ id: T.id });
-    await tx.insert(M).values({
-      threadId: savedThread.id, direction: "outbound", intent: kind, gmailMessageId: sent.id, rfcMessageId: rfc,
-      fromAddr: live.email, toAddr: to, subject, bodyText: text, emailConnectionId: box.id, receivedAt: now,
-    });
-    await tx.update(CI).set({
-      contactStatus: sql`case when ${CI.contactStatus} in ('not_contacted', 'contacted') then 'contacted' else ${CI.contactStatus} end`,
-      lastContactedAt: now, updatedAt: now,
-    }).where(eq(CI.id, draft.campaignInfluencerId));
-    if (assigned) await tx.update(A).set({ lastSentAt: now, emailConnectionId: box.id }).where(eq(A.id, assigned.id));
-    else await tx.insert(A).values({ brandId: job.brandId, creatorEmail: to, influencerId: person.influencerId, emailConnectionId: box.id, lastSentAt: now });
-    if (kind === "first_touch") await tx.update(C).set({ lastSentAt: now, updatedAt: now }).where(eq(C.id, box.id));
-    await tx.update(D).set({ status: "sent", sentAt: now, gmailMessageId: sent.id, updatedAt: now }).where(eq(D.id, draft.id));
-    if (formUrl) await tx.update(Deal).set({ formSentAt: sql`coalesce(${Deal.formSentAt}, ${now.toISOString()}::timestamptz)`, updatedAt: now }).where(eq(Deal.campaignInfluencerId, draft.campaignInfluencerId));
-  }).catch((e: Error) => { throw new UnsureSendError(e.message); });
-  await record({ kind: "sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { kind, approvedBy: draft.approvedBy } });
-  if (await byAgent(draft.id)) await record({ kind: "agent_sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { approvedBy: draft.approvedBy } });
-  await recordMailEvent({ step: "send.ok", ok: true, mailboxId: box.id, brandId: job.brandId, campaignInfluencerId: draft.campaignInfluencerId, jobId: job.id, detail: kind });
-  await recordMailEvent({ step: "mailbox.pin", ok: true, mailboxId: box.id, brandId: job.brandId, campaignInfluencerId: draft.campaignInfluencerId, detail: live.email });
-  return "sent";
+  const order = [first, ...boxes.filter((b) => b.id !== first.id)];
+  let lastError: unknown;
+  for (const box of order) {
+    try {
+      const live = await gmailAccess(box.id);
+      const sent = await gmailPort().send({
+        accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text, messageId: rfc,
+        stopUrl: stopPostUrl(draft.campaignInfluencerId),
+        threadId: join ? thread?.gmailThreadId : null, inReplyTo: join ? refs.at(-1) ?? null : null, references: join ? refs : undefined,
+      });
+      // It has left. Everything about it is written down together, or not at all: half of it would send the email twice.
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        const [savedThread] = thread
+          ? await tx.update(T).set({ gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).where(eq(T.id, thread.id)).returning({ id: T.id })
+          : await tx.insert(T).values({ campaignInfluencerId: draft.campaignInfluencerId, gmailThreadId: sent.threadId, emailConnectionId: box.id, lastMessageAt: now }).returning({ id: T.id });
+        await tx.insert(M).values({
+          threadId: savedThread.id, direction: "outbound", intent: kind, gmailMessageId: sent.id, rfcMessageId: rfc,
+          fromAddr: live.email, toAddr: to, subject, bodyText: text, emailConnectionId: box.id, receivedAt: now,
+        });
+        await tx.update(CI).set({
+          contactStatus: sql`case when ${CI.contactStatus} in ('not_contacted', 'contacted') then 'contacted' else ${CI.contactStatus} end`,
+          lastContactedAt: now, updatedAt: now,
+        }).where(eq(CI.id, draft.campaignInfluencerId));
+        if (assigned) await tx.update(A).set({ lastSentAt: now, emailConnectionId: box.id }).where(eq(A.id, assigned.id));
+        else await tx.insert(A).values({ brandId: job.brandId, creatorEmail: to, influencerId: person.influencerId, emailConnectionId: box.id, lastSentAt: now });
+        if (kind === "first_touch") await tx.update(C).set({ lastSentAt: now, updatedAt: now }).where(eq(C.id, box.id));
+        await tx.update(D).set({ status: "sent", sentAt: now, gmailMessageId: sent.id, updatedAt: now }).where(eq(D.id, draft.id));
+        if (formUrl) await tx.update(Deal).set({ formSentAt: sql`coalesce(${Deal.formSentAt}, ${now.toISOString()}::timestamptz)`, updatedAt: now }).where(eq(Deal.campaignInfluencerId, draft.campaignInfluencerId));
+      }).catch((e: Error) => { throw new UnsureSendError(e.message); });
+      await record({ kind: "sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { kind, approvedBy: draft.approvedBy } });
+      if (await byAgent(draft.id)) await record({ kind: "agent_sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { approvedBy: draft.approvedBy } });
+      await recordMailEvent({ step: "send.ok", ok: true, mailboxId: box.id, brandId: job.brandId, campaignInfluencerId: draft.campaignInfluencerId, jobId: job.id, detail: kind });
+      await recordMailEvent({ step: "mailbox.pin", ok: true, mailboxId: box.id, brandId: job.brandId, campaignInfluencerId: draft.campaignInfluencerId, detail: live.email });
+      return "sent";
+    } catch (error) {
+      lastError = error;
+      if (!isGmailMailDisabled(error)) throw error;
+      const why = "Gmail mail is not enabled on this address.";
+      await db.update(C).set({ status: "error", lastTokenError: why, updatedAt: new Date() }).where(eq(C.id, box.id));
+      await recordMailEvent({ step: "send.failed", ok: false, mailboxId: box.id, brandId: job.brandId, campaignInfluencerId: draft.campaignInfluencerId, jobId: job.id, detail: error instanceof Error ? error.message : String(error) });
+      if (stuck && box.id === stuck.id && (kind === "reply" || liveThread)) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("No Gmail address is assigned to this brand");
 }
 
 /**

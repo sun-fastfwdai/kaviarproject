@@ -159,7 +159,7 @@ export type KayBoard = {
   applicants: Applicant[];
   /** Whether the agent may write drafts here. It never sends either way. */
   agentOn: boolean;
-  /** The Creative Studio brief this campaign runs. Its creators and their videos show on the board. */
+  /** The Creative Studio brief this campaign runs. Its videos show on the board. */
   brief: CampaignBriefView | null;
   uploads: CampaignUpload[];
   /** Every creator assigned to the campaign, and the live post — its video and last read counts — when they posted one. */
@@ -233,9 +233,8 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
   const ships = row.playbook !== "paid_direct" && row.playbook !== "affiliate";
   const named = new Map(people.map((p) => [p.id, p]));
   const studio = row.briefId ? await studioSide(brandId, row.briefId, usd) : null;
-  // The same person can be here twice: on the campaign, and in their portal with the brief. They are one row, as far along as either says.
+  // The same person can be on the campaign and in their portal. They stay one row, and a brief invite is not a campaign send.
   const sideOf = new Map((studio?.people ?? []).map((p) => [p.email, p])), mailOfPerson = (e: string | null) => (e ?? "").trim().toLowerCase();
-  const onList = new Set(people.map((p) => mailOfPerson(p.email)));
   return {
     id: row.id, title: row.title, stage: row.stage, product: (row.productInfo as { name?: string } | null)?.name ?? null,
     goal: row.objective ?? "", offer: pay?.offer ?? row.playbook, due: time?.due ?? null, fee, budget: row.budget, ships,
@@ -257,7 +256,7 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
         inbounds: (mailOf.get(p.id) ?? []).filter((m) => m.direction === "inbound").length,
         address: (p.address as { line?: string } | null)?.line?.trim() || null,
       }, sideOf.get(mailOfPerson(p.email)));
-    }).concat((studio?.people ?? []).filter((p) => !onList.has(p.email)).map(({ email: _, ...p }) => p)),
+    }),
     applicants: applied.map((a) => ({ id: a.id, name: a.name || a.handle, handle: `@${a.handle}`, email: a.email ?? "", at: a.at?.toISOString() ?? null, timelineOk: a.timelineOk, note: a.note })),
     agentOn: row.agentOn,
     drafts: drafts.map((d) => {
@@ -276,11 +275,11 @@ export async function getKayBoard(brandId: string, id: string): Promise<KayBoard
 }
 
 const FAR: Record<Funnel, number> = { closed: -1, not_contacted: 0, awaiting_reply: 1, accepted: 2, shipped: 3, delivered: 4, posted: 5, completed: 6 };
-/** Their campaign row, moved on to where their portal says they are when that is further. */
+/** Their campaign row, moved on when the portal is further along. A brief invite stays behind campaign mail. */
 function ahead(p: BoardPerson, side: BoardPerson | undefined): BoardPerson {
   if (!side || p.funnel === "closed") return p;
   const saidNo = side.funnel === "closed" && FAR[p.funnel] < FAR.accepted; // turned the brief down in their portal
-  if (!saidNo && FAR[side.funnel] <= FAR[p.funnel]) return p;
+  if (!saidNo && (FAR[side.funnel] < FAR.accepted || FAR[side.funnel] <= FAR[p.funnel])) return p;
   const action = p.action === "review_reply" ? p.action : null;
   return { ...p, funnel: side.funnel, status: side.status, tone: side.tone, lane: side.lane, sentence: `${side.status} in their portal`, action, next: action ? p.next : "" };
 }
