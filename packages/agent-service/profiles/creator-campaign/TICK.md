@@ -22,6 +22,7 @@ and stop.
    the reply: Shipped still gets a draft when they wrote last.
    `Reply needed` means the draft is still missing. Do not treat that count
    as `Emails to review`, and do not end the turn after the board summary.
+   If an earlier `create_draft` failed and no draft is waiting, call it again.
 4. `board_stale_list` — do not schedule or draft a `follow_up` for silence.
    For 제작 중 rows past their deadline with no reminder, `reminder_schedule`
    a `content_overdue` (today). For Delivered rows silent a week, `post_pending`.

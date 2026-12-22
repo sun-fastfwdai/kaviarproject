@@ -239,6 +239,7 @@ async def _create_draft(args: dict[str, Any], ctx: ToolContext) -> str:
         payload["thread"] = thread
     status, body = await _json_call("POST", path, payload)
     if status >= 400 or not isinstance(body, dict):
+        logger.warning("create_draft failed (%s): %s", status, _compact(body))
         return tool_error(f"create_draft failed ({status}): {_compact(body)}")
     return json.dumps(
         {"ok": True, "action": body.get("action"), "draft": body.get("draft")},
