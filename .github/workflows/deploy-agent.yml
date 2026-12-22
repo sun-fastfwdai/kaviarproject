@@ -118,6 +118,15 @@ jobs:
             --environment "$env_name" \
             --message "deploy ${{ github.sha }} from GitHub Actions"
 
+      - name: Print the agent boot logs
+        if: always()
+        env:
+          RAILWAY_API_TOKEN: ${{ steps.target.outputs.env == 'production' && secrets.RAILWAY_API_TOKEN_PRODUCTION || secrets.RAILWAY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
+          railway logs -s "${RAILWAY_SERVICE:-agent-service}" --lines 80 || true
+
       - name: Confirm the Python agent is what answered
         env:
           RAILWAY_API_TOKEN: ${{ steps.target.outputs.env == 'production' && secrets.RAILWAY_API_TOKEN_PRODUCTION || secrets.RAILWAY_API_TOKEN }}
