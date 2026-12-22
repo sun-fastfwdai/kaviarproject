@@ -61,7 +61,7 @@ export const env = {
     appKey: need("TIKTOK_SHOP_APP_KEY"),
     appSecret: need("TIKTOK_SHOP_APP_SECRET"),
     serviceId: need("TIKTOK_SHOP_SERVICE_ID"),
-    redirectUri: read("TIKTOK_SHOP_OAUTH_REDIRECT_URI") ?? `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/tiktok/shop/callback`,
+    redirectUri: read("TIKTOK_SHOP_OAUTH_REDIRECT_URI") ?? `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/integrations/commerce/tiktok-shop/callback`,
   }),
   tiktokShopConfigured: () => Boolean(read("TIKTOK_SHOP_APP_KEY") && read("TIKTOK_SHOP_APP_SECRET") && read("TIKTOK_SHOP_SERVICE_ID")),
   /** Login with Amazon for the Selling Partner app. The redirect URI is the Allowed Return URL registered on that app. */
