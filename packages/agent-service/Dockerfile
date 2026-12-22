@@ -8,6 +8,9 @@ COPY packages/agent-service/skills ./skills
 COPY packages/agent-service/profiles ./profiles
 COPY packages/agent-service/plugins ./plugins
 COPY packages/agent-service/models ./models
+# Production DATABASE_URL points sslrootcert at this file. asyncpg opens it
+# from the process cwd, which is /app.
+COPY certs ./certs
 RUN pip install --no-cache-dir .
 
 ENV PYTHONUNBUFFERED=1

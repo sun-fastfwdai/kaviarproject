@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 
 def _default_skills_dir() -> str:
@@ -118,6 +118,35 @@ def pooled_database_url(raw: str) -> str:
     return urlunparse(parsed._replace(netloc=netloc))
 
 
+def resolve_sslrootcert(raw: str) -> str:
+    """Point sslrootcert at the CA file copied into the image.
+
+    The web app resolves ``sslrootcert=certs/supabase-ca.crt`` from the repo
+    root. The agent image keeps that file at ``/app/certs``. A relative path
+    that is missing makes asyncpg raise FileNotFoundError before it listens.
+    """
+    if not raw or "sslrootcert=" not in raw:
+        return raw
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        return raw
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    cert = (query.get("sslrootcert") or [""])[0]
+    if not cert:
+        return raw
+    candidates = [Path(cert)]
+    if not Path(cert).is_absolute():
+        candidates.append(Path("/app") / cert)
+        here = Path(__file__).resolve()
+        candidates.extend(parent / cert for parent in here.parents)
+    found = next((str(path.resolve()) for path in candidates if path.is_file()), None)
+    if not found:
+        return raw
+    query["sslrootcert"] = [found]
+    return urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
+
+
 def asyncpg_connect_kwargs(database_url: str) -> dict[str, int]:
     """Transaction-mode Supavisor rejects named prepared statements."""
     host = ""
@@ -139,14 +168,14 @@ def _database_url(e: dict[str, str]) -> str:
     clone would have them disagree about who is on the campaign.
     """
     if not _bool(e.get("CREATOR_TEST_DB")):
-        return pooled_database_url(e["DATABASE_URL"])
+        return resolve_sslrootcert(pooled_database_url(e["DATABASE_URL"]))
     url = (e.get("CREATOR_TEST_DATABASE_URL") or "").strip()
     if not url:
         raise RuntimeError(
             "CREATOR_TEST_DB is set but CREATOR_TEST_DATABASE_URL is empty. "
             "Run `node scripts/creator-test-db.mjs` to build the clone."
         )
-    return pooled_database_url(url)
+    return resolve_sslrootcert(pooled_database_url(url))
 
 
 @dataclass

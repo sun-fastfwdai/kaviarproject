@@ -1,8 +1,8 @@
 """Supabase session-pooler URLs must not reach asyncpg as port 5432."""
 
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from ascent.config import Config, asyncpg_connect_kwargs, pooled_database_url
+from ascent.config import Config, asyncpg_connect_kwargs, pooled_database_url, resolve_sslrootcert
 
 
 def test_session_pooler_moves_to_transaction_mode():
@@ -54,3 +54,15 @@ def test_config_rewrites_the_pooler_before_the_agent_connects():
         }
     )
     assert urlparse(clone.database_url).port == 6543
+
+
+def test_sslrootcert_is_rewritten_to_the_ca_file_on_disk():
+    raw = (
+        "postgresql://postgres.ref:secret@aws-0-us-west-2.pooler.supabase.com:6543/postgres"
+        "?sslmode=verify-full&sslrootcert=certs/supabase-ca.crt"
+    )
+    resolved = resolve_sslrootcert(raw)
+    path = parse_qs(urlparse(resolved).query)["sslrootcert"][0]
+    assert path.startswith("/")
+    assert path.endswith("certs/supabase-ca.crt")
+
