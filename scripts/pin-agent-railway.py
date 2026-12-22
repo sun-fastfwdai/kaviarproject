@@ -42,13 +42,16 @@ def main() -> None:
     print("config keys", sorted(cfg) if isinstance(cfg, dict) else type(cfg).__name__)
     match = None
     row: dict | None = None
-    for sid, item in walk(cfg):
+    found = walk(cfg)
+    for sid, item in found:
         name = item.get("name") or item.get("serviceName")
         if sid == service or name == service:
             match, row = sid, item
             break
+    if (not match or row is None) and len({sid for sid, _ in found}) == 1:
+        match, row = found[0]
     if not match or row is None:
-        names = sorted({str(item.get("name") or item.get("serviceName") or sid) for sid, item in walk(cfg)})
+        names = sorted({str(item.get("name") or item.get("serviceName") or sid) for sid, item in found})
         raise SystemExit(f"could not find Railway service {service}; saw {names}")
     deploy = row.get("deploy") or {}
     build = row.get("build") or {}
