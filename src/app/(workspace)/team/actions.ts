@@ -50,7 +50,8 @@ export async function addMember(_: TeamState, form: FormData): Promise<TeamState
   const brand = await brandFor(p.data.role, p.data.brand);
   if (brand === "missing") return { error: "Pick the brand this login is for.", at: Date.now() };
   const password = tempPassword();
-  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: login, role: p.data.role, passwordHash: await hashPassword(password) }).returning({ id: schema.members.id });
+  // Invite teammate is the owner's yes: the account can sign in immediately. Self-serve signup stays closed until Kaviar approves it.
+  const [m] = await db.insert(schema.members).values({ name: p.data.name, email: login, role: p.data.role, passwordHash: await hashPassword(password), approvedAt: new Date() }).returning({ id: schema.members.id });
   if (brand) await db.insert(schema.memberBrands).values({ memberId: m.id, brandId: brand.id });
   revalidatePath("/team");
   return { created: { name: p.data.name, email: login, password, signIn: signInOf(p.data.role) }, at: Date.now() };
