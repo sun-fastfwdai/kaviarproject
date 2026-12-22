@@ -81,8 +81,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/creator-catalog
-          gh release download creator-catalog --dir /tmp/creator-catalog --pattern 'creator-catalog.sql.gz' --pattern 'manifest.txt'
-          test -f /tmp/creator-catalog/creator-catalog.sql.gz
+          gh release download creator-catalog --dir /tmp/creator-catalog --pattern '*.sql.gz' --pattern 'manifest.txt'
+          test -f /tmp/creator-catalog/tiktok_accounts.sql.gz
+          test -f /tmp/creator-catalog/tiktok_kalodata_creators.sql.gz
           test -f /tmp/creator-catalog/manifest.txt
 
       - name: Load crawl and affiliate tables
@@ -94,5 +95,5 @@ jobs:
           esac
           DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" \
             bash scripts/load-creator-catalog.sh \
-              /tmp/creator-catalog/creator-catalog.sql.gz \
+              /tmp/creator-catalog \
               /tmp/creator-catalog/manifest.txt
