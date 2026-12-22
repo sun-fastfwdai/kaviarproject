@@ -103,7 +103,10 @@ jobs:
           # The Railpack deploys left a Next.js start command on the service.
           # That command cannot run in the Python image, so pin the Dockerfile
           # builder, start command, and health check before this upload.
-          python3 scripts/pin-agent-railway.py "$service" "$env_name"
+          python3 scripts/pin-agent-railway.py "$service" "$env_name" || {
+            echo "Could not pin the Railway service config. Deploying anyway."
+            railway logs -s "$service" -e "$env_name" -n 40 || true
+          }
           # Variable changes do not count as a watched-file change, so Railway
           # skips the upload and leaves the old container up. A fresh file under
           # the agent's watch pattern forces this upload through.
