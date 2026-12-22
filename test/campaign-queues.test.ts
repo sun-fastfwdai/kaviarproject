@@ -83,6 +83,23 @@ describe("first-touch queue and reply queue", () => {
     expect((await w.kay.getKayBoard(brand.id, camp.id))!.replyQueued).toBe(0);
   });
 
+  it("picks up a reply when the Gmail push never arrives", async () => {
+    const brand = await w.brand("Nopush");
+    await w.mailbox("hello@nopush.example", [brand.id]);
+    const camp = await w.campaign(brand, {
+      people: [{ handle: "lia", name: "Lia Holm", email: "lia@nopush.example" }],
+    });
+    expect(w.gmail.sends.filter((s) => s.to === "lia@nopush.example")).toHaveLength(1);
+
+    w.gmail.answer("lia@nopush.example", "Yes, I can do this.");
+    await w.cron();
+
+    const drafts = await w.waiting(camp.id);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({ intent: "reply", status: "pending_approval" });
+    expect((await w.kay.getKayBoard(brand.id, camp.id))!.people[0]).toMatchObject({ drafted: true, action: "review_reply" });
+  });
+
   it("saves a written reply as a draft, then queues it only after approval", async () => {
     const brand = await w.brand("Writeq");
     await w.mailbox("hello@writeq.example", [brand.id]);

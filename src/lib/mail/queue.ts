@@ -223,6 +223,19 @@ async function settleStale(kind: Kind, before: Date, only?: string): Promise<voi
     const [draft] = await db.select().from(D).where(eq(D.id, job.draftId)).limit(1);
     if (!draft) { await back(); continue; }
     if (draft.status === "sent") { await db.update(J).set({ status: "sent", updatedAt: new Date() }).where(eq(J.id, job.id)); continue; }
+    // Catch-up can store the letter Gmail already took before this recovery runs.
+    // That stored outbound is the send, so the job is finished rather than queued again.
+    const outs = await db.select({ id: M.id, at: M.receivedAt, gmailMessageId: M.gmailMessageId }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(and(eq(T.campaignInfluencerId, draft.campaignInfluencerId), eq(M.direction, "outbound"))).orderBy(asc(M.receivedAt));
+    const after = job.updatedAt.getTime() - 60_000;
+    // A later reply must not be closed by an earlier letter already on the thread.
+    const stored = kind === "first_touch" ? outs[0] : outs.length >= 2 ? outs.filter((row) => row.at.getTime() >= after).at(-1) : undefined;
+    if (stored) {
+      await db.update(D).set({ status: "sent", sentAt: stored.at, gmailMessageId: stored.gmailMessageId, updatedAt: new Date() }).where(eq(D.id, draft.id));
+      await db.update(J).set({ status: "sent", lastError: null, updatedAt: new Date() }).where(eq(J.id, job.id));
+      await record({ kind: "sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { kind, approvedBy: draft.approvedBy, recovered: true } });
+      if (await byAgent(draft.id)) await record({ kind: "agent_sent", key: draft.id, person: draft.campaignInfluencerId, campaignId: draft.campaignId, meta: { approvedBy: draft.approvedBy } });
+      continue;
+    }
     const [who] = await db.select({ email: I.email }).from(CI).innerJoin(I, eq(I.id, CI.influencerId)).where(eq(CI.id, draft.campaignInfluencerId)).limit(1);
     const to = who?.email?.trim().toLowerCase();
     if (!to) { await back(); continue; }

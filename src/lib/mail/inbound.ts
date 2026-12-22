@@ -245,16 +245,17 @@ export async function acceptGmailPush(input: { body: string; authorization: stri
   }
 }
 
-const CATCH_UP_MS = 60 * 60 * 1000;
+const CATCH_UP_MS = 2 * 60 * 1000;
 /**
- * Read a mailbox whose pushes have stopped. A watch lasts about seven days and a push can be lost, so a connected mailbox with a lapsed
- * watch, or a conversation nobody has looked at for an hour, is read directly. Without this, replies sent while it was down never show.
+ * Read every connected mailbox that already has a campaign conversation.
+ * Gmail push is the fast path. This pass is the safety net when a push never
+ * arrives, the watch still looks live, or the topic is unset.
  */
 export async function catchUpMailboxes(): Promise<{ read: number; failed: number }> {
-  const now = new Date(), boxes = await db.select({ id: C.id, scope: C.scope, ends: C.gmailWatchExpiresAt, history: C.gmailHistoryId }).from(C).where(eq(C.status, "connected"));
+  const now = new Date(), boxes = await db.select({ id: C.id, scope: C.scope, history: C.gmailHistoryId }).from(C).where(eq(C.status, "connected"));
   let read = 0, failed = 0;
   for (const box of boxes) {
-    if (!gmailCanRead(box.scope) || (box.ends && box.ends > now)) continue;
+    if (!gmailCanRead(box.scope)) continue;
     const [t] = await db.select({ seen: sql<string | null>`max(${T.lastCheckedAt})`, n: sql<number>`count(*)::int` }).from(T).where(eq(T.emailConnectionId, box.id));
     if (!t?.n || (t.seen && now.getTime() - new Date(t.seen).getTime() < CATCH_UP_MS)) continue;
     try {

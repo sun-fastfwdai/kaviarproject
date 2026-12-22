@@ -1,9 +1,10 @@
 name: Deploy agent-service
 
-# Railway's git integration reads a repo-root railway.toml. This repo does
-# not commit one. The checkout gets packages/agent-service/railway.toml at
-# the root, then `railway up` builds packages/agent-service/Dockerfile with
-# the repo root as context. That file is not committed.
+# Railway builds a root Dockerfile when it finds one. This repo does not
+# commit one, because the web app lives at the root. The checkout copies
+# packages/agent-service/Dockerfile and railway.toml to the root, then
+# `railway up` builds the Python agent with the repo root as context.
+# Those files are not committed.
 #
 #   dev, develop → Railway environment "develop"
 #   main         → Railway environment "production"
@@ -68,7 +69,7 @@ jobs:
       - name: Install Railway CLI
         run: npm install -g @railway/cli@latest
 
-      - name: Use the agent's railway.toml as the build config
+      - name: Use the agent's Dockerfile as the build
         run: |
           set -euo pipefail
           # Match everything, so this deploy always builds. Dropping the key is
@@ -77,6 +78,11 @@ jobs:
           # forever for build logs.
           sed 's/^watchPatterns.*/watchPatterns = ["**"]/' packages/agent-service/railway.toml > railway.toml
           grep -q '^watchPatterns = \["\*\*"\]' railway.toml
+          # Config as code is ignored on this service, so Railpack would
+          # otherwise detect the Next.js app at the repo root. A root
+          # Dockerfile is what Railway actually builds.
+          cp packages/agent-service/Dockerfile Dockerfile
+          test -f Dockerfile
 
       - name: Deploy
         env:
@@ -87,6 +93,12 @@ jobs:
           test -n "$RAILWAY_PROJECT_ID" || { echo "RAILWAY_PROJECT_ID is empty"; exit 1; }
           export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
           service="${RAILWAY_SERVICE:-agent-service}"
+          env_name="${{ steps.target.outputs.env }}"
+          railway variable set "RAILWAY_DOCKERFILE_PATH=packages/agent-service/Dockerfile" \
+            --skip-deploys \
+            -p "$RAILWAY_PROJECT_ID" \
+            -s "$service" \
+            -e "$env_name" >/dev/null
           # Variable changes do not count as a watched-file change, so Railway
           # skips the upload and leaves the old container up. A fresh file under
           # the agent's watch pattern forces this upload through.
@@ -95,5 +107,24 @@ jobs:
             --ci \
             --project "$RAILWAY_PROJECT_ID" \
             --service "$service" \
-            --environment "${{ steps.target.outputs.env }}" \
+            --environment "$env_name" \
             --message "deploy ${{ github.sha }} from GitHub Actions"
+
+      - name: Confirm the Python agent is what answered
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.target.outputs.env }}" = "production" ]; then
+            url="https://agent-service-production-41f3eb62.up.railway.app/healthz"
+          else
+            url="https://agent-service-develop-c2eb1cd4.up.railway.app/healthz"
+          fi
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            body=$(curl -sS --max-time 20 "$url" || true)
+            echo "health try $i: $body"
+            if printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("ok") is True and d.get("service")=="ascent" else 1)'; then
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "The agent URL did not answer as the Python service."
+          exit 1

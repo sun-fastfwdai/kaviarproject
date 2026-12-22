@@ -208,7 +208,9 @@ describe("a mailbox watch that lapses", () => {
     w.gmail.answer(s.email, "Count me in!");
     w.gmail.notices = []; // Google sends nothing any more
     await w.db.update(T).set({ lastCheckedAt: new Date(Date.now() - 2 * 36e5) }).where(eq(T.emailConnectionId, s.conn.id));
-    expect((await w.cron()).body?.caughtUp).toEqual({ read: 1, failed: 0 });
+    const caught = (await w.cron()).body?.caughtUp;
+    expect(caught?.failed).toBe(0);
+    expect(caught?.read).toBeGreaterThanOrEqual(1);
     expect((await w.column(s.brand.id, s.camp.id, s.ci))?.inbounds).toBe(1);
   });
   it("a cursor older than Gmail keeps falls back to reading the inbox by date", async () => {

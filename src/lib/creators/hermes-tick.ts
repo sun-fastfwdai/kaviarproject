@@ -31,9 +31,13 @@ export async function runAgentTick(campaignId: string, trigger: string, note?: s
       method: "POST",
       headers: { "content-type": "application/json", "x-user-id": actor },
       body: JSON.stringify({ campaignId, trigger, ...(note ? { note } : {}) }),
+      redirect: "manual",
       signal: AbortSignal.timeout(180_000),
     });
-    const body = await res.json().catch(() => ({})) as { reply?: string; skipped?: string; error?: string };
+    const type = res.headers.get("content-type") ?? "";
+    if (!type.toLowerCase().includes("application/json")) return { error: `Agent tick failed (${res.status})` };
+    const body = await res.json().catch(() => null) as { reply?: string; skipped?: string; error?: string } | null;
+    if (!body) return { error: `Agent tick failed (${res.status})` };
     if (body.skipped) return { ok: true, skipped: String(body.skipped), reply: body.reply };
     if (!res.ok) return { error: body.error || `Agent tick failed (${res.status})` };
     return { ok: true, reply: body.reply };
