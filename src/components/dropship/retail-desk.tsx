@@ -119,6 +119,11 @@ export function DropshippingHome({ figures }: { figures: RetailFigures }) {
   const unitsDelta = delta(figures.units30, figures.unitsPrev);
   return (
     <Desk kicker="Online retail syndication" title="Dropshipping" lede="Everything you need to sell across retailers, in one place.">
+      <div className="row g8" style={{ flexWrap: "wrap" }}>
+        {[["Retailers", `${path}/retailers`], ["Orders", `${path}/orders`], ["Inventory", `${path}/inventory`], ["Billing", `${path}/billing`], ["Analytics", `${path}/analytics`], ["Settings", `${path}/settings`]].map(([label, href]) => (
+          <Link key={href} href={href} className="btn sm">{label}</Link>
+        ))}
+      </div>
       <Stats items={[{ label: "Net sales · 30 days", value: money(figures.sales30), delta: salesDelta }, { label: "Units sold", value: count(figures.units30), delta: unitsDelta }, { label: "Active retailers", value: count(live) }, { label: "Products", value: count(figures.products) }]} />
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 16, alignItems: "stretch" }}>
         <div className="card col" style={{ padding: "16px 18px", minWidth: 0 }}>
