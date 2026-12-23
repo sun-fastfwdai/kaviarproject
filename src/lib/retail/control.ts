@@ -27,7 +27,7 @@ export async function retailControlFetch(action: RetailAction, init: { method: s
   const base = retailControlUrl();
   if (!base) return Response.json({ error: "Retail crawl control is not connected." }, { status: 503 });
   const token = retailControlToken();
-  const timeout = action === "ingest" ? 180_000 : 20_000;
+  const timeout = action === "ingest" ? 800_000 : 20_000;
   try {
     return await fetch(`${base}/api/${action}`, {
       method: init.method,

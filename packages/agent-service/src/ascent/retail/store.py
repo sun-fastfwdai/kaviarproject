@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import asyncpg
 
 from ..config import asyncpg_connect_kwargs
+
+logger = logging.getLogger("ascent.retail.store")
 
 __all__ = ["RetailStore"]
 
@@ -20,8 +23,16 @@ class RetailStore:
     async def connect(self) -> None:
         if self.pool is None:
             self.pool = await asyncpg.create_pool(
-                self.database_url, min_size=1, max_size=4, **asyncpg_connect_kwargs(self.database_url),
+                self.database_url,
+                min_size=1,
+                max_size=4,
+                max_inactive_connection_lifetime=0,
+                **asyncpg_connect_kwargs(self.database_url),
             )
+
+    async def reconnect(self) -> None:
+        await self.close()
+        await self.connect()
 
     async def close(self) -> None:
         if self.pool is not None:
@@ -105,9 +116,10 @@ class RetailStore:
               fsq_place_id, name, address, city, region, postcode, country, phone, website, domain,
               fsq_email, fsq_instagram, category_ids, category_labels, segment, priority, has_website, crawl_status, emails
             ) VALUES (
-              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-              $11, $12, $13::text[], $14::text[], $15, $16, $17, CASE WHEN $17 THEN 'pending' ELSE 'skipped' END,
-              CASE WHEN $11 IS NOT NULL AND $11 <> '' THEN ARRAY[lower($11)] ELSE '{}'::text[] END
+              $1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8::text, $9::text, $10::text,
+              $11::text, $12::text, $13::text[], $14::text[], $15::text, $16::int, $17::boolean,
+              CASE WHEN $17::boolean THEN 'pending' ELSE 'skipped' END,
+              CASE WHEN $11::text IS NOT NULL AND $11::text <> '' THEN ARRAY[lower($11::text)] ELSE '{}'::text[] END
             )
             ON CONFLICT (fsq_place_id) DO UPDATE SET
               name = EXCLUDED.name,
@@ -133,31 +145,17 @@ class RetailStore:
               has_website = EXCLUDED.has_website,
               updated_at = now()
         """
+        rows = [row for row in (_place_row(place) for place in places) if row[0]]
         written = 0
+        batch = 1_000
         async with self._pool().acquire() as conn:
-            async with conn.transaction():
-                for place in places:
-                    await conn.execute(
-                        sql,
-                        str(place.get("fsq_place_id") or ""),
-                        str(place.get("name") or "Unknown"),
-                        _text(place.get("address")),
-                        _text(place.get("locality") or place.get("city")),
-                        _text(place.get("region")),
-                        _text(place.get("postcode")),
-                        str(place.get("country") or "US"),
-                        _text(place.get("tel") or place.get("phone")),
-                        _text(place.get("website")),
-                        _text(place.get("domain")),
-                        _text(place.get("email") or place.get("fsq_email")),
-                        _text(place.get("instagram") or place.get("fsq_instagram")),
-                        _as_list(place.get("fsq_category_ids") or place.get("category_ids")),
-                        _as_list(place.get("fsq_category_labels") or place.get("category_labels")),
-                        str(place.get("segment") or "beauty"),
-                        int(place.get("priority") or 9),
-                        bool(place.get("has_website")),
-                    )
-                    written += 1
+            for start in range(0, len(rows), batch):
+                chunk = rows[start:start + batch]
+                async with conn.transaction():
+                    await conn.executemany(sql, chunk)
+                written += len(chunk)
+                if written % 20_000 == 0 or written == len(rows):
+                    logger.info("upserted %d / %d retailer places", written, len(rows))
         return written
 
     async def pending_domains(self, limit_n: int) -> list[dict[str, Any]]:
@@ -217,6 +215,28 @@ class RetailStore:
             result.get("crawl_error"),
             int(result.get("pages_crawled") or 0),
         )
+
+
+def _place_row(place: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        str(place.get("fsq_place_id") or "").strip(),
+        str(place.get("name") or "Unknown"),
+        _text(place.get("address")),
+        _text(place.get("locality") or place.get("city")),
+        _text(place.get("region")),
+        _text(place.get("postcode")),
+        str(place.get("country") or "US"),
+        _text(place.get("tel") or place.get("phone")),
+        _text(place.get("website")),
+        _text(place.get("domain")),
+        _text(place.get("email") or place.get("fsq_email")),
+        _text(place.get("instagram") or place.get("fsq_instagram")),
+        _as_list(place.get("fsq_category_ids") or place.get("category_ids")),
+        _as_list(place.get("fsq_category_labels") or place.get("category_labels")),
+        str(place.get("segment") or "beauty"),
+        int(place.get("priority") or 9),
+        bool(place.get("has_website")),
+    )
 
 
 def _text(value: Any) -> str | None:

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
 import { recomputeBrandMatches } from "@/lib/retail/data";
 
+export const maxDuration = 300;
+
 export async function POST(req: Request) {
   const member = await getMember();
   if (!member) return NextResponse.json({ error: "Sign in first." }, { status: 401 });

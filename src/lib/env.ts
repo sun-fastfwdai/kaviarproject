@@ -47,6 +47,22 @@ export const env = {
       .filter(Boolean),
     backfillDays: Number(read("SHOPIFY_BACKFILL_DAYS") ?? 365),
   }),
+  /** The public Kaviar app (Shopify App Store). Every store that is not on its own app uses it, once these keys are set. */
+  shopifyKaviar: () => {
+    const apiKey = read("SHOPIFY_KAVIAR_API_KEY");
+    const apiSecret = read("SHOPIFY_KAVIAR_API_SECRET");
+    if (!apiKey || !apiSecret) return null;
+    return {
+      apiKey,
+      apiSecret,
+      apiVersion: read("SHOPIFY_API_VERSION") ?? "2026-10",
+      scopes: (read("SHOPIFY_KAVIAR_SCOPES") ?? "read_orders,read_products,read_inventory,read_customers")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      backfillDays: Number(read("SHOPIFY_BACKFILL_DAYS") ?? 365),
+    };
+  },
   /** Second Shopify app for The Raume. Raume connect stays off until these keys are set. */
   shopifyTheraume: () => {
     const apiKey = read("SHOPIFY_THERAUME_API_KEY");
@@ -72,7 +88,7 @@ export const env = {
     configId: read("META_CONFIG_ID"),
     backfillDays: Number(read("META_BACKFILL_DAYS") ?? 90),
   }),
-  shopifyConfigured: () => Boolean((read("SHOPIFY_API_KEY") && read("SHOPIFY_API_SECRET")) || (read("SHOPIFY_THERAUME_API_KEY") && read("SHOPIFY_THERAUME_API_SECRET"))),
+  shopifyConfigured: () => Boolean((read("SHOPIFY_API_KEY") && read("SHOPIFY_API_SECRET")) || (read("SHOPIFY_THERAUME_API_KEY") && read("SHOPIFY_THERAUME_API_SECRET")) || (read("SHOPIFY_KAVIAR_API_KEY") && read("SHOPIFY_KAVIAR_API_SECRET"))),
   tiktokShop: () => ({
     appKey: need("TIKTOK_SHOP_APP_KEY"),
     appSecret: need("TIKTOK_SHOP_APP_SECRET"),

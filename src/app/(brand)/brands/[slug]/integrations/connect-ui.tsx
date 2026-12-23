@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import { MetaLogo, ShopifyLogo } from "@/components/logos";
@@ -20,10 +20,16 @@ type Kind = "shopify" | "meta" | "choose" | "disconnect-shopify" | "disconnect-m
 const Check = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1F8A5B" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginTop: 2, flexShrink: 0 }}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
 
 /** One button that opens the right modal (Connect / Reconnect / Choose account / Disconnect). */
-export function ConnectAction({ kind, label, slug, dark, shop, scopes, accounts, ready, reconnect, portal }: {
-  kind: Kind; label: string; slug: string; dark?: boolean; shop?: string | null; scopes?: string[]; accounts?: Account[]; ready: boolean; reconnect?: boolean; portal?: boolean;
+export function ConnectAction({ kind, label, slug, dark, shop, scopes, accounts, ready, reconnect, portal, startOpen }: {
+  kind: Kind; label: string; slug: string; dark?: boolean; shop?: string | null; scopes?: string[]; accounts?: Account[]; ready: boolean; reconnect?: boolean; portal?: boolean; startOpen?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // Opened once the page is on screen: a modal draws outside the page, which the server can't do.
+  useEffect(() => {
+    if (!startOpen) return;
+    const frame = requestAnimationFrame(() => setOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, [startOpen]);
   const close = () => setOpen(false);
   return (
     <>
@@ -32,7 +38,7 @@ export function ConnectAction({ kind, label, slug, dark, shop, scopes, accounts,
       </button>
       {open && kind === "shopify" && <ShopifyModal slug={slug} shop={shop} reconnect={reconnect ?? /reconnect/i.test(label)} scopes={scopes ?? []} ready={ready} portal={portal} onClose={close} />}
       {open && kind === "meta" && <MetaModal slug={slug} ready={ready} portal={portal} onClose={close} />}
-      {open && kind === "choose" && <ChooseModal slug={slug} accounts={accounts ?? []} onClose={close} />}
+      {open && kind === "choose" && <ChooseModal slug={slug} accounts={accounts ?? []} portal={portal} onClose={close} />}
       {open && kind.startsWith("disconnect") && <DisconnectModal slug={slug} provider={kind === "disconnect-shopify" ? "shopify" : "meta"} onClose={close} />}
     </>
   );
@@ -96,13 +102,14 @@ function MetaModal({ slug, ready, portal, onClose }: { slug: string; ready: bool
   );
 }
 
-function ChooseModal({ slug, accounts, onClose }: { slug: string; accounts: Account[]; onClose: () => void }) {
+function ChooseModal({ slug, accounts, portal, onClose }: { slug: string; accounts: Account[]; portal?: boolean; onClose: () => void }) {
   const [pick, setPick] = useState(accounts[0]?.id ?? "");
   return (
     <Modal icon={<MetaLogo size={18} />} title="Choose the ad account" sub="This Facebook login can see several ad accounts. Pick the brand’s." onClose={onClose}
       footer={<><span className="fill" /><button type="button" className="btn" onClick={onClose}>Cancel</button><button form="choose-acct" className="btn dark" disabled={!pick}>Use this account</button></>}>
       <form id="choose-acct" action={chooseMetaAccount.bind(null, slug)} className="col g8">
         <input type="hidden" name="account" value={pick} />
+        {portal && <input type="hidden" name="portal" value="1" />}
         {accounts.map((a) => (
           <button key={a.id} type="button" onClick={() => setPick(a.id)} className="row g10" style={{ padding: "10px 12px", borderRadius: 10, textAlign: "left", background: "#fff", border: `1px solid ${pick === a.id ? "var(--ink)" : "var(--line)"}`, boxShadow: pick === a.id ? "0 0 0 1px var(--ink)" : undefined }}>
             <span className={`radio${pick === a.id ? " on" : ""}`} />

@@ -1,0 +1,90 @@
+name: Load retailer places
+
+# Restores the Foursquare retailer dump into the branch database.
+# Manual only. The dump is a GitHub release asset, not a repo file.
+#   dev, develop → DEV_DIRECT_DATABASE_URL
+#   main         → refused; production stays on the previous list until asked
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type dev to replace retailer_places on the dev database
+        required: true
+        type: string
+      tag:
+        description: Release tag that holds kaviar-retailers.dump
+        required: true
+        type: string
+        default: retailer-places-dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-retailer-places
+  cancel-in-progress: false
+
+jobs:
+  load:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DEV_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require the session pooler
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm }}" != "dev" ]; then
+            echo "Confirm must be dev."
+            exit 1
+          fi
+          test -n "$DATABASE_URL" || { echo "DEV_DIRECT_DATABASE_URL is empty."; exit 1; }
+          case "$DATABASE_URL" in
+            *:6543*) echo "DEV_DIRECT_DATABASE_URL must be the session pooler on port 5432."; exit 1 ;;
+            *:5432*) ;;
+            *) echo "DEV_DIRECT_DATABASE_URL must be the session pooler on port 5432."; exit 1 ;;
+          esac
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Apply migrations
+        run: |
+          set -euo pipefail
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" npm run db:migrate
+
+      - name: Download dump
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "${{ inputs.tag }}" -p kaviar-retailers.dump -D /tmp
+
+      - name: Replace retailer tables
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "select count(*) as places_before from retailer_places;"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "truncate retailer_brand_matches, retailer_crawl_jobs, retailer_places restart identity cascade;"
+          pg_restore --data-only --no-owner --dbname="$DATABASE_URL" /tmp/kaviar-retailers.dump
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            select coalesce(segment, 'all') as segment, count(*) as places,
+                   count(*) filter (where cardinality(emails) > 0 or fsq_email is not null) as emails
+              from retailer_places
+             group by rollup(segment)
+             order by segment nulls last;
+          "
+          rm -f /tmp/kaviar-retailers.dump

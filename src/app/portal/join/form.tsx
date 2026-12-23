@@ -6,7 +6,7 @@ import { Field, PasswordField, Problem, Submit, Swap, Trap } from "@/components/
 import type { Lang } from "@/components/site/copy";
 
 /** A new brand (brand name and website first), or joining a brand Kaviar already has. */
-export function JoinForm({ lang, code, brand }: { lang: Lang; code: string | null; brand: string | null }) {
+export function JoinForm({ lang, code, brand, store }: { lang: Lang; code: string | null; brand: string | null; store?: boolean }) {
   const [state, action, pending] = useActionState<PortalState, FormData>(joinPortal, undefined), t = AUTH[lang];
   if (state?.ok) return <div className="col g8"><h1 className="h2">{t.held}</h1><p className="sm i2">{t.heldText}</p></div>;
   return (
@@ -14,6 +14,7 @@ export function JoinForm({ lang, code, brand }: { lang: Lang; code: string | nul
       {code && <input type="hidden" name="code" value={code} />}
       <Trap />
       <h1 className="h2">{brand ? `${t.join} ${brand}` : t.brandJoin}</h1>
+      {store && <p className="sm i2">{t.storeJoin}</p>}
       {!brand && <div className="v2-two">
         <Field label={t.brandName}><input name="brand" defaultValue={state?.brand} autoComplete="organization" required autoFocus /></Field>
         <Field label={`${t.website} · ${t.optional}`}><input name="website" defaultValue={state?.website} placeholder="brand.com" autoComplete="url" /></Field>

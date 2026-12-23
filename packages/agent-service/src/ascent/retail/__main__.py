@@ -40,7 +40,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Retailer discovery")
     sub = parser.add_subparsers(dest="command", required=True)
     ingest = sub.add_parser("ingest")
-    ingest.add_argument("--cap", type=int, default=10_000)
+    ingest.add_argument("--cap", type=int, default=1_000_000)
     ingest.add_argument("--segment", choices=("beauty", "maternity"), default="beauty")
     crawl = sub.add_parser("crawl")
     crawl.add_argument("--limit", type=int, default=20)

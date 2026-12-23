@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from typing import Any
@@ -102,12 +103,16 @@ async def ingest_places(store: RetailStore, cap: int = PLACE_CAP, segment: str =
         raise RuntimeError(TOKEN_MISSING)
     segment = "maternity" if segment == "maternity" else "beauty"
     logger.info("reading Foursquare OS Places for %s", segment)
-    raw = fetch_us_places(token, segment=segment)
+    raw = await asyncio.to_thread(fetch_us_places, token, segment)
+    logger.info("fetched %d places for %s", len(raw), segment)
     rank = rank_maternity_places if segment == "maternity" else rank_places
-    ranked = rank(raw, cap=cap)
+    matched_rows = rank(raw, cap=10**9)
+    ranked = matched_rows[: max(0, cap)]
+    logger.info("keeping %d of %d matched %s places", len(ranked), len(matched_rows), segment)
+    await store.reconnect()
     written = await store.upsert_places(ranked)
     websites = sum(1 for row in ranked if row.get("has_website"))
-    matched = len(rank(raw, cap=10**9))
+    matched = len(matched_rows)
     return {
         "segment": segment,
         "source": len(raw),

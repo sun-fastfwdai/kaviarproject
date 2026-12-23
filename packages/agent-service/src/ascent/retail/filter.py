@@ -10,7 +10,7 @@ import re
 from typing import Any, Iterable
 from urllib.parse import urlparse
 
-PLACE_CAP = 10_000
+PLACE_CAP = 1_000_000
 
 COSMETICS_IDS = frozenset({
     "4bf58dd8d48988d10c951735",  # Cosmetics Store

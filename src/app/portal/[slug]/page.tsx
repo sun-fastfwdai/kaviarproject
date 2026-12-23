@@ -15,11 +15,22 @@ import { ConnectAction } from "@/app/(brand)/brands/[slug]/integrations/connect-
 import { env } from "@/lib/env";
 import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
 import { readInstagram } from "@/lib/meta/instagram";
+import { Icon } from "@/components/icon";
+import { SourceTile, type Source } from "@/components/logos";
 import "../portal.css";
 
 export const metadata = { title: "Today" };
 
 const first = (name: string) => name.split(/\s+/)[0];
+type AdAccount = { id: string; name: string; currency: string; timezone_name: string; account_status: number };
+/** Why the Facebook login didn't finish, and what to do next. */
+const META_ERRORS: Record<string, string> = {
+  denied: "Facebook didn’t give Kaviar access. Connect again and allow every item.",
+  token: "Facebook blocked this login. Your Kaviar contact has to add your Facebook account first.",
+  no_accounts: "This Facebook login has no ad account. Use the login that runs your ads.",
+  config: "Meta Ads isn’t switched on yet.",
+  meta_account: "That ad account is no longer in the list. Connect again.",
+};
 
 async function Today({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { slug } = await params;
@@ -30,8 +41,12 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   if (me.brands && brand.portal?.signup && !brand.portal.onboarded) redirect(`/portal/setup/${slug}`);
   const conns = await getConnections(brand.id);
   const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected", tiktok = conns.tiktok?.status === "connected";
+  // The Facebook login worked but sees several ad accounts: the brand picks its own here.
+  const adAccounts = conns.meta?.status === "choose_account" ? ((conns.meta.details as { accounts?: AdAccount[] } | null)?.accounts ?? []) : [];
   const shopifyReady = shopifyReadyFor({ slug, shop: conns.shopify?.externalId }), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
   const shopifyScopes = shopifyReady ? shopifyAppFor({ slug, shop: conns.shopify?.externalId }).scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
+  const host = (conns.shopify?.details as { primaryHost?: unknown } | null)?.primaryHost;
+  const shopHost = shopify && typeof host === "string" && host ? host : null; // the store's own address reads better than its Shopify handle
   const [c, month, ig] = await Promise.all([counts(brand.id), thisMonth(brand.id, brand.timezone, shopify, meta), meta ? readInstagram(brand.id).catch(() => null) : null]);
   const socials = brand.portal?.socials ?? [];
   const noCost = await missingCosts(brand.id, shopify && c.shopVariants > 0);
@@ -69,17 +84,29 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
         {q.connected === "shopify" && <div className="notice green">Shopify connected · products are coming in</div>}
         {q.connected === "meta" && <div className="notice green">Meta Ads connected</div>}
         {q.connected === "tiktok" && <div className="notice green">TikTok Shop connected</div>}
-        {typeof q.error === "string" && <div className="notice red">That connection didn’t finish. Try again.</div>}
+        {typeof q.error === "string" && <div className="notice red">{(q.from === "meta" && META_ERRORS[q.error]) || "That connection didn’t finish. Try again."}</div>}
 
-        <div className="card col g12" style={{ padding: 16 }}>
-          <span className="h3">Connections</span>
+        <div className="card">
+          <div className="card-h between">
+            <span className="h3">Connections</span>
+            <span className="xs i3 num">{[shopify, meta, tiktok].filter(Boolean).length} of 3</span>
+          </div>
           {([
-            ["Shopify", shopify, <ConnectAction key="s" kind="shopify" label={shopify ? "Reconnect" : "Connect"} slug={slug} dark={!shopify} portal shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} reconnect={shopify} />],
-            ["Meta Ads", meta, <ConnectAction key="m" kind="meta" label={meta ? "Reconnect" : "Connect"} slug={slug} dark={!meta} portal ready={metaReady} reconnect={meta} />],
-            ["TikTok Shop", tiktok, tiktok ? <span key="t" className="sm c-green">Connected</span> : tiktokReady ? <a key="t" className="btn sm dark" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&region=US`}>Connect</a> : <span key="t" className="xs i3">App keys not set</span>],
-          ] as [string, boolean, ReactNode][]).map(([name, on, action]) => (
-            <div key={name} className="row between g12" style={{ minHeight: 36 }}>
-              <span className="row g8 sm"><span className={`dot ${on ? "green" : ""}`} />{name}</span>
+            ["shopify", "Shopify", shopify, shopHost ?? conns.shopify?.externalId ?? null, null,
+              <ConnectAction key="s" kind="shopify" label={shopify ? "Reconnect" : "Connect"} slug={slug} dark={!shopify} portal shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} reconnect={shopify} />],
+            ["meta", "Meta Ads", meta, meta ? conns.meta?.displayName ?? conns.meta?.externalId ?? null : null, adAccounts.length ? "Pick your ad account" : null, adAccounts.length
+              ? <ConnectAction key="pick" kind="choose" label="Choose ad account" slug={slug} dark portal ready={metaReady} accounts={adAccounts} startOpen={q.pick === "meta"} />
+              : <ConnectAction key="m" kind="meta" label={meta ? "Reconnect" : "Connect"} slug={slug} dark={!meta} portal ready={metaReady} reconnect={meta} />],
+            ["tiktok", "TikTok Shop", tiktok, tiktok ? conns.tiktok?.displayName ?? null : null, null,
+              tiktok ? null : tiktokReady ? <a key="t" className="btn sm dark" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&region=US`}>Connect</a> : <span key="t" className="xs i3">Not available yet</span>],
+          ] as [Source, string, boolean, string | null, string | null, ReactNode][]).map(([provider, name, on, what, waiting, action]) => (
+            <div key={provider} className="pt-conn">
+              <SourceTile provider={provider} size={36} />
+              <div className="col g2" style={{ flex: 1, minWidth: 0 }}>
+                <span className="sm w5 i1">{name}</span>
+                <span className="xs i3 pt-clip">{what ?? (on ? "Connected" : "Not connected")}</span>
+              </div>
+              {on ? <span className="pill green"><Icon name="check-circle" size={12} />Connected</span> : waiting ? <span className="pill amber">{waiting}</span> : null}
               {action}
             </div>
           ))}

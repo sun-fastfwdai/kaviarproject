@@ -8,6 +8,7 @@ import { AuthPage } from "@/components/site/auth-page";
 import { AUTH } from "@/components/site/auth-copy";
 import type { Lang } from "@/components/site/copy";
 import { JoinForm } from "./form";
+import { hasHeldStore } from "@/lib/shopify/held";
 
 export const metadata = { title: "Create account" };
 
@@ -16,7 +17,7 @@ async function Form({ lang, searchParams }: { lang: Lang; searchParams: Promise<
   const me = await getMember(), t = AUTH[lang];
   const code = String((await searchParams).code ?? "").trim();
   if (me) redirect(me.role === "agency" && code ? `/agency/join?code=${encodeURIComponent(code)}` : homeOf(me));
-  if (!code) return <JoinForm lang={lang} code={null} brand={null} />;
+  if (!code) return <JoinForm lang={lang} code={null} brand={null} store={await hasHeldStore()} />;
   const I = schema.invites;
   const [row] = await db.select({ role: I.role, uses: I.uses, maxUses: I.maxUses, brand: schema.brands.name })
     .from(I).leftJoin(schema.brands, eq(schema.brands.id, I.brandId))

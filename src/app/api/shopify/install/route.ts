@@ -14,14 +14,24 @@ import { REPORTS_SCOPE } from "@/lib/shopify/reports";
 /**
  * Starts the Shopify install. Two entry points:
  *  - from Kaviar's Integrations page: ?brand=<slug>&shop=<domain>
- *  - from Shopify (app URL / install link): ?shop=&hmac=&timestamp= — we match the store to a brand on callback.
+ *  - from Shopify (app URL / install link): ?shop=&hmac=&timestamp= — we match the store to a brand on callback. Signed in or not.
  */
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   const member = await getMember();
   const portal = q.get("portal") === "1" || q.get("portal") === "setup"; // started from the brand portal: come back there
   const setup = q.get("portal") === "setup"; // …to the brand's setup steps
-  if (!member) return NextResponse.redirect(new URL(`${portal ? "/portal/login" : "/login"}?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`, req.url));
+  if (!member) {
+    // Shopify's own install request (the App Store, an install link): straight to Shopify's approval screen, as Shopify requires.
+    // Nobody is signed in yet, so the store is held until they sign in or create an account (lib/shopify/held).
+    const from = q.has("hmac") ? normalizeShop(q.get("shop")) : null;
+    if (from && shopifyReadyFor({ shop: from }) && verifyShopifyQueryHmac(q, { shop: from })) {
+      const app = shopifyAppFor({ shop: from });
+      const state = await startOAuth("kv_shopify_oauth", { brandId: null, shop: from, memberId: null, portal: true, setup: false });
+      return NextResponse.redirect(authorizeUrl(from, state, scopesAllowed(app, []), app));
+    }
+    return NextResponse.redirect(new URL(`${portal ? "/portal/login" : "/login"}?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`, req.url));
+  }
   if (!env.shopifyConfigured()) return NextResponse.json({ error: "Shopify app keys are not configured" }, { status: 500 });
 
   const slug = q.get("brand");

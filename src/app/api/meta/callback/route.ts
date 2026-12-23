@@ -15,12 +15,17 @@ export async function GET(req: NextRequest) {
   const back = (path: string) => {
     const connected = path.includes("connected=meta");
     const error = path.match(/error=([^&]+)/)?.[1];
+    // A brand never leaves its portal: it picks the ad account there, and a failure comes back with its reason.
     const dest = st.portal
-      ? path === "integrations" ? `/brands/${st.slug}/integrations` : `/portal/${st.slug}?${connected ? "connected=meta" : `error=${error ?? "denied"}`}`
+      ? `/portal/${st.slug}?${connected ? "connected=meta" : path === "integrations" ? "pick=meta" : `error=${error ?? "denied"}&from=meta`}`
       : `/brands/${st.slug}/${path}`;
     return NextResponse.redirect(new URL(dest, req.url));
   };
-  if (q.get("error") || !q.get("code")) return back("integrations?error=denied");
+  if (q.get("error") || !q.get("code")) {
+    // Facebook's own words for why the login stopped (no token in these), so a refused login can be told from a cancelled one.
+    console.error("meta oauth refused", { brand: st.slug, error: q.get("error"), reason: q.get("error_reason"), code: q.get("error_code"), message: q.get("error_description") ?? q.get("error_message") });
+    return back("integrations?error=denied");
+  }
 
   let token: string, expiresAt: Date | null, accounts, granted: string[];
   try {
@@ -31,7 +36,10 @@ export async function GET(req: NextRequest) {
     console.error("meta oauth", e);
     return back("integrations?error=token");
   }
-  if (!accounts.length) return back("integrations?error=no_accounts");
+  if (!accounts.length) {
+    console.error("meta oauth: login sees no ad account", { brand: st.slug, granted });
+    return back("integrations?error=no_accounts");
+  }
 
   const one = accounts.length === 1 ? accounts[0] : null;
   // Signing in again must not undo the access test: it was passed on an ad account, and holds for as long as the same account is used.

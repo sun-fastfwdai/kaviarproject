@@ -20,11 +20,13 @@ describe("retail crawl control actions", () => {
     expect(retailMethod("start", "POST")).toBe(true);
     expect(retailMethod("ingest", "GET")).toBe(false);
   });
-  it("caps a crawl run at 10000 domains and ingest at 10000 places", () => {
+  it("caps a crawl run at 10000 domains and ingest at 1000000 places", () => {
     expect(JSON.parse(clampRetailStart(JSON.stringify({ limit: 9_000_000 }))).limit).toBe(10_000);
     expect(JSON.parse(clampRetailStart(JSON.stringify({ limit: 0 }))).limit).toBe(1);
     expect(JSON.parse(clampRetailStart("not-json")).limit).toBe(20);
-    expect(JSON.parse(clampRetailIngest(JSON.stringify({ cap: 50_000 }))).cap).toBe(10_000);
+    expect(JSON.parse(clampRetailIngest(JSON.stringify({ cap: 50_000 }))).cap).toBe(50_000);
+    expect(JSON.parse(clampRetailIngest(JSON.stringify({ cap: 9_000_000 }))).cap).toBe(1_000_000);
+    expect(JSON.parse(clampRetailIngest("{}")).cap).toBe(1_000_000);
     expect(JSON.parse(clampRetailIngest(JSON.stringify({ segment: "maternity" }))).segment).toBe("maternity");
     expect(JSON.parse(clampRetailIngest("{}")).segment).toBe("beauty");
   });

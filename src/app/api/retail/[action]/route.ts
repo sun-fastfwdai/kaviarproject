@@ -4,7 +4,7 @@ import { retailAction, retailControlFetch } from "@/lib/retail/control";
 import { retailCounts } from "@/lib/retail/data";
 import { clampRetailIngest, clampRetailStart } from "@/lib/retail/paths";
 
-export const maxDuration = 180;
+export const maxDuration = 300;
 
 async function team() {
   const member = await getMember();
