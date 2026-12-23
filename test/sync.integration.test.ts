@@ -151,7 +151,7 @@ describe("runBrandSync", () => {
 
   it("stores the rotated refresh token encrypted", async () => {
     const { db, schema } = m.db;
-    const rows = await db.select().from(schema.connections);
+    const rows = await db.select().from(schema.connections).where(eq(schema.connections.brandId, brandId));
     const shop = rows.find((r) => r.provider === "shopify")!;
     expect(shop.refreshToken).not.toContain("shprt_1");
     expect(m.crypto.decrypt(shop.refreshToken!)).toBe("shprt_1");
@@ -186,7 +186,7 @@ describe("runBrandSync", () => {
     vi.mocked(fetch).mockImplementationOnce(() => Promise.resolve(new Response("unauthorized", { status: 401 })));
     const out = await m.run.runBrandSync(brandId, "manual", ["shopify"]);
     expect(out[0].status).toBe("error");
-    const shop = (await db.select().from(schema.connections)).find((r) => r.provider === "shopify")!;
+    const shop = (await db.select().from(schema.connections).where(eq(schema.connections.brandId, brandId))).find((r) => r.provider === "shopify")!; // this brand's own: other test files leave stores in the table
     expect(shop.status).toBe("needs_reauth");
   });
 });
