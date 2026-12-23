@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 5
     env:
       DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+      POOLED_DATABASE_URL: ${{ secrets.PROD_POOLED_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,29 +33,46 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'EOF'
           import pg from "pg";
-          const url = process.env.DATABASE_URL;
-          if (!url) throw new Error("PROD_DIRECT_DATABASE_URL is empty");
-          const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 20000, statement_timeout: 15000 });
-          await client.connect();
+          async function connect(url, label) {
+            if (!url) throw new Error(`${label} is empty`);
+            const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 20000, statement_timeout: 15000 });
+            await client.connect();
+            console.log(`connected ${label}`);
+            return client;
+          }
+          let client;
+          try {
+            client = await connect(process.env.DATABASE_URL, "session");
+          } catch (err) {
+            console.log(`session failed: ${err instanceof Error ? err.message : err}`);
+            client = await connect(process.env.POOLED_DATABASE_URL, "transaction");
+          }
           const activity = await client.query(`
             select pid, usename, application_name, state, wait_event_type, wait_event,
-                   now() - query_start as age, left(query, 180) as query
+                   round(extract(epoch from (now() - query_start))::numeric, 1) as age_s,
+                   left(query, 180) as query
             from pg_stat_activity
             where datname = current_database()
             order by query_start nulls last
           `);
           console.log(`connections ${activity.rowCount}`);
           for (const row of activity.rows) {
-            console.log([row.pid, row.usename, row.application_name, row.state, row.wait_event_type, row.wait_event, row.age, row.query].join(" | "));
+            console.log([row.pid, row.usename, row.application_name, row.state, row.wait_event_type, row.wait_event, row.age_s, row.query].join(" | "));
           }
+          const vacuum = await client.query(`
+            select pid, phase, relid::regclass as rel, heap_blks_total, heap_blks_scanned, heap_blks_vacuumed
+            from pg_stat_progress_vacuum
+          `);
+          console.log(`vacuum ${vacuum.rowCount}`);
+          for (const row of vacuum.rows) console.log([row.pid, row.phase, row.rel, row.heap_blks_scanned, row.heap_blks_total, row.heap_blks_vacuumed].join(" | "));
           const locks = await client.query(`
-            select a.pid, a.state, now() - a.query_start as age, left(a.query, 180) as query
+            select a.pid, a.state, round(extract(epoch from (now() - a.query_start))::numeric, 1) as age_s, left(a.query, 180) as query
             from pg_locks l
             join pg_stat_activity a on a.pid = l.pid
             where not l.granted
             order by a.query_start
           `);
           console.log(`waiting locks ${locks.rowCount}`);
-          for (const row of locks.rows) console.log([row.pid, row.state, row.age, row.query].join(" | "));
+          for (const row of locks.rows) console.log([row.pid, row.state, row.age_s, row.query].join(" | "));
           await client.end();
           EOF
