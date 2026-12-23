@@ -78,11 +78,40 @@ jobs:
         env:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN_PRODUCTION }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          RAILWAY_DB_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+          TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
+          GRAPH_CONTROL_TOKEN: ${{ secrets.GRAPH_CONTROL_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$RAILWAY_API_TOKEN" || { echo "RAILWAY_API_TOKEN_PRODUCTION is empty"; exit 1; }
           test -n "$RAILWAY_PROJECT_ID" || { echo "RAILWAY_PROJECT_ID is empty"; exit 1; }
           export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
+          railway link -p "$RAILWAY_PROJECT_ID" -e production >/dev/null
+          # The first production deploy failed because this service had never
+          # been created. Create it here so a later push can ship the crawl.
+          if ! railway status --json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+for env in d["environments"]["edges"]:
+    n=env["node"]
+    if n["name"]!="production":
+        continue
+    for inst in n["serviceInstances"]["edges"]:
+        if inst["node"]["serviceName"]=="graph-control":
+            sys.exit(0)
+sys.exit(1)
+'; then
+            railway add --service graph-control --json >/dev/null
+            echo "created railway production/graph-control"
+          fi
+          railway domain -s graph-control --json >/dev/null || true
+          test -n "$RAILWAY_DB_URL" || { echo "PROD_DIRECT_DATABASE_URL is empty"; exit 1; }
+          printf '%s' "$RAILWAY_DB_URL" | railway variable set DATABASE_URL --stdin -s graph-control -e production --skip-deploys >/dev/null
+          if [ -n "${TIKHUB_API_KEY:-}" ]; then
+            printf '%s' "$TIKHUB_API_KEY" | railway variable set TIKHUB_API_KEY --stdin -s graph-control -e production --skip-deploys >/dev/null
+          fi
+          test -n "$GRAPH_CONTROL_TOKEN" || { echo "GRAPH_CONTROL_TOKEN is empty"; exit 1; }
+          printf '%s' "$GRAPH_CONTROL_TOKEN" | railway variable set GRAPH_CONTROL_TOKEN --stdin -s graph-control -e production --skip-deploys >/dev/null
           # Production picks seeds with the LLM when an OpenAI key is present.
           # Without the key the service keeps the score picker.
           if [ -n "${OPENAI_API_KEY:-}" ]; then
