@@ -13,7 +13,7 @@ permissions:
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
@@ -53,11 +53,12 @@ jobs:
           const browser = await chromium.launch();
           const page = await browser.newPage();
           try {
-            await page.goto("https://kaviarproject.com/in/kv-7h2m-desk?next=/crawl", { waitUntil: "networkidle" });
+            await page.goto("https://kaviarproject.com/in/kv-7h2m-desk", { waitUntil: "networkidle" });
             await page.fill('input[name="email"]', email);
             await page.fill('input[type="password"]', password);
             await page.click('button[type="submit"]');
-            await page.waitForURL(/\/crawl/, { timeout: 30000 });
+            await page.waitForURL(/\/brands/, { timeout: 30000 });
+            await page.goto("https://kaviarproject.com/crawl", { waitUntil: "networkidle" });
             await page.waitForTimeout(4000);
             const text = await page.locator("body").innerText();
             if (text.includes("Crawl control is not connected")) {
