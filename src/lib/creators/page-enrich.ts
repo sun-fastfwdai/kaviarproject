@@ -218,7 +218,7 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
 export async function latestJob(): Promise<EnrichJob | null> {
   const row = await pool.query<EnrichJob & { stale: boolean }>(
     `SELECT id, source, status, total, done, failed, current_username AS "currentUsername", last_error AS "lastError",
-            updated_at < NOW() - interval '270 seconds' AS stale
+            updated_at < NOW() - interval '60 seconds' AS stale
      FROM creator_page_enrich_jobs ORDER BY created_at DESC LIMIT 1`,
   );
   const job = row.rows[0] ?? null;
