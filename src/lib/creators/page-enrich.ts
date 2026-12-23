@@ -143,6 +143,14 @@ function whereSql(source: EnrichSource, o: { q: string; emailOnly: boolean; enri
 }
 
 export async function enrichCounts(source: EnrichSource) {
+  if (source === "crawl") {
+    const row = await pool.query<{ total: number; enriched: number; email: number }>(
+      `SELECT (SELECT count(*)::int FROM tiktok_accounts) AS total,
+              (SELECT count(*)::int FROM creator_page_profiles WHERE pulled_at IS NOT NULL AND (videos_seen + pinned_skipped) > 0) AS enriched,
+              (SELECT count(*)::int FROM tiktok_accounts WHERE email IS NOT NULL AND btrim(email) <> '') AS email`,
+    );
+    return row.rows[0] ?? { total: 0, enriched: 0, email: 0 };
+  }
   const s = sourceSql(source);
   const row = await pool.query<{ total: number; enriched: number; email: number }>(
     `SELECT count(*)::int AS total,
@@ -154,6 +162,10 @@ export async function enrichCounts(source: EnrichSource) {
 }
 
 export async function listEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null; page: number }) {
+  if (source === "crawl" && !o.q) {
+    const rows = await pickCrawlBatch(o, PAGE);
+    return { rows, total: rows.length, page: 1, pages: 1 };
+  }
   const s = sourceSql(source);
   const params: unknown[] = [];
   const clause = whereSql(source, o, params);
@@ -176,6 +188,25 @@ export async function listEnrich(source: EnrichSource, o: { q: string; emailOnly
 }
 
 export async function countEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }) {
+  if (source === "crawl" && !o.q) {
+    const params: unknown[] = [];
+    const where: string[] = [];
+    if (o.emailOnly) where.push("a.email IS NOT NULL AND btrim(a.email) <> ''");
+    if (o.enriched === "yes") where.push("p.pulled_at IS NOT NULL AND (p.videos_seen + p.pinned_skipped) > 0");
+    if (o.enriched === "no") where.push("(p.pulled_at IS NULL OR (p.videos_seen + p.pinned_skipped) = 0 OR cardinality(COALESCE(p.tags, '{}')) = 0 OR cardinality(COALESCE(p.keywords, '{}')) = 0)");
+    if (o.before) {
+      params.push(o.before);
+      where.push(`(p.pulled_at IS NULL OR p.pulled_at < $${params.length})`);
+    }
+    const count = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM tiktok_accounts a
+       LEFT JOIN creator_page_profiles p ON p.creator_id = a.username
+       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}`,
+      params,
+    );
+    return count.rows[0]?.n ?? 0;
+  }
   const s = sourceSql(source);
   const params: unknown[] = [];
   const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
@@ -183,7 +214,121 @@ export async function countEnrich(source: EnrichSource, o: { q: string; emailOnl
   return count.rows[0]?.n ?? 0;
 }
 
+function needsEnrich(row: { pulledAt: Date | string | null; videosSeen: number; pinnedSkipped: number; tags: string[] | null; keywords: string[] | null }, o: { enriched: EnrichFilter; before: string | null; skipFailedSince?: string | null }) {
+  const pulled = row.pulledAt ? new Date(row.pulledAt).getTime() : null;
+  if (o.skipFailedSince && pulled && pulled >= new Date(o.skipFailedSince).getTime()) return false;
+  if (o.before && pulled && pulled >= new Date(o.before).getTime()) return false;
+  if (o.enriched === "yes") return Boolean(pulled && row.videosSeen + row.pinnedSkipped > 0);
+  if (o.enriched === "all") return true;
+  return !pulled || row.videosSeen + row.pinnedSkipped === 0 || (row.tags ?? []).length === 0 || (row.keywords ?? []).length === 0;
+}
+
+async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; before: string | null; skipFailedSince?: string | null }, limit = 1) {
+  const found: EnrichRow[] = [];
+  let started = false;
+  let afterFollowers = 0;
+  let afterUsername = "";
+  for (;;) {
+    const params: unknown[] = [];
+    const where: string[] = [];
+    if (o.emailOnly) where.push("a.email IS NOT NULL AND btrim(a.email) <> ''");
+    if (started) {
+      params.push(afterFollowers, afterUsername);
+      where.push(`(a.followers < $${params.length - 1} OR (a.followers = $${params.length - 1} AND a.username > $${params.length}))`);
+    }
+    params.push(80);
+    const accounts = await pool.query<{ username: string; name: string; followers: number; email: string | null }>(
+      `SELECT a.username, a.name, a.followers, a.email
+       FROM tiktok_accounts a
+       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+       ORDER BY a.followers DESC, a.username
+       LIMIT $${params.length}`,
+      params,
+    );
+    if (!accounts.rows.length) return found;
+    const last = accounts.rows[accounts.rows.length - 1];
+    started = true;
+    afterFollowers = last.followers;
+    afterUsername = last.username;
+    const names = accounts.rows.map((row) => row.username);
+    const joined = await pool.query<{
+      username: string;
+      creatorId: string;
+      pulledAt: Date | string | null;
+      labeledAt: Date | string | null;
+      category: string;
+      videosSeen: number;
+      pinnedSkipped: number;
+      tags: string[] | null;
+      keywords: string[] | null;
+    }>(
+      `SELECT a.username, a.username AS "creatorId",
+              p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
+              COALESCE(p.videos_seen, 0) AS "videosSeen", COALESCE(p.pinned_skipped, 0) AS "pinnedSkipped",
+              p.tags, p.keywords
+       FROM tiktok_accounts a
+       LEFT JOIN creator_page_profiles p ON p.creator_id = a.username
+       WHERE a.username = ANY($1::text[])`,
+      [names],
+    );
+    const byName = new Map(joined.rows.map((row) => [row.username, row]));
+    const missing = joined.rows.filter((row) => !row.pulledAt).map((row) => row.username);
+    if (missing.length) {
+      const mapped = await pool.query<{
+        username: string;
+        creatorId: string;
+        pulledAt: Date | string | null;
+        labeledAt: Date | string | null;
+        category: string;
+        videosSeen: number;
+        pinnedSkipped: number;
+        tags: string[] | null;
+        keywords: string[] | null;
+      }>(
+        `SELECT lower(k.username) AS username, k.creator_id AS "creatorId",
+                p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
+                COALESCE(p.videos_seen, 0) AS "videosSeen", COALESCE(p.pinned_skipped, 0) AS "pinnedSkipped",
+                p.tags, p.keywords
+         FROM tiktok_kalodata_creators k
+         LEFT JOIN creator_page_profiles p ON p.creator_id = k.creator_id
+         WHERE lower(k.username) = ANY($1::text[])`,
+        [missing],
+      );
+      for (const row of mapped.rows) {
+        const current = byName.get(row.username);
+        if (!current || row.pulledAt) byName.set(row.username, row);
+        else byName.set(row.username, { ...current, creatorId: row.creatorId });
+      }
+    }
+    for (const account of accounts.rows) {
+      const profile = byName.get(account.username);
+      if (!profile || !needsEnrich({
+        pulledAt: profile.pulledAt,
+        videosSeen: profile.videosSeen,
+        pinnedSkipped: profile.pinnedSkipped,
+        tags: profile.tags,
+        keywords: profile.keywords,
+      }, o)) continue;
+      found.push({
+        creatorId: profile.creatorId,
+        username: account.username,
+        name: account.name,
+        followers: account.followers,
+        hasEmail: Boolean(account.email && account.email.trim()),
+        pulledAt: profile.pulledAt ? new Date(profile.pulledAt).toISOString() : null,
+        labeledAt: profile.labeledAt ? new Date(profile.labeledAt).toISOString() : null,
+        category: profile.category,
+        tags: profile.tags ?? [],
+        keywords: profile.keywords ?? [],
+        videosSeen: profile.videosSeen,
+      });
+      if (found.length >= limit) return found;
+    }
+  }
+}
+
 async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null; skipFailedSince?: string | null; limit?: number }) {
+  if (source === "crawl" && !o.q && o.skipFailedSince) return pickCrawlBatch(o, o.limit && o.limit > 0 ? o.limit : 1);
   const s = sourceSql(source);
   const params: unknown[] = [];
   const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
@@ -197,7 +342,7 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
               p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
               COALESCE(p.videos_seen, 0) AS "videosSeen"
        FROM ${s.from} ${next}
-       ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}${o.limit && o.limit > 0 ? ` LIMIT ${Math.floor(o.limit)}` : ""}`,
+       ORDER BY ${s.followers} DESC NULLS LAST, ${s.username}${o.limit && o.limit > 0 ? ` LIMIT ${Math.floor(o.limit)}` : ""}`,
       params,
     );
     return rows.rows;
@@ -306,6 +451,11 @@ async function runJob(id: string) {
     await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() - interval '5 minutes' WHERE id = $1 AND status = 'running'`, [id]);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    if (/statement timeout|canceling statement/i.test(message)) {
+      console.error(`[enrich] ${message}`);
+      await pool.query(`UPDATE creator_page_enrich_jobs SET last_error = $2, updated_at = NOW() - interval '5 minutes' WHERE id = $1 AND status = 'running'`, [id, message.slice(0, 400)]);
+      return;
+    }
     await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'failed', last_error = $2, updated_at = NOW() WHERE id = $1`, [id, message.slice(0, 400)]);
   } finally {
     if (g.__kaviarEnrich === id) g.__kaviarEnrich = undefined;

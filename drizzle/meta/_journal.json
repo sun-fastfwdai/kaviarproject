@@ -470,6 +470,13 @@
       "when": 1798000000000,
       "tag": "0060_retailer_segment",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798012800000,
+      "tag": "0061_tiktok_accounts_email_followers",
+      "breakpoints": true
     }
   ]
 }
