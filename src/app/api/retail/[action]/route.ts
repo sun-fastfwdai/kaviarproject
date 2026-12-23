@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getMember } from "@/lib/auth";
 import { retailAction, retailControlFetch } from "@/lib/retail/control";
+import { retailCounts } from "@/lib/retail/data";
 import { clampRetailIngest, clampRetailStart } from "@/lib/retail/paths";
 
 export const maxDuration = 180;
@@ -21,6 +22,17 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ action: string }
   const body = action === "start" ? clampRetailStart(raw) : action === "ingest" ? clampRetailIngest(raw) : raw;
   try {
     const upstream = await retailControlFetch(action, { method: req.method, body });
+    if (action === "status" && upstream.status >= 500) {
+      const counts = await retailCounts();
+      return NextResponse.json({
+        phase: "idle",
+        crawlerConnected: false,
+        tokenPresent: undefined,
+        db: counts,
+        job: null,
+        error: "Retail crawl control is not connected. The list still works; crawl and ingest need the local crawler.",
+      });
+    }
     const text = await upstream.text();
     return new NextResponse(text, {
       status: upstream.status,

@@ -22,8 +22,10 @@ export type RetailRow = {
   instagram: string | null;
   brands: string[];
   categoryLabels: string[];
+  productCategories: string[];
   segment: string;
   crawlStatus: string;
+  crawlError: string | null;
   carriesKbeauty: boolean | null;
   acceptsNewBrands: boolean | null;
   matchScore: number | null;
@@ -31,6 +33,10 @@ export type RetailRow = {
   why: string | null;
   priceMin: number | null;
   priceMax: number | null;
+  address: string | null;
+  postcode: string | null;
+  phone: string | null;
+  pagesCrawled: number | null;
 };
 
 const PAGE = 40;
@@ -68,9 +74,17 @@ export async function listRetailers(input: {
       and (${segment}::text is null or p.segment = ${segment})`;
   const [{ n }] = await rows<{ n: number }>(sql`select count(*)::int as n from retailer_places p ${filters}`);
   const list = await rows<RetailRow>(sql`
-    select p.id, p.name, p.city, p.region, p.website, p.domain, p.emails, p.buyer_emails as "buyerEmails",
+    select p.id, p.name, p.address, p.city, p.region, p.postcode, p.phone, p.website, p.domain,
+           case
+             when cardinality(p.emails) > 0 then p.emails
+             when p.fsq_email is not null and p.fsq_email <> '' then array[lower(p.fsq_email)]
+             else '{}'::text[]
+           end as emails,
+           p.buyer_emails as "buyerEmails",
            coalesce(p.instagram, p.fsq_instagram) as instagram, p.brands, p.category_labels as "categoryLabels",
-           p.segment, p.crawl_status as "crawlStatus", p.carries_kbeauty as "carriesKbeauty", p.accepts_new_brands as "acceptsNewBrands",
+           p.product_categories as "productCategories",
+           p.segment, p.crawl_status as "crawlStatus", p.crawl_error as "crawlError", p.pages_crawled as "pagesCrawled",
+           p.carries_kbeauty as "carriesKbeauty", p.accepts_new_brands as "acceptsNewBrands",
            p.match_score as "matchScore", m.score as "brandScore", m.why,
            p.price_min::float8 as "priceMin", p.price_max::float8 as "priceMax"
       from retailer_places p
@@ -127,11 +141,12 @@ export async function recomputeBrandMatches(brandId: string): Promise<number> {
 }
 
 export async function retailCsv(brandId?: string | null): Promise<string> {
-  const list = await rows<RetailRow & { phone: string | null; address: string | null; fsqEmail: string | null }>(sql`
-    select p.name, p.city, p.region, p.address, p.phone, p.website, p.domain,
+  const list = await rows<RetailRow & { fsqEmail: string | null }>(sql`
+    select p.name, p.city, p.region, p.postcode, p.address, p.phone, p.website, p.domain,
            p.emails, p.buyer_emails as "buyerEmails", p.fsq_email as "fsqEmail",
            coalesce(p.instagram, p.fsq_instagram) as instagram, p.brands,
-           p.category_labels as "categoryLabels", p.crawl_status as "crawlStatus",
+           p.category_labels as "categoryLabels", p.product_categories as "productCategories",
+           p.segment, p.crawl_status as "crawlStatus", p.crawl_error as "crawlError",
            p.carries_kbeauty as "carriesKbeauty", p.accepts_new_brands as "acceptsNewBrands",
            coalesce(m.score, p.match_score) as "brandScore", m.why,
            p.price_min::float8 as "priceMin", p.price_max::float8 as "priceMax",
@@ -139,15 +154,15 @@ export async function retailCsv(brandId?: string | null): Promise<string> {
       from retailer_places p
       left join retailer_brand_matches m on m.place_id = p.id and m.brand_id = ${brandId ?? null}::uuid
      order by coalesce(m.score, p.match_score, 0) desc, p.name`);
-  const header = ["name", "city", "region", "address", "phone", "website", "emails", "buyer_emails", "instagram", "brands", "categories", "kbeauty", "accepts_new_brands", "price_min", "price_max", "score", "why", "crawl_status"];
+  const header = ["name", "segment", "address", "city", "region", "postcode", "phone", "website", "emails", "buyer_emails", "instagram", "brands", "categories", "products", "kbeauty", "accepts_new_brands", "price_min", "price_max", "score", "why", "crawl_status", "crawl_error"];
   const lines = [header.join(",")];
   for (const row of list) {
     const emails = [...(row.emails ?? []), row.fsqEmail].filter(Boolean).join(" ");
     lines.push([
-      row.name, row.city, row.region, row.address, row.phone, row.website, emails,
+      row.name, row.segment, row.address, row.city, row.region, row.postcode, row.phone, row.website, emails,
       (row.buyerEmails ?? []).join(" "), row.instagram, (row.brands ?? []).join(" "),
-      (row.categoryLabels ?? []).join(" "), row.carriesKbeauty ? "yes" : "",
-      row.acceptsNewBrands ? "yes" : "", row.priceMin, row.priceMax, row.brandScore ?? row.matchScore, row.why, row.crawlStatus,
+      (row.categoryLabels ?? []).join(" "), (row.productCategories ?? []).join(" "), row.carriesKbeauty ? "yes" : "",
+      row.acceptsNewBrands ? "yes" : "", row.priceMin, row.priceMax, row.brandScore ?? row.matchScore, row.why, row.crawlStatus, row.crawlError,
     ].map(csvCell).join(","));
   }
   return lines.join("\n") + "\n";

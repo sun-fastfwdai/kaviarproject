@@ -183,40 +183,56 @@ export async function countEnrich(source: EnrichSource, o: { q: string; emailOnl
   return count.rows[0]?.n ?? 0;
 }
 
-async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }) {
+async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null; skipFailedSince?: string | null; limit?: number }) {
   const s = sourceSql(source);
   const params: unknown[] = [];
   const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
+  if (o.skipFailedSince) {
+    params.push(o.skipFailedSince);
+    const skip = `NOT (p.pulled_at IS NOT NULL AND p.pulled_at >= $${params.length})`;
+    const next = clause ? `${clause} AND ${skip}` : `WHERE ${skip}`;
+    const rows = await pool.query<EnrichRow>(
+      `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
+              (${s.email} IS NOT NULL AND btrim(${s.email}) <> '') AS "hasEmail",
+              p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
+              COALESCE(p.videos_seen, 0) AS "videosSeen"
+       FROM ${s.from} ${next}
+       ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}${o.limit && o.limit > 0 ? ` LIMIT ${Math.floor(o.limit)}` : ""}`,
+      params,
+    );
+    return rows.rows;
+  }
+  const limit = o.limit && o.limit > 0 ? ` LIMIT ${Math.floor(o.limit)}` : "";
   const rows = await pool.query<EnrichRow>(
     `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
             (${s.email} IS NOT NULL AND btrim(${s.email}) <> '') AS "hasEmail",
             p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
             COALESCE(p.videos_seen, 0) AS "videosSeen"
      FROM ${s.from} ${clause}
-     ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}`,
+     ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}${limit}`,
     params,
   );
   return rows.rows;
 }
 
 export async function latestJob(): Promise<EnrichJob | null> {
-  const row = await pool.query<EnrichJob>(
-    `SELECT id, source, status, total, done, failed, current_username AS "currentUsername", last_error AS "lastError"
+  const row = await pool.query<EnrichJob & { stale: boolean }>(
+    `SELECT id, source, status, total, done, failed, current_username AS "currentUsername", last_error AS "lastError",
+            updated_at < NOW() - interval '270 seconds' AS stale
      FROM creator_page_enrich_jobs ORDER BY created_at DESC LIMIT 1`,
   );
   const job = row.rows[0] ?? null;
-  if (job && (job.status === "queued" || job.status === "running") && g.__kaviarEnrich !== job.id) void runJob(job.id);
-  if (job?.status === "stopping" && g.__kaviarEnrich !== job.id) {
+  if (job?.status === "stopping" && job.stale) {
     await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1 AND status = 'stopping'`, [job.id]);
-    return { ...job, status: "done", currentUsername: null };
+    return { id: job.id, source: job.source, status: "done", total: job.total, done: job.done, failed: job.failed, currentUsername: null, lastError: job.lastError };
   }
-  return job;
+  if (!job) return null;
+  return { id: job.id, source: job.source, status: job.status, total: job.total, done: job.done, failed: job.failed, currentUsername: job.currentUsername, lastError: job.lastError };
 }
 
 export async function startEnrich(input: { source: EnrichSource; q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }) {
   const active = await pool.query<{ id: string; status: string }>(`SELECT id, status FROM creator_page_enrich_jobs WHERE status IN ('queued', 'running', 'stopping') LIMIT 1`);
   if (active.rows[0]) {
-    if (active.rows[0].status !== "stopping") void runJob(active.rows[0].id);
     throw new Error("An enrich job is already running.");
   }
   const total = await countEnrich(input.source, { q: input.q, emailOnly: input.emailOnly, enriched: input.enriched, before: input.before });
@@ -230,8 +246,11 @@ export async function startEnrich(input: { source: EnrichSource; q: string; emai
   const queries = g.__kaviarEnrichQ ?? new Map<string, string>();
   queries.set(id, input.q);
   g.__kaviarEnrichQ = queries;
-  void runJob(id);
   return id;
+}
+
+export async function resumeEnrich(id: string) {
+  await runJob(id);
 }
 
 export async function stopEnrich() {
@@ -240,34 +259,39 @@ export async function stopEnrich() {
 
 async function runJob(id: string) {
   if (g.__kaviarEnrich) return;
+  const claimed = await pool.query<{ source: EnrichSource; email_only: boolean; enriched: EnrichFilter; before: Date | null; q: string; done: number; failed: number; created_at: Date }>(
+    `UPDATE creator_page_enrich_jobs
+     SET status = 'running', updated_at = NOW()
+     WHERE id = $1
+       AND status IN ('queued', 'running')
+       AND (status = 'queued' OR updated_at <= NOW() - interval '270 seconds')
+     RETURNING source, email_only, enriched, before, q, done, failed, created_at`,
+    [id],
+  );
+  const spec = claimed.rows[0];
+  if (!spec) return;
   g.__kaviarEnrich = id;
+  const started = Date.now();
   try {
-    await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'running', updated_at = NOW() WHERE id = $1`, [id]);
-    const job = await pool.query<{ source: EnrichSource; email_only: boolean; enriched: EnrichFilter; before: Date | null; q: string; limit_n: number; done: number; failed: number; total: number }>(
-      `SELECT source, email_only, enriched, before, q, limit_n, done, failed, total FROM creator_page_enrich_jobs WHERE id = $1`,
-      [id],
-    );
-    const spec = job.rows[0];
-    if (!spec) return;
-    const people = await pickEnrich(spec.source, {
-      q: spec.q || jobQuery(id),
-      emailOnly: spec.email_only,
-      enriched: spec.enriched,
-      before: spec.before ? spec.before.toISOString() : null,
-    });
-    if (!people.length) {
-      if (spec.done + spec.failed > 0) {
+    while (Date.now() - started < 240_000) {
+      const state = await pool.query<{ status: string }>(`SELECT status FROM creator_page_enrich_jobs WHERE id = $1`, [id]);
+      if (state.rows[0]?.status === "stopping") {
         await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1`, [id]);
         return;
       }
-      throw new Error("No creators match this filter.");
-    }
-    if (spec.done + spec.failed === 0) {
-      await pool.query(`UPDATE creator_page_enrich_jobs SET total = $2, updated_at = NOW() WHERE id = $1`, [id, people.length]);
-    }
-    for (const person of people) {
-      const state = await pool.query<{ status: string }>(`SELECT status FROM creator_page_enrich_jobs WHERE id = $1`, [id]);
-      if (state.rows[0]?.status === "stopping") break;
+      if (state.rows[0]?.status !== "running") return;
+      const person = (await pickEnrich(spec.source, {
+        q: spec.q || jobQuery(id),
+        emailOnly: spec.email_only,
+        enriched: spec.enriched,
+        before: spec.before ? spec.before.toISOString() : null,
+        skipFailedSince: spec.created_at.toISOString(),
+        limit: 1,
+      }))[0];
+      if (!person) {
+        await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1`, [id]);
+        return;
+      }
       await pool.query(`UPDATE creator_page_enrich_jobs SET current_username = $2, updated_at = NOW() WHERE id = $1`, [id, person.username]);
       try {
         await enrichOne(person.creatorId, person.username);
@@ -275,10 +299,11 @@ async function runJob(id: string) {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         console.error(`[enrich] @${person.username}: ${message}`);
+        await markAttempt(person.creatorId);
         await pool.query(`UPDATE creator_page_enrich_jobs SET failed = failed + 1, last_error = $2, updated_at = NOW() WHERE id = $1`, [id, `@${person.username}: ${message}`.slice(0, 400)]);
       }
     }
-    await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1`, [id]);
+    await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() - interval '5 minutes' WHERE id = $1 AND status = 'running'`, [id]);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'failed', last_error = $2, updated_at = NOW() WHERE id = $1`, [id, message.slice(0, 400)]);
@@ -288,8 +313,18 @@ async function runJob(id: string) {
   }
 }
 
+async function markAttempt(creatorId: string) {
+  await pool.query(
+    `INSERT INTO creator_page_profiles (creator_id, pulled_at) VALUES ($1, NOW())
+     ON CONFLICT (creator_id) DO UPDATE SET pulled_at = NOW()`,
+    [creatorId],
+  );
+}
+
 async function enrichOne(creatorId: string, username: string) {
+  await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE status = 'running' AND current_username = $1`, [username]);
   const videos = await fetchUserPosts(username);
+  await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE status = 'running' AND current_username = $1`, [username]);
   const open = videos.filter((video) => !video.pinned);
   const label = await labelCreator(open, videos);
   applyVideoJudgment(videos, label.videos);
@@ -343,19 +378,29 @@ async function fetchUserPosts(username: string) {
   if (!key) throw new Error("TIKHUB_API_KEY is unset.");
   const attempts: { path: string; params: Record<string, string> }[] = [
     { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos", params: { unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
-    { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v2", params: { unique_id: username, count: "20", max_cursor: "0" } },
+    { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v2", params: { unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
   ];
   let lastReason = "TikHub returned no videos.";
   for (const attempt of attempts) {
-    const videos = await readPostPage(key, attempt.path, attempt.params);
+    await beat(username);
+    const videos = await readPostPage(key, attempt.path, attempt.params).catch((err) => ({ rows: [] as Awaited<ReturnType<typeof readPostPage>>["rows"], reason: err instanceof Error ? err.message : String(err) }));
     if (videos.rows.length) return videos.rows;
     lastReason = videos.reason;
   }
   const secUid = await secUidOf(username, key);
   if (secUid) {
-    const videos = await readPostPage(key, "/api/v1/tiktok/web/fetch_user_post", { secUid, cursor: "0", count: "20" });
-    if (videos.rows.length) return videos.rows;
-    lastReason = videos.reason;
+    const secured: { path: string; params: Record<string, string> }[] = [
+      { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos", params: { sec_user_id: secUid, unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
+      { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v2", params: { sec_user_id: secUid, unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
+      { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v3", params: { sec_user_id: secUid, unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
+      { path: "/api/v1/tiktok/web/fetch_user_post", params: { secUid, cursor: "0", count: "20" } },
+    ];
+    for (const attempt of secured) {
+      await beat(username);
+      const videos = await readPostPage(key, attempt.path, attempt.params).catch((err) => ({ rows: [] as Awaited<ReturnType<typeof readPostPage>>["rows"], reason: err instanceof Error ? err.message : String(err) }));
+      if (videos.rows.length) return videos.rows;
+      lastReason = videos.reason;
+    }
   }
   throw new Error(lastReason);
 }
@@ -369,8 +414,9 @@ async function readPostPage(key: string, path: string, params: Record<string, st
         signal: AbortSignal.timeout(30000),
       });
       const body = await readJson(response) as { data?: Record<string, unknown>; message?: string };
-      if (!response.ok) throw Object.assign(new Error(body.message || `TikHub ${response.status}`), { status: response.status });
+      if (!response.ok) throw Object.assign(new Error(`${path} ${response.status}: ${body.message || JSON.stringify(body).slice(0, 180)}`), { status: response.status });
       const status = Number(body.data?.status_code ?? body.data?.statusCode ?? 0);
+      if (status === 10202 || status === 10221) throw Object.assign(new Error("TikTok user does not exist."), { status: 404 });
       if (status) throw Object.assign(new Error(String(body.data?.status_msg || `TikHub status ${status}`)), { status: 502 });
       return body;
     });
@@ -387,18 +433,35 @@ async function readPostPage(key: string, path: string, params: Record<string, st
 }
 
 async function secUidOf(username: string, key: string) {
+  const lookups: { path: string; params: Record<string, string> }[] = [
+    { path: "/api/v1/tiktok/web/fetch_user_profile", params: { uniqueId: username } },
+    { path: "/api/v1/tiktok/app/v3/handler_user_profile", params: { unique_id: username } },
+    { path: "/api/v1/tiktok/app/v3/get_user_id_and_sec_user_id_by_username", params: { username } },
+  ];
+  for (const lookup of lookups) {
+    try {
+      const payload = await withRetry("TikHub", async () => {
+        const response = await fetch(`https://api.tikhub.io${lookup.path}?${new URLSearchParams(lookup.params)}`, {
+          headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+          signal: AbortSignal.timeout(30000),
+        });
+        const body = await readJson(response) as { data?: Record<string, unknown>; message?: string };
+        if (!response.ok) throw Object.assign(new Error(`${lookup.path} ${response.status}: ${body.message || JSON.stringify(body).slice(0, 180)}`), { status: response.status });
+        return body;
+      });
+      const data = payload.data ?? {};
+      const user = (data.user ?? data.userInfo ?? data) as Record<string, unknown>;
+      const fresh = String(user.sec_uid || user.secUid || user.sec_user_id || data.sec_user_id || data.sec_uid || "");
+      if (fresh) {
+        await pool.query(`UPDATE tiktok_accounts SET sec_uid = $2 WHERE username = $1 AND sec_uid IS DISTINCT FROM $2`, [username, fresh]);
+        return fresh;
+      }
+    } catch (err) {
+      console.error(`[enrich] @${username} profile: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   const stored = await pool.query<{ sec_uid: string | null }>(`SELECT sec_uid FROM tiktok_accounts WHERE username = $1`, [username]);
-  if (stored.rows[0]?.sec_uid) return stored.rows[0].sec_uid;
-  const payload = await withRetry("TikHub", async () => {
-    const response = await fetch(`https://api.tikhub.io/api/v1/tiktok/app/v3/handler_user_profile?${new URLSearchParams({ unique_id: username })}`, {
-      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
-      signal: AbortSignal.timeout(30000),
-    });
-    const body = await readJson(response) as { data?: { user?: { sec_uid?: string } }; message?: string };
-    if (!response.ok) throw Object.assign(new Error(body.message || `TikHub ${response.status}`), { status: response.status });
-    return body;
-  });
-  return payload.data?.user?.sec_uid || "";
+  return stored.rows[0]?.sec_uid || "";
 }
 
 function asAppVideo(video: Record<string, unknown>) {
@@ -710,5 +773,10 @@ async function withRetry<T>(label: string, work: () => Promise<T>) {
 function retryable(err: unknown) {
   const status = typeof err === "object" && err && "status" in err ? Number((err as { status?: number }).status) : 0;
   const message = err instanceof Error ? err.message : String(err);
+  if (status === 404 || /user does not exist/i.test(message)) return false;
   return status === 408 || status === 409 || status === 429 || status >= 500 || /provider returned error|timeout|temporar|overloaded|rate limit|invalid JSON|empty response|fetch failed|aborted/i.test(message);
+}
+
+async function beat(username: string) {
+  await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE status = 'running' AND current_username = $1`, [username]);
 }

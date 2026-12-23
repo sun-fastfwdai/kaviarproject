@@ -6,6 +6,7 @@ type Job = { id: string; status: string; limit: number; total: number; done: num
 type Status = {
   phase?: string;
   error?: string | null;
+  crawlerConnected?: boolean;
   tokenPresent?: boolean;
   tokenHint?: string | null;
   db?: Counts;
@@ -13,10 +14,20 @@ type Status = {
   ingest?: { kept?: number; websites?: number; matched?: number } | null;
 };
 type Row = {
-  id: string; name: string; city: string | null; region: string | null; website: string | null; domain: string | null;
-  emails: string[]; instagram: string | null; brands: string[]; segment: string; crawlStatus: string; carriesKbeauty: boolean | null;
+  id: string; name: string; address: string | null; city: string | null; region: string | null; postcode: string | null;
+  phone: string | null; website: string | null; domain: string | null;
+  emails: string[]; buyerEmails: string[]; instagram: string | null; brands: string[];
+  categoryLabels: string[]; productCategories: string[]; segment: string; crawlStatus: string; crawlError: string | null;
+  carriesKbeauty: boolean | null; acceptsNewBrands: boolean | null;
   matchScore: number | null; brandScore: number | null; why: string | null;
+  priceMin: number | null; priceMax: number | null; pagesCrawled: number | null;
 };
+const COLS = "minmax(180px, 1.3fr) 90px minmax(160px, 1.1fr) 120px 110px minmax(140px, 1fr) minmax(180px, 1.2fr) minmax(140px, 1fr) 110px minmax(140px, 1fr) minmax(120px, 1fr) 90px 80px 80px 80px 80px minmax(140px, 1fr)";
+const HEADS = ["Store", "List", "Address", "City", "Phone", "Website", "Emails", "Buyer emails", "Instagram", "Categories", "Brands", "Products", "Prices", "K-beauty", "New brands", "Crawl", "Score"];
+const dash = (value: string | number | null | undefined) => (value == null || value === "" ? "–" : String(value));
+const join = (values: string[] | null | undefined) => (values && values.length ? values.join(", ") : "–");
+const prices = (row: Row) => (row.priceMin == null && row.priceMax == null ? "–" : `${row.priceMin ?? "?"}–${row.priceMax ?? "?"}`);
+const yes = (value: boolean | null) => (value == null ? "–" : value ? "Yes" : "No");
 type Brand = { id: string; name: string; slug: string };
 type ListPayload = { counts: Counts; rows: Row[]; total: number; page: number; pages: number; brands: Brand[]; error?: string };
 
@@ -50,7 +61,7 @@ export function RetailersView() {
       setStatus(next);
       if (next.error && next.tokenPresent === false) setError(next.error);
     } catch (err) {
-      setStatus({ phase: "idle", error: err instanceof Error ? err.message : String(err), tokenPresent: undefined });
+      setStatus({ phase: "idle", error: err instanceof Error ? err.message : String(err), tokenPresent: undefined, crawlerConnected: false });
     }
   }, []);
 
@@ -92,15 +103,16 @@ export function RetailersView() {
 
   return (
     <div className="scroll">
-      <div className="col g20" style={{ padding: "28px 32px", maxWidth: 1120 }}>
+      <div className="col g20" style={{ padding: "28px 32px", maxWidth: 1680 }}>
         <div className="col g4">
           <h1 className="h1">Retailers</h1>
           <p className="lead">Discover US beauty and maternity stores from Foursquare, crawl public websites, and match them to a brand. Outreach stays manual.</p>
         </div>
 
         {tokenMissing && <div className="notice amber" role="status">Set FSQ_PLACES_TOKEN from the Foursquare Places Portal, then ingest.</div>}
-        {error && !tokenMissing && <div className="notice red" role="status">{error}</div>}
-        {status?.error && status.tokenPresent !== false && status.error !== error && <div className="notice red" role="status">{status.error}</div>}
+        {status?.crawlerConnected === false && <div className="notice amber" role="status">Crawl control is not connected on this deployment. The store list still loads from the database. Crawl and ingest need the local crawler.</div>}
+        {error && !tokenMissing && status?.crawlerConnected !== false && <div className="notice red" role="status">{error}</div>}
+        {status?.error && status.tokenPresent !== false && status.crawlerConnected !== false && status.error !== error && <div className="notice red" role="status">{status.error}</div>}
 
         <div className="card col g16" style={{ padding: 16 }}>
           <div className="row between g12" style={{ alignItems: "center", flexWrap: "wrap" }}>
@@ -157,21 +169,32 @@ export function RetailersView() {
           </div>
 
           <div style={{ overflowX: "auto" }}>
-            <div style={{ minWidth: 860 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 1.5fr) 110px 90px 1fr 80px 90px", gap: 10, padding: "0 16px", minHeight: 36, alignItems: "center", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
-                {["Store", "City", "Crawl", "Contact", "Score", "K-beauty"].map((h) => <span key={h} className="xs i3">{h}</span>)}
+            <div style={{ minWidth: 2200 }}>
+              <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "0 16px", minHeight: 36, alignItems: "center", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)", background: "var(--tray)" }}>
+                {HEADS.map((h) => <span key={h} className="xs i3">{h}</span>)}
               </div>
               {(list?.rows ?? []).map((row) => (
-                <div key={row.id} style={{ display: "grid", gridTemplateColumns: "minmax(180px, 1.5fr) 110px 90px 1fr 80px 90px", gap: 10, padding: "0 16px", minHeight: 48, alignItems: "center", borderBottom: "1px solid var(--line)" }}>
+                <div key={row.id} style={{ display: "grid", gridTemplateColumns: COLS, gap: 10, padding: "8px 16px", minHeight: 56, alignItems: "start", borderBottom: "1px solid var(--line)" }}>
                   <span className="col" style={{ minWidth: 0 }}>
-                    <span className="sm w5 ell">{row.name}</span>
-                    <span className="xs i3 ell">{row.segment} · {row.website || row.domain || "No website"}</span>
+                    <span className="sm w5">{row.name}</span>
+                    <span className="xs i3">{row.domain || "No domain"}</span>
                   </span>
-                  <span className="xs i2 ell">{[row.city, row.region].filter(Boolean).join(", ") || "–"}</span>
-                  <span className="xs">{row.crawlStatus}</span>
-                  <span className="xs ell">{row.emails[0] || row.instagram || "–"}</span>
-                  <span className="sm tnum">{row.brandScore ?? row.matchScore ?? "–"}</span>
-                  <span className="xs">{row.carriesKbeauty ? "Yes" : "–"}</span>
+                  <span className="xs">{row.segment}</span>
+                  <span className="xs i2">{[row.address, row.postcode].filter(Boolean).join(" ") || "–"}</span>
+                  <span className="xs i2">{[row.city, row.region].filter(Boolean).join(", ") || "–"}</span>
+                  <span className="xs">{dash(row.phone)}</span>
+                  <span className="xs">{row.website ? <a href={row.website} target="_blank" rel="noreferrer">{row.website}</a> : "–"}</span>
+                  <span className="xs">{join(row.emails)}</span>
+                  <span className="xs">{join(row.buyerEmails)}</span>
+                  <span className="xs">{row.instagram ? `@${row.instagram.replace(/^@/, "")}` : "–"}</span>
+                  <span className="xs">{join(row.categoryLabels)}</span>
+                  <span className="xs">{join(row.brands)}</span>
+                  <span className="xs">{join(row.productCategories)}</span>
+                  <span className="xs tnum">{prices(row)}</span>
+                  <span className="xs">{yes(row.carriesKbeauty)}</span>
+                  <span className="xs">{yes(row.acceptsNewBrands)}</span>
+                  <span className="xs">{row.crawlStatus}{row.pagesCrawled ? ` · ${row.pagesCrawled}p` : ""}{row.crawlError ? ` · ${row.crawlError}` : ""}</span>
+                  <span className="sm tnum">{row.brandScore ?? row.matchScore ?? "–"}{row.why ? <span className="xs i3" style={{ display: "block" }}>{row.why}</span> : null}</span>
                 </div>
               ))}
               {list && list.rows.length === 0 && <span className="sm i3" style={{ display: "block", padding: 16 }}>No retailers yet. Ingest Foursquare places to start.</span>}
