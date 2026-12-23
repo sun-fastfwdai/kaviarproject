@@ -100,7 +100,7 @@ export function EnrichPanel() {
       }
     };
     void tick();
-    const id = window.setInterval(() => { void tick(); }, 1500);
+    const id = window.setInterval(() => { void tick(); }, 5000);
     return () => {
       live = false;
       window.clearInterval(id);

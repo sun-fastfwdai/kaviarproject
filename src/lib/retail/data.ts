@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
+import { cachedRead, timedPoolQuery } from "../db/short-query";
 import { rows } from "../queries/common";
 import { getIdentity } from "../brand/identity";
 import { scoreBrandMatch, type BrandFit, type RetailerFit } from "./match";
@@ -42,19 +43,21 @@ export type RetailRow = {
 const PAGE = 40;
 
 export async function retailCounts(): Promise<RetailCounts> {
-  const [row] = await rows<RetailCounts>(sql`
-    select
-      count(*)::int as places,
-      count(*) filter (where has_website)::int as websites,
-      count(*) filter (where cardinality(emails) > 0 or fsq_email is not null)::int as emails,
-      count(*) filter (where carries_kbeauty is true)::int as kbeauty,
-      count(*) filter (where match_score >= 70)::int as "highMatch",
-      count(*) filter (where crawl_status = 'crawled')::int as crawled,
-      count(*) filter (where crawl_status = 'pending' and has_website)::int as pending,
-      count(*) filter (where segment = 'beauty')::int as beauty,
-      count(*) filter (where segment = 'maternity')::int as maternity
-    from retailer_places`);
-  return row ?? { places: 0, websites: 0, emails: 0, kbeauty: 0, highMatch: 0, crawled: 0, pending: 0, beauty: 0, maternity: 0 };
+  return cachedRead("retail-counts", 20_000, async () => {
+    const result = await timedPoolQuery<RetailCounts>(`
+      select
+        count(*)::int as places,
+        count(*) filter (where has_website)::int as websites,
+        count(*) filter (where cardinality(emails) > 0 or fsq_email is not null)::int as emails,
+        count(*) filter (where carries_kbeauty is true)::int as kbeauty,
+        count(*) filter (where match_score >= 70)::int as "highMatch",
+        count(*) filter (where crawl_status = 'crawled')::int as crawled,
+        count(*) filter (where crawl_status = 'pending' and has_website)::int as pending,
+        count(*) filter (where segment = 'beauty')::int as beauty,
+        count(*) filter (where segment = 'maternity')::int as maternity
+      from retailer_places`);
+    return result.rows[0] ?? { places: 0, websites: 0, emails: 0, kbeauty: 0, highMatch: 0, crawled: 0, pending: 0, beauty: 0, maternity: 0 };
+  });
 }
 
 export async function listRetailers(input: {

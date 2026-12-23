@@ -78,7 +78,7 @@ export function RetailersView() {
     let live = true;
     const tick = () => { if (live && !busy) { void refreshStatus(); void refreshList().catch((err) => setError(err instanceof Error ? err.message : String(err))); } };
     const start = window.setTimeout(tick, 0);
-    const id = window.setInterval(tick, 2500);
+    const id = window.setInterval(tick, 8000);
     return () => { live = false; window.clearTimeout(start); window.clearInterval(id); };
   }, [refreshStatus, refreshList, busy]);
 

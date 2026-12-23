@@ -11,6 +11,10 @@ on:
         description: Cancel a stuck autovacuum on tiktok_kalodata_creators
         type: boolean
         default: false
+      cancel_long_queries:
+        description: Cancel application queries running longer than 20 seconds
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ jobs:
       DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
       POOLED_DATABASE_URL: ${{ secrets.PROD_POOLED_DATABASE_URL }}
       CANCEL_KALODATA_VACUUM: ${{ inputs.cancel_kalodata_vacuum }}
+      CANCEL_LONG_QUERIES: ${{ inputs.cancel_long_queries }}
     steps:
       - uses: actions/checkout@v4
 
@@ -81,13 +86,30 @@ jobs:
           console.log(`waiting locks ${locks.rowCount}`);
           for (const row of locks.rows) console.log([row.pid, row.state, row.age_s, row.query].join(" | "));
           if (process.env.CANCEL_KALODATA_VACUUM === "true") {
+            try {
+              const cancelled = await client.query(`
+                select pid, pg_cancel_backend(pid) as cancelled
+                from pg_stat_activity
+                where query like 'autovacuum: VACUUM public.tiktok_kalodata_creators%'
+              `);
+              console.log(`cancelled vacuum ${cancelled.rowCount}`);
+              for (const row of cancelled.rows) console.log([row.pid, row.cancelled].join(" | "));
+            } catch (err) {
+              console.log(`cancel vacuum failed: ${err instanceof Error ? err.message : err}`);
+            }
+          }
+          if (process.env.CANCEL_LONG_QUERIES === "true") {
             const cancelled = await client.query(`
-              select pid, pg_cancel_backend(pid) as cancelled
+              select pid, left(query, 80) as query, pg_cancel_backend(pid) as cancelled
               from pg_stat_activity
-              where query like 'autovacuum: VACUUM public.tiktok_kalodata_creators%'
+              where usename = 'postgres'
+                and state = 'active'
+                and pid <> pg_backend_pid()
+                and now() - query_start > interval '20 seconds'
+                and query not like 'autovacuum:%'
             `);
-            console.log(`cancelled vacuum ${cancelled.rowCount}`);
-            for (const row of cancelled.rows) console.log([row.pid, row.cancelled].join(" | "));
+            console.log(`cancelled queries ${cancelled.rowCount}`);
+            for (const row of cancelled.rows) console.log([row.pid, row.cancelled, row.query].join(" | "));
           }
           await client.end();
           EOF
