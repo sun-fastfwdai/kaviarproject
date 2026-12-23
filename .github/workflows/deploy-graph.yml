@@ -90,17 +90,17 @@ jobs:
           # The first production deploy failed because this service had never
           # been created. Create it here so a later push can ship the crawl.
           if ! railway status --json | python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-for env in d["environments"]["edges"]:
-    n=env["node"]
-    if n["name"]!="production":
-        continue
-    for inst in n["serviceInstances"]["edges"]:
-        if inst["node"]["serviceName"]=="graph-control":
-            sys.exit(0)
-sys.exit(1)
-'; then
+          import json,sys
+          d=json.load(sys.stdin)
+          for env in d["environments"]["edges"]:
+              n=env["node"]
+              if n["name"]!="production":
+                  continue
+              for inst in n["serviceInstances"]["edges"]:
+                  if inst["node"]["serviceName"]=="graph-control":
+                      sys.exit(0)
+          sys.exit(1)
+          '; then
             railway add --service graph-control --json >/dev/null
             echo "created railway production/graph-control"
           fi
