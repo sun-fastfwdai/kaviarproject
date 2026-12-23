@@ -15,6 +15,6 @@ ENV NODE_ENV=production
 ENV ENRICH_CONCURRENCY=16
 ENV ENRICH_CONCURRENCY_MAX=160
 ENV ENRICH_TIKHUB_RPS=8
-ENV ENRICH_DB_POOL=40
+ENV ENRICH_DB_POOL=10
 EXPOSE 8794
 CMD ["npx", "tsx", "--conditions=react-server", "scripts/page-enrich-worker.ts"]

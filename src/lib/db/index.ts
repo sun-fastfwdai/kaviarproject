@@ -11,7 +11,7 @@ const g = globalThis as unknown as { __kaviarPool?: Pool };
 function config(): PoolConfig {
   const url = new URL(process.env.DATABASE_URL ?? "postgres://localhost:5432/kaviar");
   const ca = url.searchParams.get("sslrootcert");
-  const max = process.env.VERCEL ? 5 : Math.max(10, Number(process.env.ENRICH_DB_POOL || 40) || 40);
+  const max = process.env.VERCEL ? 5 : Math.max(4, Number(process.env.ENRICH_DB_POOL || 10) || 10);
   if (!ca) return { connectionString: url.toString(), max };
   url.searchParams.delete("sslrootcert");
   url.searchParams.delete("sslmode");
