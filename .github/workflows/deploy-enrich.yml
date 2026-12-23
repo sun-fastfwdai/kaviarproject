@@ -1,0 +1,111 @@
+name: Deploy page-enrich
+
+# Long-running TikTok page enrich worker (Dockerfile.enrich).
+# page-enrich exists only in Railway env "production", so only main deploys.
+# The worker writes columns that ship with Drizzle migrations, so this waits
+# for the same commit's CI `migrate` job before uploading.
+#
+# Required repo secrets:
+#   RAILWAY_API_TOKEN_PRODUCTION
+#   RAILWAY_PROJECT_ID
+#   PROD_DIRECT_DATABASE_URL
+#   TIKHUB_API_KEY
+#   OPENROUTER_API_KEY
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile.enrich
+      - src/lib/creators/page-enrich.ts
+      - src/lib/db/**
+      - scripts/page-enrich-worker.ts
+      - scripts/railway-ensure-enrich.mjs
+      - drizzle/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/deploy-enrich.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-enrich
+  cancel-in-progress: false
+
+env:
+  RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for this commit's migrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=""
+          for _ in $(seq 1 60); do
+            run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --event push --json databaseId -q '.[0].databaseId // empty')
+            [ -n "$run" ] && break
+            sleep 10
+          done
+          test -n "$run" || { echo "No CI push run for $GITHUB_SHA"; exit 1; }
+          for _ in $(seq 1 90); do
+            conclusion=$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json jobs \
+              -q '.jobs[] | select(.name == "migrate") | .conclusion')
+            case "$conclusion" in
+              success) echo "migrate succeeded in CI run $run"; exit 0 ;;
+              "") sleep 10 ;;
+              *) echo "migrate finished as $conclusion in CI run $run"; exit 1 ;;
+            esac
+          done
+          echo "migrate did not finish within 15 minutes"
+          exit 1
+
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli@latest
+
+      - name: Deploy
+        env:
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN_PRODUCTION }}
+          RAILWAY_DB_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+          TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$RAILWAY_API_TOKEN" || { echo "RAILWAY_API_TOKEN_PRODUCTION is empty"; exit 1; }
+          test -n "$RAILWAY_PROJECT_ID" || { echo "RAILWAY_PROJECT_ID is empty"; exit 1; }
+          export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
+          node scripts/railway-ensure-enrich.mjs "$RAILWAY_PROJECT_ID"
+          test -n "$RAILWAY_DB_URL" || { echo "PROD_DIRECT_DATABASE_URL is empty"; exit 1; }
+          printf '%s' "$RAILWAY_DB_URL" | railway variable set DATABASE_URL --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
+          test -n "$TIKHUB_API_KEY" || { echo "TIKHUB_API_KEY is empty"; exit 1; }
+          printf '%s' "$TIKHUB_API_KEY" | railway variable set TIKHUB_API_KEY --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
+          test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY is empty"; exit 1; }
+          printf '%s' "$OPENROUTER_API_KEY" | railway variable set OPENROUTER_API_KEY --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
+          for kv in "ENRICH_CONCURRENCY=16" "ENRICH_CONCURRENCY_MAX=160" "ENRICH_TIKHUB_RPS=8" "ENRICH_DB_POOL=40"; do
+            printf '%s' "${kv#*=}" | railway variable set "${kv%%=*}" --stdin \
+              -p "$RAILWAY_PROJECT_ID" \
+              -s page-enrich \
+              -e production \
+              --skip-deploys
+          done
+          railway scale \
+            -p "$RAILWAY_PROJECT_ID" \
+            -s page-enrich \
+            -e production \
+            us-west2=1 europe-west4-drams3a=0 || echo "could not pin page-enrich region"
+          railway up \
+            --ci \
+            --project "$RAILWAY_PROJECT_ID" \
+            --service page-enrich \
+            --environment production \
+            --message "deploy ${{ github.sha }} from GitHub Actions"

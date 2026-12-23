@@ -27,7 +27,17 @@ export type EnrichJob = {
   failed: number;
   currentUsername: string | null;
   lastError: string | null;
+  concurrency: number;
 };
+
+const CONCURRENCY_MAX = Math.max(1, Math.min(160, Number(process.env.ENRICH_CONCURRENCY_MAX || 160) || 160));
+const CLAIM_STALE = "10 minutes";
+
+export function clampConcurrency(value: unknown) {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n) || n < 1) return 16;
+  return Math.min(CONCURRENCY_MAX, n);
+}
 
 const PAGE = 10;
 const CAPTION_TOPICS: [string, RegExp][] = [
@@ -232,6 +242,7 @@ async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; b
     const params: unknown[] = [];
     const where: string[] = [];
     if (o.emailOnly) where.push("a.email IS NOT NULL AND btrim(a.email) <> ''");
+    where.push(`NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = a.username AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`);
     if (started) {
       params.push(afterFollowers, afterUsername);
       where.push(`(a.followers < $${params.length - 1} OR (a.followers = $${params.length - 1} AND a.username > $${params.length}))`);
@@ -334,7 +345,7 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
   const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
   if (o.skipFailedSince) {
     params.push(o.skipFailedSince);
-    const skip = `NOT (p.pulled_at IS NOT NULL AND p.pulled_at >= $${params.length})`;
+    const skip = `NOT (p.pulled_at IS NOT NULL AND p.pulled_at >= $${params.length}) AND NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = ${s.username} AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`;
     const next = clause ? `${clause} AND ${skip}` : `WHERE ${skip}`;
     const rows = await pool.query<EnrichRow>(
       `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
@@ -363,19 +374,21 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
 export async function latestJob(): Promise<EnrichJob | null> {
   const row = await pool.query<EnrichJob & { stale: boolean }>(
     `SELECT id, source, status, total, done, failed, current_username AS "currentUsername", last_error AS "lastError",
+            COALESCE(concurrency, 16) AS concurrency,
             updated_at < NOW() - interval '60 seconds' AS stale
      FROM creator_page_enrich_jobs ORDER BY created_at DESC LIMIT 1`,
   );
   const job = row.rows[0] ?? null;
   if (job?.status === "stopping" && job.stale) {
     await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1 AND status = 'stopping'`, [job.id]);
-    return { id: job.id, source: job.source, status: "done", total: job.total, done: job.done, failed: job.failed, currentUsername: null, lastError: job.lastError };
+    await pool.query(`DELETE FROM creator_page_enrich_claims WHERE job_id = $1`, [job.id]);
+    return { id: job.id, source: job.source, status: "done", total: job.total, done: job.done, failed: job.failed, currentUsername: null, lastError: job.lastError, concurrency: job.concurrency };
   }
   if (!job) return null;
-  return { id: job.id, source: job.source, status: job.status, total: job.total, done: job.done, failed: job.failed, currentUsername: job.currentUsername, lastError: job.lastError };
+  return { id: job.id, source: job.source, status: job.status, total: job.total, done: job.done, failed: job.failed, currentUsername: job.currentUsername, lastError: job.lastError, concurrency: job.concurrency };
 }
 
-export async function startEnrich(input: { source: EnrichSource; q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }) {
+export async function startEnrich(input: { source: EnrichSource; q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null; concurrency?: number }) {
   const active = await pool.query<{ id: string; status: string }>(`SELECT id, status FROM creator_page_enrich_jobs WHERE status IN ('queued', 'running', 'stopping') LIMIT 1`);
   if (active.rows[0]) {
     throw new Error("An enrich job is already running.");
@@ -383,9 +396,9 @@ export async function startEnrich(input: { source: EnrichSource; q: string; emai
   const total = await countEnrich(input.source, { q: input.q, emailOnly: input.emailOnly, enriched: input.enriched, before: input.before });
   if (!total) throw new Error("No creators match this filter.");
   const job = await pool.query<{ id: string }>(
-    `INSERT INTO creator_page_enrich_jobs (source, status, email_only, enriched, before, q, limit_n, total)
-     VALUES ($1, 'queued', $2, $3, $4, $5, $6, $6) RETURNING id`,
-    [input.source, input.emailOnly, input.enriched, input.before, input.q, total],
+    `INSERT INTO creator_page_enrich_jobs (source, status, email_only, enriched, before, q, limit_n, total, concurrency)
+     VALUES ($1, 'queued', $2, $3, $4, $5, $6, $6, $7) RETURNING id`,
+    [input.source, input.emailOnly, input.enriched, input.before, input.q, total, clampConcurrency(input.concurrency ?? process.env.ENRICH_CONCURRENCY ?? 16)],
   );
   const id = job.rows[0].id;
   const queries = g.__kaviarEnrichQ ?? new Map<string, string>();
@@ -398,8 +411,143 @@ export async function resumeEnrich(id: string) {
   await runJob(id);
 }
 
+async function claimNext(job: { id: string; source: EnrichSource; email_only: boolean; enriched: EnrichFilter; before: Date | null; q: string; created_at: Date }, limit: number, skipIds: Set<string>) {
+  await pool.query(
+    `UPDATE creator_page_enrich_claims SET claimed_at = NOW()
+     WHERE job_id = $1 AND creator_id = ANY($2::text[])`,
+    [job.id, [...skipIds]],
+  );
+  await pool.query(`DELETE FROM creator_page_enrich_claims WHERE claimed_at <= NOW() - interval '${CLAIM_STALE}'`);
+  const picked = await pickEnrich(job.source, {
+    q: job.q,
+    emailOnly: job.email_only,
+    enriched: job.enriched,
+    before: job.before ? job.before.toISOString() : null,
+    skipFailedSince: job.created_at.toISOString(),
+    limit: limit + skipIds.size,
+  });
+  const claimed: EnrichRow[] = [];
+  for (const person of picked) {
+    if (skipIds.has(person.creatorId) || claimed.length >= limit) continue;
+    const row = await pool.query<{ creator_id: string }>(
+      `INSERT INTO creator_page_enrich_claims (job_id, creator_id, username)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (creator_id) DO UPDATE
+         SET job_id = EXCLUDED.job_id, username = EXCLUDED.username, claimed_at = NOW()
+         WHERE creator_page_enrich_claims.claimed_at <= NOW() - interval '${CLAIM_STALE}'
+       RETURNING creator_id`,
+      [job.id, person.creatorId, person.username],
+    );
+    if (row.rows[0]) claimed.push(person);
+  }
+  return claimed;
+}
+
+async function releaseClaim(creatorId: string) {
+  await pool.query(`DELETE FROM creator_page_enrich_claims WHERE creator_id = $1`, [creatorId]);
+}
+
+async function finishJob(id: string, status: "done" | "failed", error?: string) {
+  await pool.query(
+    `UPDATE creator_page_enrich_jobs SET status = $2, current_username = NULL, last_error = COALESCE($3, last_error), updated_at = NOW() WHERE id = $1`,
+    [id, status, error ?? null],
+  );
+  await pool.query(`DELETE FROM creator_page_enrich_claims WHERE job_id = $1`, [id]);
+}
+
+export async function runEnrichWorker() {
+  const inflight = new Map<string, Promise<void>>();
+  for (;;) {
+    const active = await pool.query<{
+      id: string;
+      source: EnrichSource;
+      status: string;
+      email_only: boolean;
+      enriched: EnrichFilter;
+      before: Date | null;
+      q: string;
+      created_at: Date;
+      concurrency: number;
+    }>(
+      `SELECT id, source, status, email_only, enriched, before, q, created_at, COALESCE(concurrency, 16) AS concurrency
+       FROM creator_page_enrich_jobs
+       WHERE status IN ('queued', 'running', 'stopping')
+       ORDER BY created_at DESC LIMIT 1`,
+    );
+    const job = active.rows[0];
+    if (!job) {
+      if (inflight.size) await Promise.race([...[...inflight.values()].map((task) => task.catch(() => undefined)), new Promise((resolve) => setTimeout(resolve, 500))]);
+      else await new Promise((resolve) => setTimeout(resolve, 2000));
+      continue;
+    }
+    if (job.status === "queued") {
+      await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'running', updated_at = NOW() WHERE id = $1 AND status = 'queued'`, [job.id]);
+    }
+    await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE id = $1 AND status IN ('running', 'stopping')`, [job.id]);
+    if (job.status === "stopping") {
+      if (!inflight.size) await finishJob(job.id, "done");
+      else await Promise.race([...[...inflight.values()].map((task) => task.catch(() => undefined)), new Promise((resolve) => setTimeout(resolve, 500))]);
+      continue;
+    }
+    const concurrency = clampConcurrency(job.concurrency);
+    const slots = Math.max(0, concurrency - inflight.size);
+    if (slots) {
+      const claimed = await claimNext(job, slots, new Set(inflight.keys()));
+      if (!claimed.length && !inflight.size) {
+        await finishJob(job.id, "done");
+        continue;
+      }
+      if (claimed[0]) {
+        await pool.query(`UPDATE creator_page_enrich_jobs SET current_username = $2, updated_at = NOW() WHERE id = $1`, [job.id, claimed[0].username]);
+      }
+      for (const person of claimed) {
+        const task = (async () => {
+          let saved = false;
+          try {
+            await enrichOne(person.creatorId, person.username);
+            saved = true;
+            await pool.query(`UPDATE creator_page_enrich_jobs SET done = done + 1, current_username = $2, updated_at = NOW() WHERE id = $1`, [job.id, person.username]);
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            console.error(`[enrich] @${person.username}: ${message}`);
+            if (!saved) {
+              try {
+                await markAttempt(person.creatorId);
+                await pool.query(`UPDATE creator_page_enrich_jobs SET failed = failed + 1, last_error = $2, updated_at = NOW() WHERE id = $1`, [job.id, `@${person.username}: ${message}`.slice(0, 400)]);
+              } catch (markErr) {
+                console.error(`[enrich] mark @${person.username}: ${markErr instanceof Error ? markErr.message : String(markErr)}`);
+              }
+            }
+          } finally {
+            try {
+              await releaseClaim(person.creatorId);
+            } catch (releaseErr) {
+              console.error(`[enrich] release @${person.username}: ${releaseErr instanceof Error ? releaseErr.message : String(releaseErr)}`);
+            }
+            inflight.delete(person.creatorId);
+          }
+        })();
+        inflight.set(person.creatorId, task);
+      }
+    }
+    if (inflight.size) await Promise.race([...[...inflight.values()].map((task) => task.catch(() => undefined)), new Promise((resolve) => setTimeout(resolve, 500))]);
+    else await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 export async function stopEnrich() {
   await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'stopping', updated_at = NOW() WHERE status IN ('queued', 'running')`);
+}
+
+export async function scaleEnrich(concurrency: number) {
+  const next = clampConcurrency(concurrency);
+  const row = await pool.query<{ id: string }>(
+    `UPDATE creator_page_enrich_jobs SET concurrency = $1, updated_at = NOW()
+     WHERE status IN ('queued', 'running') RETURNING id`,
+    [next],
+  );
+  if (!row.rows[0]) throw new Error("No enrich job is running.");
+  return next;
 }
 
 async function runJob(id: string) {
@@ -469,6 +617,17 @@ async function markAttempt(creatorId: string) {
      ON CONFLICT (creator_id) DO UPDATE SET pulled_at = NOW()`,
     [creatorId],
   );
+}
+
+const tikhubGate = { next: 0 };
+
+async function tikhubSlot() {
+  const rps = Math.max(1, Number(process.env.ENRICH_TIKHUB_RPS || 8) || 8);
+  const gap = 1000 / rps;
+  const now = Date.now();
+  const wait = Math.max(0, tikhubGate.next - now);
+  tikhubGate.next = Math.max(now, tikhubGate.next) + gap;
+  if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
 }
 
 async function enrichOne(creatorId: string, username: string) {
@@ -559,6 +718,7 @@ async function readPostPage(key: string, path: string, params: Record<string, st
   let reason = "TikHub returned no videos.";
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const payload = await withRetry("TikHub", async () => {
+      await tikhubSlot();
       const response = await fetch(`https://api.tikhub.io${path}?${new URLSearchParams(params)}`, {
         headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
         signal: AbortSignal.timeout(30000),
@@ -591,6 +751,7 @@ async function secUidOf(username: string, key: string) {
   for (const lookup of lookups) {
     try {
       const payload = await withRetry("TikHub", async () => {
+        await tikhubSlot();
         const response = await fetch(`https://api.tikhub.io${lookup.path}?${new URLSearchParams(lookup.params)}`, {
           headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
           signal: AbortSignal.timeout(30000),
@@ -928,5 +1089,6 @@ function retryable(err: unknown) {
 }
 
 async function beat(username: string) {
-  await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE status = 'running' AND current_username = $1`, [username]);
+  await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE status IN ('running', 'stopping')`);
+  await pool.query(`UPDATE creator_page_enrich_claims SET claimed_at = NOW() WHERE username = $1`, [username]);
 }

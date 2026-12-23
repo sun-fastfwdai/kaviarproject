@@ -1,8 +1,6 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
-import { countEnrich, enrichCounts, latestJob, listEnrich, resumeEnrich, startEnrich, stopEnrich, type EnrichFilter, type EnrichSource } from "@/lib/creators/page-enrich";
-
-export const maxDuration = 300;
+import { countEnrich, enrichCounts, latestJob, listEnrich, scaleEnrich, startEnrich, stopEnrich, type EnrichFilter, type EnrichSource } from "@/lib/creators/page-enrich";
 
 async function team() {
   const member = await getMember();
@@ -18,10 +16,6 @@ function filterOf(value: string | null): EnrichFilter {
   return value === "yes" || value === "all" ? value : "no";
 }
 
-function kick(job: { id: string; status: string } | null) {
-  if (job && (job.status === "queued" || job.status === "running")) after(() => resumeEnrich(job.id));
-}
-
 const held = globalThis as unknown as { __kaviarEnrichGet?: Map<string, { at: number; body: unknown }> };
 
 export async function GET(req: Request) {
@@ -29,9 +23,7 @@ export async function GET(req: Request) {
   if (denied) return denied;
   const url = new URL(req.url);
   if (url.searchParams.get("job") === "1") {
-    const job = await latestJob();
-    kick(job);
-    return NextResponse.json({ job });
+    return NextResponse.json({ job: await latestJob() });
   }
   const cache = held.__kaviarEnrichGet ?? new Map<string, { at: number; body: unknown }>();
   held.__kaviarEnrichGet = cache;
@@ -54,7 +46,6 @@ export async function GET(req: Request) {
     latestJob(),
     countEnrich(source, { q, emailOnly, enriched: "no", before }),
   ]);
-  kick(job);
   const body = { counts, ...list, job, toEnrich };
   cache.set(key, { at: Date.now(), body });
   return NextResponse.json(body);
@@ -63,10 +54,15 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const denied = await team();
   if (denied) return denied;
-  const body = await req.json().catch(() => ({})) as { action?: string; source?: string; q?: string; emailOnly?: boolean; enriched?: string; before?: string | null };
+  const body = await req.json().catch(() => ({})) as { action?: string; source?: string; q?: string; emailOnly?: boolean; enriched?: string; before?: string | null; concurrency?: number };
   try {
     if (body.action === "stop") {
       await stopEnrich();
+      held.__kaviarEnrichGet?.clear();
+      return NextResponse.json({ job: await latestJob() });
+    }
+    if (body.action === "scale") {
+      await scaleEnrich(Number(body.concurrency));
       held.__kaviarEnrichGet?.clear();
       return NextResponse.json({ job: await latestJob() });
     }
@@ -76,9 +72,9 @@ export async function POST(req: Request) {
       emailOnly: body.emailOnly !== false,
       enriched: filterOf(body.enriched ?? "no"),
       before: body.before || null,
+      concurrency: body.concurrency,
     });
     held.__kaviarEnrichGet?.clear();
-    after(() => resumeEnrich(id));
     return NextResponse.json({ id, job: await latestJob() });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 400 });

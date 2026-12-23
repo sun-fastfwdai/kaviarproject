@@ -21,6 +21,7 @@
     "db:copy-kay-ingest": "tsx scripts/copy-kay-ingest.ts",
     "forecasts:fill": "tsx --env-file-if-exists=.env.local scripts/creator-forecasts.ts",
     "enrichment:board": "node --env-file-if-exists=.env.local scripts/enrichment-board.mjs",
+    "enrich:worker": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/page-enrich-worker.ts",
     "retail:dev": "bash scripts/dev-retail.sh",
     "team:add": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/team-add.ts",
     "password:set": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/password-set.ts",

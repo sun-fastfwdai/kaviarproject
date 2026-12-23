@@ -24,6 +24,7 @@ type Job = {
   failed: number;
   currentUsername: string | null;
   lastError: string | null;
+  concurrency: number;
 };
 type Payload = {
   counts: { total: number; enriched: number; email: number };
@@ -49,6 +50,7 @@ export function EnrichPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [workers, setWorkers] = useState(16);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ source, enriched, email: emailOnly ? "1" : "0", page: "1" });
@@ -59,6 +61,7 @@ export function EnrichPanel() {
     if (!res.ok) throw new Error(body.error || res.statusText);
     setData(body);
     setJob(body.job);
+    if (body.job?.concurrency) setWorkers(body.job.concurrency);
     setError(null);
   }, [source, enriched, emailOnly, before, q]);
 
@@ -89,6 +92,7 @@ export function EnrichPanel() {
         const body = await res.json() as { job?: Job | null; error?: string };
         if (!live || !res.ok) return;
         setJob(body.job ?? null);
+        if (body.job?.concurrency) setWorkers(body.job.concurrency);
       } catch {
         /* The full list refresh reports load errors. */
       } finally {
@@ -118,7 +122,7 @@ export function EnrichPanel() {
       const res = await fetch("/api/crawl/enrich", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ source, q: q.trim(), emailOnly, enriched, before: before ? new Date(before).toISOString() : null }),
+        body: JSON.stringify({ source, q: q.trim(), emailOnly, enriched, before: before ? new Date(before).toISOString() : null, concurrency: workers }),
       });
       const body = await res.json() as { job?: Job | null; error?: string };
       if (!res.ok) throw new Error(body.error || res.statusText);
@@ -129,6 +133,24 @@ export function EnrichPanel() {
     } finally {
       setBusy(false);
       setStarting(false);
+    }
+  };
+
+  const scale = async (next: number) => {
+    const value = Math.max(1, Math.min(160, Math.floor(next) || 16));
+    setWorkers(value);
+    if (!running) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/crawl/enrich", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "scale", concurrency: value }) });
+      const body = await res.json().catch(() => ({})) as { job?: Job | null; error?: string };
+      if (!res.ok) throw new Error(body.error || res.statusText);
+      if (body.job) setJob(body.job);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -180,6 +202,7 @@ export function EnrichPanel() {
         </select>
         <label className="row g6 sm"><input type="checkbox" checked={emailOnly} onChange={(e) => setEmailOnly(e.target.checked)} /> Email only</label>
         <label className="row g6 sm">Last enrich before <input className="input sm" type="date" value={before} onChange={(e) => setBefore(e.target.value)} /></label>
+        <label className="row g6 sm">Workers <input className="input sm" type="number" min={1} max={160} value={workers} onChange={(e) => setWorkers(Math.max(1, Math.min(160, Number(e.target.value) || 16)))} onBlur={() => void scale(workers)} aria-label="Workers" style={{ width: 72 }} /></label>
         {running || starting ? (
           <button type="button" className="btn sm" disabled={busy || job?.status === "stopping" || starting} onClick={() => void stop()}>{job?.status === "stopping" ? "Stopping…" : "Stop"}</button>
         ) : (
@@ -198,6 +221,7 @@ export function EnrichPanel() {
           </div>
           <span className="xs i3">
             {job?.currentUsername ? `Now @${job.currentUsername}` : starting ? "Picking creators for this filter." : stopped ? "This run stopped before every creator finished." : job?.status === "done" ? "This run is finished." : "Waiting for the next creator."}
+            {job?.concurrency ? ` · ${job.concurrency} workers` : ""}
             {job?.failed ? ` · ${job.failed} failed` : ""}
             {job?.lastError ? ` · ${job.lastError}` : ""}
           </span>
