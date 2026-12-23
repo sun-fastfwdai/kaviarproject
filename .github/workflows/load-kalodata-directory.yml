@@ -1,9 +1,9 @@
 name: Load Kalodata directory
 
 # The creator directory and the category rows the candidate list reads.
-# Manual, and only from main: this writes the production database. A
-# dev, develop, or main push also loads it from the migrate job, and
-# re-running updates rows that are already there.
+# Manual, and only from main: this writes the production database.
+# Dev and develop still load it from the migrate job. Re-running updates
+# rows that are already there.
 
 on:
   workflow_dispatch:

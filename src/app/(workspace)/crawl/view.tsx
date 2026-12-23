@@ -74,7 +74,7 @@ export function CrawlView() {
     let live = true;
     const tick = () => { if (live && !busy) void refresh(); };
     const start = window.setTimeout(tick, 0);
-    const id = window.setInterval(tick, 2000);
+    const id = window.setInterval(tick, 8000);
     return () => {
       live = false;
       window.clearTimeout(start);

@@ -1,5 +1,6 @@
 import "server-only";
 import { pool } from "../db";
+import { cachedRead, timedPoolQuery } from "../db/short-query";
 
 export type EnrichSource = "crawl" | "affiliate";
 export type EnrichFilter = "all" | "yes" | "no";
@@ -153,22 +154,24 @@ function whereSql(source: EnrichSource, o: { q: string; emailOnly: boolean; enri
 }
 
 export async function enrichCounts(source: EnrichSource) {
-  if (source === "crawl") {
-    const row = await pool.query<{ total: number; enriched: number; email: number }>(
-      `SELECT (SELECT count(*)::int FROM tiktok_accounts) AS total,
-              (SELECT count(*)::int FROM creator_page_profiles WHERE pulled_at IS NOT NULL AND (videos_seen + pinned_skipped) > 0) AS enriched,
-              (SELECT count(*)::int FROM tiktok_accounts WHERE email IS NOT NULL AND btrim(email) <> '') AS email`,
+  return cachedRead(`enrich-counts:${source}`, 20_000, async () => {
+    if (source === "crawl") {
+      const row = await timedPoolQuery<{ total: number; enriched: number; email: number }>(
+        `SELECT (SELECT count(*)::int FROM tiktok_accounts) AS total,
+                (SELECT count(*)::int FROM creator_page_profiles WHERE pulled_at IS NOT NULL AND (videos_seen + pinned_skipped) > 0) AS enriched,
+                (SELECT count(*)::int FROM tiktok_accounts WHERE email IS NOT NULL AND btrim(email) <> '') AS email`,
+      );
+      return row.rows[0] ?? { total: 0, enriched: 0, email: 0 };
+    }
+    const s = sourceSql(source);
+    const row = await timedPoolQuery<{ total: number; enriched: number; email: number }>(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE p.pulled_at IS NOT NULL AND (p.videos_seen + p.pinned_skipped) > 0)::int AS enriched,
+              count(*) FILTER (WHERE ${s.email} IS NOT NULL AND btrim(${s.email}) <> '')::int AS email
+       FROM ${s.from}`,
     );
     return row.rows[0] ?? { total: 0, enriched: 0, email: 0 };
-  }
-  const s = sourceSql(source);
-  const row = await pool.query<{ total: number; enriched: number; email: number }>(
-    `SELECT count(*)::int AS total,
-            count(*) FILTER (WHERE p.pulled_at IS NOT NULL AND (p.videos_seen + p.pinned_skipped) > 0)::int AS enriched,
-            count(*) FILTER (WHERE ${s.email} IS NOT NULL AND btrim(${s.email}) <> '')::int AS email
-     FROM ${s.from}`,
-  );
-  return row.rows[0] ?? { total: 0, enriched: 0, email: 0 };
+  });
 }
 
 export async function listEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null; page: number }) {
@@ -208,7 +211,7 @@ export async function countEnrich(source: EnrichSource, o: { q: string; emailOnl
       params.push(o.before);
       where.push(`(p.pulled_at IS NULL OR p.pulled_at < $${params.length})`);
     }
-    const count = await pool.query<{ n: number }>(
+    const count = await timedPoolQuery<{ n: number }>(
       `SELECT count(*)::int AS n
        FROM tiktok_accounts a
        LEFT JOIN creator_page_profiles p ON p.creator_id = a.username
@@ -220,7 +223,7 @@ export async function countEnrich(source: EnrichSource, o: { q: string; emailOnl
   const s = sourceSql(source);
   const params: unknown[] = [];
   const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
-  const count = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${s.from} ${clause}`, params);
+  const count = await timedPoolQuery<{ n: number }>(`SELECT count(*)::int AS n FROM ${s.from} ${clause}`, params);
   return count.rows[0]?.n ?? 0;
 }
 

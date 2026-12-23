@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
 import { countEnrich, enrichCounts, latestJob, listEnrich, scaleEnrich, startEnrich, stopEnrich, type EnrichFilter, type EnrichSource } from "@/lib/creators/page-enrich";
+import { cachedRead } from "@/lib/db/short-query";
 
 async function team() {
   const member = await getMember();
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
       page: Number(url.searchParams.get("page") || 1),
     }),
     latestJob(),
-    countEnrich(source, { q, emailOnly, enriched: "no", before }),
+    cachedRead(`enrich-to:${source}:${q}:${emailOnly ? 1 : 0}:no:${before ?? ""}`, 20_000, () => countEnrich(source, { q, emailOnly, enriched: "no", before })),
   ]);
   const body = { counts, ...list, job, toEnrich };
   cache.set(key, { at: Date.now(), body });

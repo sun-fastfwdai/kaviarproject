@@ -1,0 +1,130 @@
+name: Database activity
+
+# Read-only snapshot of production Postgres while the site cannot check out
+# pooler connections. The log is public: it prints query text, states and
+# ages only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cancel_kalodata_vacuum:
+        description: Cancel a stuck autovacuum on tiktok_kalodata_creators
+        type: boolean
+        default: false
+      cancel_long_queries:
+        description: Cancel application queries running longer than 20 seconds
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  activity:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+      POOLED_DATABASE_URL: ${{ secrets.PROD_POOLED_DATABASE_URL }}
+      CANCEL_KALODATA_VACUUM: ${{ inputs.cancel_kalodata_vacuum }}
+      CANCEL_LONG_QUERIES: ${{ inputs.cancel_long_queries }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Show activity
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'EOF'
+          import pg from "pg";
+          async function connect(url, label) {
+            if (!url) throw new Error(`${label} is empty`);
+            const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 20000, statement_timeout: 15000 });
+            await client.connect();
+            console.log(`connected ${label}`);
+            return client;
+          }
+          let client;
+          try {
+            client = await connect(process.env.DATABASE_URL, "session");
+          } catch (err) {
+            console.log(`session failed: ${err instanceof Error ? err.message : err}`);
+            client = await connect(process.env.POOLED_DATABASE_URL, "transaction");
+          }
+          const activity = await client.query(`
+            select pid, usename, application_name, state, wait_event_type, wait_event,
+                   round(extract(epoch from (now() - query_start))::numeric, 1) as age_s,
+                   left(query, 180) as query
+            from pg_stat_activity
+            where datname = current_database()
+            order by query_start nulls last
+          `);
+          console.log(`connections ${activity.rowCount}`);
+          for (const row of activity.rows) {
+            console.log([row.pid, row.usename, row.application_name, row.state, row.wait_event_type, row.wait_event, row.age_s, row.query].join(" | "));
+          }
+          const vacuum = await client.query(`
+            select pid, phase, relid::regclass as rel, heap_blks_total, heap_blks_scanned, heap_blks_vacuumed
+            from pg_stat_progress_vacuum
+          `);
+          console.log(`vacuum ${vacuum.rowCount}`);
+          for (const row of vacuum.rows) console.log([row.pid, row.phase, row.rel, row.heap_blks_scanned, row.heap_blks_total, row.heap_blks_vacuumed].join(" | "));
+          const locks = await client.query(`
+            select a.pid, a.state, round(extract(epoch from (now() - a.query_start))::numeric, 1) as age_s, left(a.query, 180) as query
+            from pg_locks l
+            join pg_stat_activity a on a.pid = l.pid
+            where not l.granted
+            order by a.query_start
+          `);
+          console.log(`waiting locks ${locks.rowCount}`);
+          for (const row of locks.rows) console.log([row.pid, row.state, row.age_s, row.query].join(" | "));
+          if (process.env.CANCEL_KALODATA_VACUUM === "true") {
+            try {
+              const cancelled = await client.query(`
+                select pid, pg_cancel_backend(pid) as cancelled
+                from pg_stat_activity
+                where query like 'autovacuum: VACUUM public.tiktok_kalodata_creators%'
+              `);
+              console.log(`cancelled vacuum ${cancelled.rowCount}`);
+              for (const row of cancelled.rows) console.log([row.pid, row.cancelled].join(" | "));
+            } catch (err) {
+              console.log(`cancel vacuum failed: ${err instanceof Error ? err.message : err}`);
+            }
+            const wraparound = activity.rows.some((row) => String(row.query).includes("tiktok_kalodata_creators") && String(row.query).includes("wraparound"));
+            if (!wraparound && vacuum.rows.some((row) => String(row.rel) === "tiktok_kalodata_creators")) {
+              try {
+                await client.query("BEGIN");
+                await client.query("SET LOCAL lock_timeout = '15s'");
+                await client.query("LOCK TABLE tiktok_kalodata_creators IN SHARE UPDATE EXCLUSIVE MODE");
+                await client.query("ROLLBACK");
+                console.log("requested kalodata vacuum yield");
+              } catch (err) {
+                try { await client.query("ROLLBACK"); } catch { /* The lock wait may already have ended the transaction. */ }
+                console.log(`kalodata vacuum yield failed: ${err instanceof Error ? err.message : err}`);
+              }
+            } else if (wraparound) {
+              console.log("skipping vacuum yield because this is an anti-wraparound vacuum");
+            }
+          }
+          if (process.env.CANCEL_LONG_QUERIES === "true") {
+            const cancelled = await client.query(`
+              select pid, left(query, 80) as query, pg_cancel_backend(pid) as cancelled
+              from pg_stat_activity
+              where usename = 'postgres'
+                and state = 'active'
+                and pid <> pg_backend_pid()
+                and now() - query_start > interval '20 seconds'
+                and query not like 'autovacuum:%'
+            `);
+            console.log(`cancelled queries ${cancelled.rowCount}`);
+            for (const row of cancelled.rows) console.log([row.pid, row.cancelled, row.query].join(" | "));
+          }
+          await client.end();
+          EOF

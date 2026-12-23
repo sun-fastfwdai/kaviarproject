@@ -56,6 +56,24 @@ try {
 }
 console.log(`Target — ${label}`);
 
+function csvRows(path) {
+  const text = spawnSync("wc", ["-l", path], { encoding: "utf8" });
+  const n = Number(String(text.stdout || "").trim().split(/\s+/)[0]);
+  return Number.isFinite(n) ? Math.max(0, n - 1) : 0;
+}
+
+const wantCreators = csvRows(creators);
+const wantCategories = csvRows(categories);
+const existing = spawnSync("psql", [databaseUrl, "-v", "ON_ERROR_STOP=1", "-tA", "-c",
+  "select (select count(*) from tiktok_kalodata_creators)::int || ' ' || (select count(*) from tiktok_kalodata_creator_categories)::int"], { encoding: "utf8" });
+if (existing.status === 0) {
+  const [haveCreators, haveCategories] = String(existing.stdout || "").trim().split(/\s+/).map(Number);
+  if (haveCreators === wantCreators && haveCategories === wantCategories) {
+    console.log(`Directory already loaded — ${haveCreators} creators, ${haveCategories} categories.`);
+    process.exit(0);
+  }
+}
+
 const sqlPath = resolve(tmpdir(), `kalodata-directory-${process.pid}.sql`);
 const sql = `
 SET statement_timeout = 0;
