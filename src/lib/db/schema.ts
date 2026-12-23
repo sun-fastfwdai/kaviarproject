@@ -2240,10 +2240,22 @@ export const creatorPageEnrichJobs = pgTable(
     failed: integer("failed").notNull().default(0),
     currentUsername: text("current_username"),
     lastError: text("last_error"),
+    concurrency: integer("concurrency").notNull().default(16),
     createdAt: tz("created_at").notNull().defaultNow(),
     updatedAt: tz("updated_at").notNull().defaultNow(),
   },
   (t) => [index("creator_page_enrich_jobs_status").on(t.status, t.createdAt)],
+);
+
+export const creatorPageEnrichClaims = pgTable(
+  "creator_page_enrich_claims",
+  {
+    jobId: uuid("job_id").notNull(),
+    creatorId: text("creator_id").notNull(),
+    username: text("username").notNull(),
+    claimedAt: tz("claimed_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.creatorId] }), uniqueIndex("creator_page_enrich_claims_creator").on(t.creatorId), index("creator_page_enrich_claims_job").on(t.jobId, t.claimedAt)],
 );
 
 /** A US store discovered from Foursquare OS Places, then crawled and classified. Not a brand's live retailer CRM row. */
