@@ -71,6 +71,14 @@ export type BrandLivePost = {
   id: string; creator: string; handle: string; url: string; campaignId: string; campaign: string; stat: ReturnType<typeof snapshotOf>;
 };
 
+export type BrandCampaignChoice = { id: string; name: string };
+
+/** Campaigns a brand can filter its creator videos by, including ones that have no live post yet. */
+export async function brandCampaignChoices(brandId: string): Promise<BrandCampaignChoice[]> {
+  const Camp = schema.kayCampaigns;
+  return db.select({ id: Camp.id, name: Camp.name }).from(Camp).where(eq(Camp.brandId, brandId)).orderBy(desc(Camp.updatedAt));
+}
+
 /** Every live post on the brand, across its campaigns. */
 export async function brandLiveVideos(brandId: string): Promise<BrandLivePost[]> {
   const Camp = schema.kayCampaigns;
@@ -167,7 +175,7 @@ async function briefCampaign(brandId: string, id: string): Promise<BrandCampaign
  * post links, and none of it is sent to the browser either.
  */
 export const unnamedPost = (p: BrandLivePost) => ({
-  id: p.id, postId: p.id, creator: "", handle: "", url: null, platform: /instagram\.com/i.test(p.url) ? "instagram" : /tiktok\.com/i.test(p.url) ? "tiktok" : "other", campaign: p.campaign, stat: p.stat,
+  id: p.id, postId: p.id, creator: "", handle: "", url: null, platform: /instagram\.com/i.test(p.url) ? "instagram" : /tiktok\.com/i.test(p.url) ? "tiktok" : "other", campaignId: p.campaignId, campaign: p.campaign, stat: p.stat,
 });
 export type BrandProgress = { creators: number; signed: number; delivered: number | null; approved: number; posted: number };
 export type BrandCampaignShown = Pick<BrandCampaignView, "title" | "product" | "due" | "stage"> & { progress: BrandProgress; published: { id: string; name: string; mime: string; published: string | null }[] };

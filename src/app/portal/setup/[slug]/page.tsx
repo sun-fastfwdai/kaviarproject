@@ -7,6 +7,7 @@ import { dropshipProducts } from "@/lib/portal/dropship-data";
 import { listProducts, missingCosts } from "@/lib/portal/products";
 import { scanRunning, voiceOf } from "@/lib/portal/scan";
 import { env } from "@/lib/env";
+import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
 import { RefreshWhile, ScanOnce } from "../../[slug]/refresh";
 import type { PortalCtx } from "../../[slug]/ui";
 import { SetupWizard } from "./wizard";
@@ -43,7 +44,7 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
     <>
       <RefreshWhile on={scanRunning(scan) || socials.some((x) => x.status === "reading")} />
       {brand.website && !scan && <ScanOnce slug={slug} />}
-      <SetupWizard {...ctx} step={step} products={{ total: all.length, top: all.slice(0, 5) }} list={steps(brand, c)} category={brand.category} shopifyScopes={env.shopifyConfigured() ? env.shopify().scopes : ["read_orders", "read_products", "read_inventory"]}
+      <SetupWizard {...ctx} step={step} products={{ total: all.length, top: all.slice(0, 5) }} list={steps(brand, c)} category={brand.category} shopifyScopes={shopifyReadyFor({ slug }) ? shopifyAppFor({ slug }).scopes : ["read_orders", "read_products", "read_inventory"]}
         notice={q.connected === "shopify" ? "shopify" : q.connected === "tiktok" ? "tiktok" : typeof q.error === "string" ? "error" : null} error={typeof q.error === "string" ? q.error : null}
         tiktok={{ connected: tiktok, name: conns.tiktok?.displayName ?? null, ready: env.tiktokShopConfigured() }} drop={drop} sheet={sheet} />
     </>

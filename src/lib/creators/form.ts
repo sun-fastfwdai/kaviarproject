@@ -1,6 +1,7 @@
 import "server-only";
-import { randomBytes, randomUUID } from "node:crypto";
-import { defaultAgreement, defaultBrief, type BriefOffer } from "./default-brief";
+import { createHash, randomBytes } from "node:crypto";
+import { defaultAgreement, defaultBrief, type AgreementTerms, type BriefOffer } from "./default-brief";
+import type { BriefBody, BriefTerms } from "./types";
 import { productInfoOf, productNames } from "./product-info";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
@@ -74,6 +75,46 @@ async function owned(brandId: string, campaignId: string) {
   return row ?? null;
 }
 
+/** A starter's id carries a hash of its words, so an edit by the team is told apart from the untouched starter. */
+const starterId = (body: string) => `starter-${createHash("sha256").update(body).digest("hex").slice(0, 16)}`;
+const isStarter = (items: { id: string; body: string }[]) => items.length === 1 && items[0].id === starterId(items[0].body);
+
+/** The campaign's real terms, from the campaign and the creator brief linked to it. */
+export async function agreementTermsFor(campaignId: string): Promise<AgreementTerms | null> {
+  const [row] = await db.select({ brand: Brand.name, productInfo: B.productInfo, compensation: B.compensation, body: schema.creatorBriefs.body, terms: schema.creatorBriefs.terms })
+    .from(C).innerJoin(Brand, eq(Brand.id, C.brandId)).leftJoin(B, eq(B.campaignId, C.id)).leftJoin(schema.creatorBriefs, eq(schema.creatorBriefs.id, B.studioBriefId))
+    .where(eq(C.id, campaignId)).limit(1);
+  if (!row) return null;
+  const pay = row.compensation as { offer?: BriefOffer; fee?: number | null } | null;
+  const offer: BriefOffer = pay?.offer === "paid" || pay?.offer === "paid_affiliate" || pay?.offer === "gifted" ? pay.offer : "gifted";
+  const body = row.body as BriefBody | null, terms = row.terms as BriefTerms | null;
+  return {
+    brand: row.brand, offer, product: body?.product?.name || (row.productInfo as { name?: string } | null)?.name || "",
+    fee: terms?.fee ?? pay?.fee ?? null, currency: terms?.currency, deliverables: body?.deliverables?.filter((d) => d.label.trim()), raw: body?.raw,
+    usage: terms?.usage, usageDays: terms?.usageDays, due: terms?.due, ships: terms?.ships, extra: terms?.extra,
+  };
+}
+
+/**
+ * Write the starter agreement from the campaign's terms. It follows the brief until someone signs or the team edits the words;
+ * after that the words stay as they are.
+ */
+export async function syncStarterAgreement(campaignId: string): Promise<void> {
+  const terms = await agreementTermsFor(campaignId);
+  if (!terms) return;
+  const [camp] = await db.select({ agreements: C.agreements }).from(C).where(eq(C.id, campaignId)).limit(1);
+  const all = camp?.agreements ?? [];
+  const saved = all.filter((item) => !item.area && item.title.trim() && item.body.trim()), rest = all.filter((item) => item.area);
+  if (saved.length && !isStarter(saved)) return;
+  const starter = defaultAgreement(terms);
+  if (saved[0]?.body === starter.body) return;
+  if (saved.length) {
+    const [signed] = await db.select({ id: schema.campaignAgreementSignatures.id }).from(schema.campaignAgreementSignatures).where(eq(schema.campaignAgreementSignatures.campaignId, campaignId)).limit(1);
+    if (signed) return;
+  }
+  await db.update(C).set({ agreements: [{ id: starterId(starter.body), title: starter.title, body: starter.body }, ...rest], updatedAt: new Date() }).where(eq(C.id, campaignId));
+}
+
 /** An empty campaign starts from the Kay & Co brief and the agreement a creator signs there. Saved text is left as it is. */
 export async function applyKayDefaults(brandId: string, campaignId: string, brandName: string): Promise<void> {
   const [row] = await db.select({
@@ -93,9 +134,8 @@ export async function applyKayDefaults(brandId: string, campaignId: string, bran
   }
   const saved = (row.agreements ?? []).filter((item) => !item.area && item.title.trim() && item.body.trim());
   const rest = (row.agreements ?? []).filter((item) => item.area);
-  if (!saved.length) {
-    const starter = defaultAgreement({ brand: brandName, offer });
-    await db.update(C).set({ agreements: [{ id: randomUUID(), title: starter.title, body: starter.body }, ...rest], updatedAt: new Date() }).where(eq(C.id, campaignId));
+  if (!saved.length || isStarter(saved)) {
+    await syncStarterAgreement(campaignId);
   } else if (saved.some((item) => item.title === "Collaboration terms")) {
     await db.update(C).set({
       agreements: [...saved.map((item) => (item.title === "Collaboration terms" ? { ...item, title: "Usage rights" } : item)), ...rest],
@@ -215,6 +255,9 @@ export async function readPublicForm(token: string, invite: FormInvite): Promise
   await db.insert(V).values({ kind: "shared", token });
   const copy = (form.copy ?? {}) as Partial<Copy>;
   const fields = { ...DEFAULT_FIELDS, ...(form.fields as Partial<typeof DEFAULT_FIELDS> | null) };
+  // A gifted campaign pays nothing, so it does not ask how to pay them.
+  const [brief] = await db.select({ pay: B.compensation }).from(B).where(eq(B.campaignId, form.campaignId)).limit(1);
+  if ((brief?.pay as { offer?: string } | null)?.offer === "gifted") fields.payment = false;
   const signed = inviteSignatureValid(form.inviteSecret, token, invite), person = await invitedPerson(form, token, invite);
   let portal: string | null = null;
   if (person) {
@@ -321,6 +364,16 @@ export async function submitCampaignForm(token: string, invite: FormInvite, inpu
 }
 
 /** The signed signup link for a reply. Empty until the brief is confirmed, and unchanged after they submit. */
+/** Whether a reply to this person will carry the sign-up link, and the link if it is already made. Reads only. */
+export async function replyFormPreview(campaignInfluencerId: string): Promise<{ adds: boolean; url: string | null }> {
+  const [person] = await db.select({ campaignId: CI.campaignId, formUrl: Deal.formUrl, done: Deal.formCompletedAt })
+    .from(CI).leftJoin(Deal, eq(Deal.campaignInfluencerId, CI.id)).where(eq(CI.id, campaignInfluencerId)).limit(1);
+  if (!person || person.done) return { adds: false, url: null };
+  if (person.formUrl) return { adds: true, url: person.formUrl };
+  const [form] = await db.select({ secret: F.inviteSecret }).from(F).innerJoin(B, eq(B.campaignId, F.campaignId)).where(and(eq(F.campaignId, person.campaignId), eq(B.ready, true))).limit(1);
+  return { adds: Boolean(form?.secret), url: null };
+}
+
 export async function replyFormUrl(campaignInfluencerId: string): Promise<string | null> {
   const [person] = await db.select({
     campaignId: CI.campaignId, handle: I.handle, email: I.email, formUrl: Deal.formUrl, done: Deal.formCompletedAt,

@@ -130,10 +130,21 @@ export async function saveTracking(brandId: string, campaignInfluencerId: string
   const [waiting] = await db.select({ id: D.id }).from(D).where(and(eq(D.campaignInfluencerId, person.id), eq(D.status, "pending_approval"), sql`${SHIPPING} = any(${D.focusKeys})`)).limit(1);
   if (!waiting) {
     const goal = shippingUpdateObjective();
-    const body = `Your product is on the way.${who ? `\n${who}` : ""}\nTracking: ${number}`;
+    // A short note in the brand's voice: what is coming, how to follow it, and when the video is due. It waits for a person.
+    const [names] = await db.select({ name: I.name, handle: I.handle, brand: schema.brands.name, product: schema.kayCampaignBriefs.productInfo, campaign: Camp.name })
+      .from(CI).innerJoin(I, eq(I.id, CI.influencerId)).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(schema.brands, eq(schema.brands.id, Camp.brandId))
+      .leftJoin(schema.kayCampaignBriefs, eq(schema.kayCampaignBriefs.campaignId, Camp.id)).where(eq(CI.id, person.id)).limit(1);
+    const first = (names?.name || names?.handle || "").trim().split(/\s+/)[0];
+    const product = (names?.product as { name?: string } | null)?.name || names?.campaign || "Your product";
+    const body = [
+      first ? `Hi ${first},` : "Hi,",
+      `${product} is on the way${who ? ` with ${who}` : ""}.\nTracking: ${number}`,
+      "Your video is due 14 days after it arrives. Your brief is in your portal.",
+      names?.brand ?? "",
+    ].filter(Boolean).join("\n\n");
     await db.insert(D).values({
       campaignId: person.campaignId, campaignInfluencerId: person.id, intent: "reply", threadMode: "reply",
-      subject: "Your product is on the way", body, status: "pending_approval",
+      subject: `${product} is on the way`, body, status: "pending_approval",
       uiGroup: goal.uiGroup, objective: goal.goal, focusKeys: goal.focusKeys, priority: goal.priority,
     });
   }
@@ -141,6 +152,7 @@ export async function saveTracking(brandId: string, campaignInfluencerId: string
 }
 
 const SHIPPING = "shipping_update";
+const R = schema.creatorReminders;
 
 /** The parcel arrived. The board moves to Delivered. */
 export async function markDelivered(brandId: string, campaignInfluencerId: string): Promise<{ ok: true } | { error: string }> {
@@ -151,6 +163,15 @@ export async function markDelivered(brandId: string, campaignInfluencerId: strin
   if (!box) return { error: "Add a tracking number before marking it delivered." };
   await db.update(S).set({ deliveryStatus: "delivered", deliveredAt: now, updatedAt: now }).where(eq(S.id, box.id));
   await toPortal(person.id);
+  // The shipping update: one note that it arrived, with what to film and the due date. It is drafted on the next agent pass and waits for a person.
+  const due = new Date(now.getTime() + 14 * 86_400_000).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+  const [have] = await db.select({ id: R.id }).from(R).where(and(eq(R.campaignInfluencerId, person.id), eq(R.kind, "delivered"))).limit(1);
+  if (!have) {
+    await db.insert(R).values({ campaignId: person.campaignId, campaignInfluencerId: person.id, kind: "delivered", dueAt: now, createdBy: "tick",
+      note: `The product arrived today. Say we hope they like it, remind them in one line what to film, and that the video is due ${due}. Short and warm, no pressure.` });
+    const { enqueueAgentTick } = await import("./hermes-tick");
+    await enqueueAgentTick(person.campaignId, "delivered").catch(() => undefined);
+  }
   return { ok: true };
 }
 

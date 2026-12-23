@@ -1,0 +1,18 @@
+# TikTok graph control service. Build context is the repository root:
+#   docker build -f packages/agent-service/Dockerfile.graph .
+# On Railway, create a service whose Dockerfile path is this file. It does not
+# replace the chat CM image (packages/agent-service/Dockerfile).
+FROM python:3.12-slim
+WORKDIR /app
+
+COPY packages/agent-service/pyproject.toml packages/agent-service/README.md ./
+COPY packages/agent-service/src ./src
+# Production DATABASE_URL points sslrootcert at this file. asyncpg opens it
+# from the process cwd, which is /app.
+COPY certs ./certs
+RUN pip install --no-cache-dir .
+
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8791
+# Railway injects PORT and the server binds 0.0.0.0 when PORT is set.
+CMD ["sh", "-c", "python -m ascent.graph.http"]

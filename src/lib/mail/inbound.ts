@@ -245,7 +245,7 @@ export async function acceptGmailPush(input: { body: string; authorization: stri
   }
 }
 
-const CATCH_UP_MS = 2 * 60 * 1000;
+const CATCH_UP_MS = Number(process.env.MAIL_CATCH_UP_MS) || 2 * 60 * 1000; // a local demo may read replies sooner
 /**
  * Read every connected mailbox that already has a campaign conversation.
  * Gmail push is the fast path. This pass is the safety net when a push never

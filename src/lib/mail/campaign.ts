@@ -4,6 +4,7 @@ import { db, schema } from "../db";
 import { stripRe } from "./mime";
 import { optedOut } from "./optout";
 import { record } from "../creators/events";
+import { creatorWrittenText } from "../creators/inbound-read";
 
 const T = schema.emailThreads;
 const M = schema.emailMessages;
@@ -15,7 +16,12 @@ const Deal = schema.campaignInfluencerDeals;
 
 export type WaitingReply = { id: string; name: string; handle: string; preview: string };
 export type CampaignLetter = { id: string; direction: "inbound" | "outbound"; body: string; at: string };
-export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: CampaignLetter[] };
+export type OpenReply = { id: string; name: string; handle: string; subject: string; messages: CampaignLetter[]; draft: { id: string; subject: string; body: string } | null };
+
+/** What the screen shows of a letter: their own words, without the quoted history; ours without the stop line under a first email. */
+const readable = (direction: string, body: string) => direction === "inbound"
+  ? creatorWrittenText(body) || body
+  : body.replace(/\n*Stop hearing from us: \S+(\n[^\n]*)?\s*$/, "").trim();
 
 const when = (d: Date) => d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -62,6 +68,7 @@ export async function campaignThread(brandId: string, campaignId: string, person
   }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(and(eq(T.campaignInfluencerId, personId), sql`${M.direction} <> 'system'`)).orderBy(asc(M.receivedAt));
   if (!messages.length) return null;
   const last = [...messages].reverse().find((m) => m.subject)?.subject ?? "";
+  const [draft] = await db.select({ id: D.id, subject: D.subject, body: D.body }).from(D).where(and(eq(D.campaignInfluencerId, personId), eq(D.status, "pending_approval"))).limit(1);
   return {
     id: who.id,
     name: who.name || who.handle,
@@ -70,9 +77,10 @@ export async function campaignThread(brandId: string, campaignId: string, person
     messages: messages.map((m) => ({
       id: m.id,
       direction: m.direction === "inbound" ? "inbound" : "outbound",
-      body: m.body.slice(0, 20_000),
+      body: readable(m.direction, m.body).slice(0, 20_000),
       at: when(m.at),
     })),
+    draft: draft ?? null,
   };
 }
 

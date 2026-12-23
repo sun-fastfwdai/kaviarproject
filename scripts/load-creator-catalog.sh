@@ -33,6 +33,12 @@ TABLES=(
   tiktok_follow_edges
   tiktok_kalodata_creators
   tiktok_kalodata_creator_categories
+  creator_page_profiles
+  creator_page_videos
+  creator_page_enrich_jobs
+  retailer_places
+  retailer_crawl_jobs
+  retailer_brand_matches
 )
 
 load_table() {
@@ -70,6 +76,12 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
   UNION ALL SELECT 'tiktok_page_stats', count(*) FROM tiktok_page_stats
   UNION ALL SELECT 'tiktok_kalodata_creators', count(*) FROM tiktok_kalodata_creators
   UNION ALL SELECT 'tiktok_kalodata_creator_categories', count(*) FROM tiktok_kalodata_creator_categories
+  UNION ALL SELECT 'creator_page_profiles', count(*) FROM creator_page_profiles
+  UNION ALL SELECT 'creator_page_videos', count(*) FROM creator_page_videos
+  UNION ALL SELECT 'creator_page_enrich_jobs', count(*) FROM creator_page_enrich_jobs
+  UNION ALL SELECT 'retailer_places', count(*) FROM retailer_places
+  UNION ALL SELECT 'retailer_crawl_jobs', count(*) FROM retailer_crawl_jobs
+  UNION ALL SELECT 'retailer_brand_matches', count(*) FROM retailer_brand_matches
   ORDER BY 1;
 "
 

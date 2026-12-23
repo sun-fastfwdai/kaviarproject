@@ -8,7 +8,8 @@ import { refreshPostsAction } from "../../actions";
 import type { PostSnapshot } from "@/lib/tikhub/read-post";
 
 /** `platform` stands in for `url` where the viewer must not get the post’s link (a brand never sees who the creators are). */
-export type LivePost = { id: string; postId: string | null; creator: string; handle: string; url: string | null; platform?: string; campaign?: string; stat: PostSnapshot | null };
+export type LivePost = { id: string; postId: string | null; creator: string; handle: string; url: string | null; platform?: string; campaignId?: string; campaign?: string; stat: PostSnapshot | null };
+export type CampaignChoice = { id: string; name: string };
 type SortKey = "views" | "likes" | "comments" | "shares" | "newest" | "creator";
 const SORTS: { value: SortKey; label: string }[] = [
   { value: "views", label: "Most views" }, { value: "likes", label: "Most likes" }, { value: "comments", label: "Most comments" },
@@ -34,8 +35,8 @@ export function CampaignPosts({ slug, campaignId, posts, liveOnly }: { slug: str
  * A grid of live videos: totals, refresh, and sort and filter. `onRefresh` reads the current counts.
  * `anonymous`: the brand's view. The creator list is internal (Sun, Dec 18 2026), so no names, handles or post links; the server sends none either.
  */
-export function VideoLibrary({ posts, showQuiet, showCampaign, anonymous, onRefresh }: {
-  posts: LivePost[]; showQuiet?: boolean; showCampaign?: boolean; anonymous?: boolean;
+export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenCampaigns, anonymous, onRefresh }: {
+  posts: LivePost[]; showQuiet?: boolean; showCampaign?: boolean; campaigns?: CampaignChoice[]; anonymous?: boolean;
   onRefresh: (ids: string[]) => Promise<{ stats: Record<string, PostSnapshot>; error?: string }>;
 }) {
   const router = useRouter();
@@ -82,7 +83,7 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, anonymous, onRefr
   const needle = q.trim().toLowerCase();
   const match = (row: LivePost) => {
     if (platform && (row.platform ?? platformOf(row.url)) !== platform) return false;
-    if (campaign && row.campaign !== campaign) return false;
+    if (campaign && (row.campaignId ?? row.campaign) !== campaign) return false;
     if (!needle) return true;
     return [row.creator, row.handle, row.campaign, row.stat?.caption].some((v) => (v ?? "").toLowerCase().includes(needle));
   };
@@ -92,7 +93,11 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, anonymous, onRefr
     return metric(b, sort) - metric(a, sort);
   });
   const quiet = showQuiet ? rows.filter((row) => !isLive(row) && match(row)) : [];
-  const campaigns = [...new Set(live.map((row) => row.campaign).filter((v): v is string => Boolean(v)))].sort();
+  const fromPosts = [...new Map(live.flatMap((row) => {
+    const id = row.campaignId ?? row.campaign, name = row.campaign;
+    return id && name ? [[id, { id, name }] as const] : [];
+  })).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const campaigns = givenCampaigns?.length ? givenCampaigns : fromPosts;
   const latest = rows.map((row) => row.stat?.fetchedAt).filter((v): v is string => Boolean(v)).sort().at(-1);
   const ranked = [...posted].sort((a, b) => metric(b, "views") - metric(a, "views")).filter((row) => (row.stat?.views ?? 0) > 0).slice(0, 6);
   const peak = ranked.reduce((n, row) => Math.max(n, row.stat?.views ?? 0), 0);
@@ -114,7 +119,7 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, anonymous, onRefr
         <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={anonymous ? "Caption" : "Creator, handle, caption"} aria-label="Filter videos" /></label>
         <Select label="Sort" variant="chip" size="sm" value={sort} onChange={(v) => setSort(v as SortKey)} items={anonymous ? SORTS.filter((s) => s.value !== "creator") : SORTS} />
         <Select label="Platform" variant="chip" size="sm" value={platform} onChange={setPlatform} items={[{ value: "", label: "All platforms" }, { value: "tiktok", label: "TikTok" }, { value: "instagram", label: "Instagram" }]} />
-        {showCampaign && campaigns.length > 1 && <Select label="Campaign" variant="chip" size="sm" value={campaign} onChange={setCampaign} items={[{ value: "", label: "All campaigns" }, ...campaigns.map((name) => ({ value: name, label: name }))]} />}
+        {showCampaign && campaigns.length > 1 && <Select label="Campaign" variant="chip" size="sm" value={campaign} onChange={setCampaign} items={[{ value: "", label: "All campaigns" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]} />}
         {(needle || platform || campaign) && <span className="xs i3">{posted.length} of {live.length}</span>}
       </div>
       {note && <div className="notice red" role="alert">{note}</div>}

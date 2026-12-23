@@ -1,5 +1,10 @@
 import { env } from "../env";
 import { hmacHex, safeEqual } from "../crypto";
+import type { ShopifyAppCreds } from "./apps";
+
+function creds(app?: Partial<Pick<ShopifyAppCreds, "apiKey" | "apiSecret" | "scopes">>) {
+  return { ...env.shopify(), ...app };
+}
 
 export const SHOP_RE = /^[a-zA-Z0-9][a-zA-Z0-9-]*\.myshopify\.com$/;
 
@@ -13,8 +18,8 @@ export function normalizeShop(input: string | null | undefined): string | null {
   return SHOP_RE.test(s) ? s : null;
 }
 
-export function authorizeUrl(shop: string, state: string, extra: string[] = []): string {
-  const { apiKey, scopes } = env.shopify();
+export function authorizeUrl(shop: string, state: string, extra: string[] = [], app?: Pick<ShopifyAppCreds, "apiKey" | "scopes">): string {
+  const { apiKey, scopes } = creds(app);
   const all = [...new Set([...scopes, ...extra])];
   const q = new URLSearchParams({
     client_id: apiKey,
@@ -73,13 +78,13 @@ async function tokenRequest(shop: string, body: Record<string, string>): Promise
 }
 
 /** Authorization code → expiring offline token (1h access, 90-day rotating refresh). */
-export function exchangeCode(shop: string, code: string): Promise<TokenSet> {
-  const { apiKey, apiSecret } = env.shopify();
+export function exchangeCode(shop: string, code: string, app?: Pick<ShopifyAppCreds, "apiKey" | "apiSecret">): Promise<TokenSet> {
+  const { apiKey, apiSecret } = creds(app);
   return tokenRequest(shop, { client_id: apiKey, client_secret: apiSecret, code, expiring: "1" });
 }
 
-export function refreshToken(shop: string, refresh: string): Promise<TokenSet> {
-  const { apiKey, apiSecret } = env.shopify();
+export function refreshToken(shop: string, refresh: string, app?: Pick<ShopifyAppCreds, "apiKey" | "apiSecret">): Promise<TokenSet> {
+  const { apiKey, apiSecret } = creds(app);
   return tokenRequest(shop, { client_id: apiKey, client_secret: apiSecret, grant_type: "refresh_token", refresh_token: refresh });
 }
 

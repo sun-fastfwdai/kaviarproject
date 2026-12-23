@@ -51,4 +51,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# local crawl reports
+packages/agent-service/tmp/
+
 !.env.example

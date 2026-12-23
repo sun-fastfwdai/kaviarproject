@@ -2,9 +2,9 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
-import { env } from "@/lib/env";
 import { slugify } from "@/lib/format";
-import { exchangeCode, missingScopes, normalizeShop, verifyQueryHmac } from "@/lib/shopify/oauth";
+import { exchangeCode, missingScopes, normalizeShop } from "@/lib/shopify/oauth";
+import { shopifyAppFor, verifyShopifyQueryHmac } from "@/lib/shopify/apps";
 import { SHOP_INFO } from "@/lib/shopify/queries";
 import { registerWebhooks } from "@/lib/shopify/webhooks";
 import { runBrandSync } from "@/lib/sync/run";
@@ -37,21 +37,23 @@ export async function GET(req: NextRequest) {
   const shop = normalizeShop(q.get("shop"));
   if (!st) return fail("state");
   if (!shop || shop !== st.shop) return fail("shop");
-  if (!verifyQueryHmac(q, env.shopify().apiSecret)) return fail("hmac");
+  if (!verifyShopifyQueryHmac(q)) return fail("hmac");
   const code = q.get("code");
   if (!code) return fail("denied");
 
+  const [brand] = st.brandId ? await db.select({ slug: schema.brands.slug }).from(schema.brands).where(eq(schema.brands.id, st.brandId)).limit(1) : [];
+  const app = shopifyAppFor({ shop, slug: brand?.slug });
   let tokens;
   try {
-    tokens = await exchangeCode(shop, code);
+    tokens = await exchangeCode(shop, code, app);
   } catch (e) {
     console.error("shopify token exchange", e);
     return fail("token");
   }
-  if (missingScopes(tokens.scopes, env.shopify().scopes).length) return fail("scopes");
+  if (missingScopes(tokens.scopes, app.scopes).length) return fail("scopes");
 
   // Read the shop before saving, with the fresh token.
-  const res = await fetch(`https://${shop}/admin/api/${env.shopify().apiVersion}/graphql.json`, {
+  const res = await fetch(`https://${shop}/admin/api/${app.apiVersion}/graphql.json`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": tokens.accessToken },
     body: JSON.stringify({ query: SHOP_INFO }),
@@ -81,7 +83,7 @@ export async function GET(req: NextRequest) {
     refreshToken: tokens.refreshToken ? encrypt(tokens.refreshToken) : null,
     accessExpiresAt: tokens.accessExpiresAt,
     refreshExpiresAt: tokens.refreshExpiresAt,
-    details: { primaryHost: info.primaryDomain.host, currency: info.currencyCode, timezone: info.ianaTimezone, apiVersion: env.shopify().apiVersion },
+    details: { primaryHost: info.primaryDomain.host, currency: info.currencyCode, timezone: info.ianaTimezone, apiVersion: app.apiVersion, shopifyApp: app.id, apiKey: app.apiKey },
     lastError: null,
     connectedBy: st.memberId,
     connectedAt: new Date(),

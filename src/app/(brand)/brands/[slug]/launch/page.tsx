@@ -2,7 +2,7 @@ import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { getBrand, getConnections } from "@/lib/queries/brands";
-import { env } from "@/lib/env";
+import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
 import { Bar } from "@/components/shell/parts";
 import { Icon } from "@/components/icon";
 import { AgentFace } from "@/components/agent";
@@ -40,7 +40,7 @@ export default async function LaunchPage({ params }: PageProps<"/brands/[slug]/l
   const [build] = (await db.execute(sql`select finished_at from store_builds where brand_id = ${brand.id}`)).rows as { finished_at: Date | null }[];
   const platform = ob.scan?.platform ?? "its current site";
   const host = (ob.basics?.website || brand.website || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const scopes = env.shopifyConfigured() ? env.shopify().scopes : [];
+  const scopes = shopifyReadyFor({ slug }) ? shopifyAppFor({ slug }).scopes : [];
   const done = [connected, connected, synced > 0, Boolean(build?.finished_at), conns.meta?.status === "connected"];
 
   return (
@@ -70,7 +70,7 @@ export default async function LaunchPage({ params }: PageProps<"/brands/[slug]/l
 
         <Step n={2} done={connected} title="Connect it to Kaviar" who={<><AgentFace kind="catalog" size={13} />Cleo</>}>
           {connected ? <span className="row g6 sm c-green"><Icon name="check-circle" size={14} weight="fill" color="#1F8A5B" />Connected to {conns.shopify?.externalId}</span> : (
-            <div className="row g8"><ConnectAction kind="shopify" label="Connect the new store" dark slug={slug} shop={`${shopName}.myshopify.com`} reconnect={false} scopes={scopes} ready={env.shopifyConfigured()} /><span className="xs i3">Paste the admin link from step 1, then approve the Kaviar app in the new store. If Shopify says “This store will be right back”, the name doesn’t match a live store yet.</span></div>
+            <div className="row g8"><ConnectAction kind="shopify" label="Connect the new store" dark slug={slug} shop={`${shopName}.myshopify.com`} reconnect={false} scopes={scopes} ready={shopifyReadyFor({ slug })} /><span className="xs i3">Paste the admin link from step 1, then approve the Kaviar app in the new store. If Shopify says “This store will be right back”, the name doesn’t match a live store yet.</span></div>
           )}
         </Step>
 

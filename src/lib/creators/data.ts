@@ -198,8 +198,37 @@ export async function getBrief(brandId: string, id: string): Promise<BriefView |
   };
 }
 
-export async function updateBrief(brandId: string, id: string, v: { title: string; body: BriefBody; terms: BriefTerms }) {
+/** What a creator reads in a brief, in a fixed order, so two versions compare by what changed for them and not by key order. */
+const seen = (title: string, b: BriefBody, t: BriefTerms) => JSON.stringify([
+  title, b.product?.name ?? null, b.goal, b.angle, b.hooks, b.shots.map((x) => [x.scene, x.see, x.say, x.text, x.seconds]), b.dos, b.donts,
+  b.deliverables.map((d) => [d.label, d.seconds, d.ratio]), b.raw, b.caption, t.fee, t.currency, t.due, t.usage, t.usageDays, t.ships,
+]);
+
+/** Save the brief. Creators already on it hear that it changed: one email at most every six hours each, and only when what they read changed. */
+export async function updateBrief(brandId: string, id: string, v: { title: string; body: BriefBody; terms: BriefTerms }): Promise<number> {
+  const [old] = await db.select({ title: BR.title, body: BR.body, terms: BR.terms, brand: schema.brands.name }).from(BR)
+    .innerJoin(schema.brands, eq(schema.brands.id, BR.brandId)).where(and(eq(BR.brandId, brandId), eq(BR.id, id))).limit(1);
   await db.update(BR).set({ title: v.title, body: v.body, terms: v.terms, updatedAt: new Date() }).where(and(eq(BR.brandId, brandId), eq(BR.id, id)));
+  if (!old || seen(old.title, old.body, old.terms) === seen(v.title, v.body, v.terms)) return 0;
+  const sends = await db.select({ id: S.id, events: S.events, cid: C.id, name: C.name, email: C.email }).from(S).innerJoin(C, eq(C.id, S.creatorId))
+    .where(and(eq(S.briefId, id), inArray(S.status, ["sent", "opened", "accepted", "changes"]), eq(C.isSample, false)));
+  const lately = (events: SendEvent[]) => events.some((e) => e.kind === "updated" && Date.now() - Date.parse(e.at) < 6 * 3_600_000);
+  const what = [
+    old.terms.due !== v.terms.due && v.terms.due ? `New due date: ${dateLong(v.terms.due)}` : "",
+    JSON.stringify(old.body.deliverables.map((d) => [d.label, d.seconds, d.ratio])) !== JSON.stringify(v.body.deliverables.map((d) => [d.label, d.seconds, d.ratio]))
+      ? `What to send: ${v.body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", ")}` : "",
+  ].filter(Boolean);
+  let told = 0;
+  for (const s of sends) {
+    if (lately(s.events)) continue;
+    await post({
+      creatorId: s.cid, sendId: s.id, kind: "updated", to: s.email, subject: `Brief updated: ${v.title}`, button: "Open the brief",
+      lines: [`Hi ${s.name.split(" ")[0]},`, `${old.brand} updated “${v.title}”.`, ...what, "Open the brief to see the latest version."],
+    });
+    await db.update(S).set({ events: [...s.events, { at: now(), kind: "updated" }], updatedAt: new Date() }).where(eq(S.id, s.id));
+    told += 1;
+  }
+  return told;
 }
 export const deleteBrief = (brandId: string, id: string) => db.delete(BR).where(and(eq(BR.brandId, brandId), eq(BR.id, id)));
 
@@ -220,6 +249,7 @@ export async function sendBrief(brand: Pick<Brand, "id" | "name">, briefId: stri
   if (!brief || !creatorIds.length) return [];
   const people = await db.select({ id: C.id, name: C.name, email: C.email, sample: C.isSample }).from(C).where(inArray(C.id, creatorIds));
   const out: Sent[] = [];
+  const gifted = brief.terms.ships && !brief.terms.fee; // product only: never call it paid
   await letIn(people.map((p) => p.id)); // the team chose them: their code has to let them in
   for (const p of people) {
     if (p.sample) continue;
@@ -229,9 +259,9 @@ export async function sendBrief(brand: Pick<Brand, "id" | "name">, briefId: stri
     if (quiet) { out.push({ name: p.name, email: p.email, password: null, sample: p.sample, again: false, mail: "held" }); continue; } // another email already tells them
     const password = p.sample || emailReady() ? null : await inviteLogin(p.id);
     const mail = await post({
-      creatorId: p.id, sendId: made.id, kind: "invite", to: p.email, subject: `${brand.name} has a paid brief for you: ${brief.title}`, button: "Open the brief",
+      creatorId: p.id, sendId: made.id, kind: "invite", to: p.email, subject: `${brand.name} has a ${gifted ? "gifted" : "paid"} brief for you: ${brief.title}`, button: "Open the brief",
       lines: [`Hi ${p.name.split(" ")[0]},`, `${brand.name} would like you to film “${brief.title}”${brief.body.product ? ` with ${brief.body.product.name}` : ""}.`,
-        `Fee: ${money(brief.terms.fee, brief.terms.currency)}`, `Due: ${dateLong(brief.terms.due)}`, `What to send: ${brief.body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", ")}`,
+        gifted ? `What you get: ${brief.body.product?.name ?? "the product"}, free. No fee.` : `Fee: ${money(brief.terms.fee, brief.terms.currency)}`, `Due: ${dateLong(brief.terms.due)}`, `What to send: ${brief.body.deliverables.map((d) => `${d.label} (${d.seconds}s, ${d.ratio})`).join(", ")}`,
         `Sign in with ${p.email}. We email you a code, so there is no password to remember.`],
     });
     out.push({ name: p.name, email: p.email, password, sample: p.sample, again: false, mail });
@@ -302,7 +332,9 @@ export async function reviewUpload(brand: Brand, member: { id: string; name: str
   // The approved video becomes one of the brand's own files (a second copy: the creator's upload stays as it was sent).
   let assetId: string | undefined;
   try {
-    if (u.stored) {
+    if (u.mime === VIDEO_LINK) {
+      // A link the creator sent: there are no bytes to keep, the brand opens it where it is.
+    } else if (u.stored) {
       const id = randomUUID(), path = `${brand.id}/${id}`;
       if (await copyStored(u.stored, path)) { await db.insert(schema.brandAssets).values({ id, brandId: brand.id, kind: "video", name: `${u.cname} — ${u.title}`, mime: u.mime, size: u.size, data: Buffer.alloc(0), meta: { stored: path, from: "creator" }, createdBy: member.id }); assetId = id; }
     } else {
@@ -336,6 +368,7 @@ export type MySend = {
   sendId: string; status: SendStatus; fee: number | null; title: string; brand: string; brandId: string; body: BriefBody; terms: BriefTerms; ref: CreatorRef | null; uploads: UploadView[]; events: SendEvent[];
   shipping: Shipping | null; // null when no product is sent, or not yet accepted
   agreement: Agreement | null; address: string | null;
+  post: { url: string | null; can: boolean }; // the live post on their own account; `can` is false without a campaign row
 };
 export async function mySend(creatorId: string, sendId: string, opened = false): Promise<MySend | null> {
   if (!/^[0-9a-f-]{36}$/i.test(sendId) || !(await onAssignedCampaign(creatorId, sendId))) return null;
@@ -353,6 +386,7 @@ export async function mySend(creatorId: string, sendId: string, opened = false):
     sendId: r.sendId, status, fee: r.fee ?? r.terms.fee, title: r.title, brand: r.brand, brandId: r.brandId, body: r.body, terms: r.terms, events,
     ref: a ? { format: a.format, image: a.image, video: a.video, transcript: a.transcript, hook: a.hook, tone: a.tone ?? null, kinds: a.kinds } : null,
     uploads: await latestUploads([sendId]), agreement: r.agreement ?? null, address: r.address,
+    post: await import("./my-post").then((m) => m.myPost(creatorId, sendId)).catch(() => ({ url: null, can: false })),
     shipping: shipOf(r.terms.ships, status, r.shipping ?? null) ? r.shipping ?? { status: "preparing", carrier: null, tracking: null, shippedAt: null, deliveredAt: null } : null,
   };
 }
@@ -401,6 +435,9 @@ export async function nextUpload(creatorId: string, sendId: string, slot: number
   if (last.status === "approved") return null;
   return last.status === "review" ? { version: last.version, replace: { id: last.id, stored: last.stored }, briefId: s.briefId } : { version: last.version + 1, replace: null, briefId: s.briefId };
 }
+
+/** A video sent as a link (Drive, Dropbox, WeTransfer…). The link is kept as the upload's bytes, so nothing new is stored. */
+export const VIDEO_LINK = "text/uri-list";
 
 export async function recordUpload(v: { id: string; sendId: string; slot: number; version: number; name: string; mime: string; size: number; stored: string | null; data: Buffer | null; replace: string | null }) {
   if (v.replace) await db.delete(U).where(eq(U.id, v.replace));

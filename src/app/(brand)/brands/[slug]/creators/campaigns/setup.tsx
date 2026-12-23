@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Select } from "@/components/select";
 import { saveCampaignSetupAction } from "../actions";
+import { CampaignForecastRange } from "./forecast-range";
 
 type Goal = "videos" | "views" | "gmv" | "profit";
 type Offer = "gifted" | "paid" | "paid_affiliate";
@@ -86,6 +87,10 @@ export function CampaignSetup({ slug, id, chosen, name: initialName, goal: initi
           <div className="input"><input inputMode="numeric" value={fee ? `$${Number(fee).toLocaleString("en-US")}` : ""} onChange={(e) => setFee(e.target.value.replace(/[^0-9]/g, ""))} /></div>
         </label>
       )}
+      <div className="col g6">
+        <span className="label">What this budget buys</span>
+        <CampaignForecastRange slug={slug} goal={goal} budget={budgetN > 0 ? budgetN : 0} weeks={weeks} offer={offer} product={chosen.join(" ")} />
+      </div>
       {err && <div className="notice red" role="alert">{err}</div>}
       <div className="row g8">
         <button type="button" className="btn" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>

@@ -25,6 +25,10 @@ const nothingYet = sql`
 export async function runCampaignTick(opts: { campaignId?: string } = {}): Promise<{ cancelled: number; scheduled: number; drafted: number }> {
   const now = new Date();
   const cancelled = await db.update(R).set({ status: "cancelled", updatedAt: now }).where(and(eq(R.kind, "follow_up"), eq(R.status, "scheduled"))).returning({ id: R.id });
+  // "It arrived" is only worth saying in the first days. Past that, the week-one check covers it.
+  await db.execute(sql`update creator_reminders r set status = 'cancelled', updated_at = now()
+    where r.kind = 'delivered' and r.status = 'scheduled'
+      and exists (select 1 from shipments s where s.campaign_influencer_id = r.campaign_influencer_id and s.delivered_at < now() - interval '3 days')`);
   const one = opts.campaignId ? sql`and ci.campaign_id = ${opts.campaignId}::uuid` : sql``;
   const find = async (kind: string, note: string, from: ReturnType<typeof sql>) =>
     (await db.execute<{ id: string; campaign_id: string }>(sql`select distinct ci.id::text as id, ci.campaign_id::text as campaign_id ${from} and ${free(kind)} ${one}`)).rows
@@ -40,6 +44,15 @@ export async function runCampaignTick(opts: { campaignId?: string } = {}): Promi
     ...await find("post_pending", "The product arrived a week ago. Ask how filming is going. The video is not late: it is due 14 days after the product arrived", sql`
       from shipments s join campaign_influencers ci on ci.id = s.campaign_influencer_id
       where s.delivery_status = 'delivered' and s.delivered_at between now() - interval '14 days' and now() - interval '7 days' and ${nothingYet}`),
+    // The brand approved their video, two days on there is still no link to the live post. Posting it is part of the deal.
+    ...await find("post_link", "Their video was approved two days ago and we still have no link to the live post. Ask them to post it on their own account and paste the link in their portal", sql`
+      from campaign_influencers ci
+      join influencers i on i.id = ci.influencer_id
+      join campaign_briefs b on b.campaign_id = ci.campaign_id
+      join creator_sends s on s.brief_id = b.studio_brief_id
+      join creators c on c.id = s.creator_id and lower(c.email) = lower(trim(i.email))
+      where s.status = 'approved' and s.updated_at < now() - interval '2 days'
+        and not exists (select 1 from content_posts p where p.campaign_influencer_id = ci.id and p.post_url is not null)`),
     // Signed up for a campaign that ships, but left the address out: nothing can be sent until they add it.
     ...await find("address", "Signed up two days ago and we still have no shipping address", sql`
       from campaign_influencer_deals d join campaign_influencers ci on ci.id = d.campaign_influencer_id join campaigns c on c.id = ci.campaign_id

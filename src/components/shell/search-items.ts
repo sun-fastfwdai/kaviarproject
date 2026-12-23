@@ -17,7 +17,7 @@ export function searchItems(brands: { slug: string; name: string; category: stri
   // Every brand's pages too, so “running” finds “Jmella · Campaigns · Running ads” from anywhere.
   for (const b of brands) if (b.slug !== current?.slug) for (const [label, path] of PAGES.slice(1)) out.push({ group: "Pages", label: `${b.name} · ${label}`, href: `/brands/${b.slug}${path}` });
   out.push({ group: "Workspace", label: "All brands", href: "/brands" }, { group: "Workspace", label: "Add a brand", href: "/brands/new" }, { group: "Workspace", label: "Leads", href: "/leads" }, { group: "Workspace", label: "Team", href: "/team" });
-  if (team) out.push({ group: "Workspace", label: "Mail", href: "/mail" });
+  if (team) out.push({ group: "Workspace", label: "Mail", href: "/mail" }, { group: "Workspace", label: "Creators", href: "/crawl" }, { group: "Workspace", label: "Retailers", href: "/retailers" });
   return out;
 }
 

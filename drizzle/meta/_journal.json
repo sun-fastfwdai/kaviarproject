@@ -407,6 +407,69 @@
       "when": 1797984000000,
       "tag": "0051_oauth_states",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797985000000,
+      "tag": "0052_creator_page_performance",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797986000000,
+      "tag": "0053_creator_page_captions",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797987000000,
+      "tag": "0054_creator_page_video_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797988000000,
+      "tag": "0055_creator_page_enrich_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797992000000,
+      "tag": "0056_retailer_crawl",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797994000000,
+      "tag": "0057_kalodata_username_lower",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797996000000,
+      "tag": "0058_creator_page_keywords",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797998000000,
+      "tag": "0059_creator_page_enrich_query",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798000000000,
+      "tag": "0060_retailer_segment",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,13 @@
+# Point a new Railway service at this file (do not replace the chat CM service).
+# Root directory: repository root. Dockerfile path is below.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "packages/agent-service/Dockerfile.graph"
+
+# Railway does not apply this file to graph-control (its deployments show an
+# empty file manifest); the service's own settings win. The region is set by
+# .github/workflows/deploy-graph.yml.
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"

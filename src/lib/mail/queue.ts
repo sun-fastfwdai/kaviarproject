@@ -8,10 +8,11 @@ import { gmailPort } from "./port";
 import { gmailAccess } from "./tokens";
 import { findSentTo } from "./read";
 import { gmailCanRead } from "./gmail";
-import { optedOut, stopLine, stopPostUrl } from "./optout";
+import { optedOut, stopLine, stopPageUrl, stopPostUrl } from "./optout";
+import { letter } from "./layout";
 import { env } from "../env";
 import { byAgent, record } from "../creators/events";
-import { firstTouchHasForm, replyFormUrl } from "../creators/form";
+import { firstTouchHasForm, replyFormPreview, replyFormUrl } from "../creators/form";
 import { recordMailEvent } from "./events";
 import { assertSendableCreatorEmail, isAllowedTestCreatorEmail } from "./testRecipients";
 
@@ -163,6 +164,12 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const formUrl = kind === "reply" ? await replyFormUrl(draft.campaignInfluencerId) : null;
   const words = formUrl && !firstTouchHasForm(draft.body) ? `${draft.body.trim()}\n\n${formUrl}` : draft.body.trim();
   const text = kind === "first_touch" ? `${words}\n\n${stopLine(draft.campaignInfluencerId, env.postalAddress())}` : words;
+  const signup = formUrl && !firstTouchHasForm(draft.body) ? formUrl : null;
+  const html = letter({
+    body: draft.body.trim(),
+    button: signup ? { label: "Sign up", href: signup } : undefined,
+    stop: kind === "first_touch" ? { href: stopPageUrl(draft.campaignInfluencerId), postal: env.postalAddress() } : undefined,
+  });
   const refs = prior.map((m) => m.rfc).filter((id): id is string => Boolean(id));
   const rfc = newMessageId();
   const order = stuck ? [stuck] : [first, ...boxes.filter((b) => b.id !== first.id)];
@@ -171,7 +178,7 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
     try {
       const live = await gmailAccess(box.id);
       const sent = await gmailPort().send({
-        accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text, messageId: rfc,
+        accessToken: live.token, from: live.email, fromName: person.brandName, to, subject, text, html, messageId: rfc,
         stopUrl: stopPostUrl(draft.campaignInfluencerId),
         threadId: join ? thread?.gmailThreadId : null, inReplyTo: join ? refs.at(-1) ?? null : null, references: join ? refs : undefined,
       });
@@ -393,4 +400,18 @@ export async function drainMailQueue(only?: string): Promise<{ firstTouch: MailQ
   const firstTouch = await drainKind("first_touch", only);
   const reply = await drainKind("reply", only);
   return { firstTouch, reply };
+}
+
+/** The waiting draft as the creator will see it: the same letter the send step builds, without making or saving anything. */
+export async function previewDraftLetter(draftId: string, body: string): Promise<string | null> {
+  const [draft] = await db.select({ ci: D.campaignInfluencerId, thread: D.threadMode }).from(D).where(eq(D.id, draftId)).limit(1);
+  if (!draft) return null;
+  const [sent] = await db.select({ n: sql<number>`count(*)::int` }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(and(eq(T.campaignInfluencerId, draft.ci), eq(M.direction, "outbound")));
+  const first = !sent?.n;
+  const form = first || firstTouchHasForm(body) ? { adds: false, url: null } : await replyFormPreview(draft.ci);
+  return letter({
+    body: body.trim(),
+    button: form.adds ? { label: "Sign up", href: form.url ?? "#" } : undefined,
+    stop: first ? { href: stopPageUrl(draft.ci), postal: env.postalAddress() } : undefined,
+  });
 }

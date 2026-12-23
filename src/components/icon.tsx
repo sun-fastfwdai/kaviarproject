@@ -8,6 +8,7 @@ import {
   Cursor, Hand, ChatCircle, ArrowCounterClockwise, ArrowClockwise, Monitor, DeviceTablet, DeviceMobile, Columns, Play, Pause, Minus,
   MusicNotes, PenNib, SquaresFour, DotsThree, Trash, Star, ArrowUpRight, PaintBrush, Heart,
   FacebookLogo, InstagramLogo, MessengerLogo, ThreadsLogo, WhatsappLogo, IdentificationCard,
+  Truck, MapPin,
   TiktokLogo, YoutubeLogo, PinterestLogo, XLogo, LinkedinLogo, SnapchatLogo, AmazonLogo, RedditLogo, DiscordLogo, TwitchLogo, SpotifyLogo,
 } from "@phosphor-icons/react/ssr";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
@@ -20,7 +21,7 @@ const ICONS = {
   "chart-bar": ChartBar, check: Check, "check-circle": CheckCircle, circle: Circle, clock: Clock, copy: Copy,
   database: Database, download: DownloadSimple, eye: Eye, folder: Folder, settings: Gear, home: House, image: Image,
   info: Info, key: Key, lightning: Lightning, unlink: LinkBreak, lock: Lock, search: MagnifyingGlass, megaphone: Megaphone,
-  box: Package, plug: Plug, plus: Plus, blocked: Prohibit, activity: Pulse, receipt: Receipt, repeat: Repeat, rows: Rows, mail: Envelope,
+  box: Package, truck: Truck, pin: MapPin, plug: Plug, plus: Plus, blocked: Prohibit, activity: Pulse, receipt: Receipt, repeat: Repeat, rows: Rows, mail: Envelope,
   "seal-check": SealCheck, bag: ShoppingBag, signout: SignOut, sparkle: Sparkle, layers: Stack, store: Storefront, tag: Tag,
   target: Target, "trend-down": TrendDown, "trend-up": TrendUp, user: User, users: Users, "users-three": UsersThree,
   pointer: Cursor, hand: Hand, msg: ChatCircle, undo: ArrowCounterClockwise, redo: ArrowClockwise, monitor: Monitor, tablet: DeviceTablet, mobile: DeviceMobile,

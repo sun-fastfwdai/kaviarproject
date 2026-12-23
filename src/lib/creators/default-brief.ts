@@ -56,30 +56,49 @@ export function defaultBrief(v: { brand: string; product: string; budget: number
   return lines.map(([label, value]) => `${label}: ${value}`).join("\n");
 }
 
-/** The agreement a creator reads, written from the same terms as the brief. */
-export function defaultAgreement(v: { brand: string; offer: BriefOffer }): { title: string; body: string } {
+/** What a starter agreement knows about the campaign. Anything left out falls back to the Kay & Co defaults. */
+export type AgreementTerms = {
+  brand: string; offer: BriefOffer; product?: string; fee?: number | null; currency?: string;
+  deliverables?: { label: string; seconds: number; ratio: string }[]; raw?: boolean;
+  usage?: "organic" | "ads"; usageDays?: number | null; due?: string | null; ships?: boolean; extra?: string;
+};
+
+const dueDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** The agreement a creator signs, written from the campaign's own terms so it says what the brief says. One "Label: text" paragraph per term. */
+export function defaultAgreement(v: AgreementTerms): { title: string; body: string } {
   const gifted = giftedOf(v.offer);
   const brand = v.brand.trim() || "the brand";
-  const posting = gifted
-    ? "Post on your own account. No revision round is included. The brand does not approve the content before it goes live."
-    : "Post on your own account. Two revision rounds are included. The brand approves the content before it goes live.";
-  const pay = gifted ? "The product, free. No posting fee." : "A posting fee, plus the product.";
-  const usage = gifted
-    ? `You keep ownership of your video. You post it on your account. The brand can repost it on their own channels. You grant Kaviar and ${brand} a worldwide, royalty-free licence to use, edit, reproduce and distribute it, in organic social, their own websites and paid advertising, including your platform's branded-content tools. Nothing here lets either of us present your video in a way that misrepresents what you actually said about the product.`
-    : `You keep ownership of your video. The brand can use it in paid ads for 12 months from first use. You grant Kaviar and ${brand} a worldwide, royalty-free licence to use, edit, reproduce and distribute it for those 12 months, in organic social, their own websites and paid advertising, including your platform's branded-content tools. After 12 months that licence ends unless you agree to extend it. Nothing here lets either of us present your video in a way that misrepresents what you actually said about the product.`;
-  const disclosure = gifted
-    ? "Put #ad in the visible part of your caption, not behind \"more\", and switch on your platform's branded-content setting. You receive free product for this collaboration, not payment."
-    : "Put #ad in the visible part of your caption, not behind \"more\", and switch on your platform's branded-content setting.";
-  return {
-    title: "Usage rights",
-    body: [
-      "1 TikTok short-form video. The video must be your own original work and follow your platform's rules. If a video breaches these guidelines we may ask you to correct or remove it, and it will not earn.",
-      posting,
-      `Make one of: ${FORMATS}.`,
-      pay,
-      "We ship the product to you. Content is due 14 days after you receive the product.",
-      usage,
-      disclosure,
-    ].join("\n\n"),
-  };
+  const product = v.product?.trim() || "the product";
+  const ships = v.ships ?? true;
+  const fee = v.fee ? new Intl.NumberFormat("en-US", { style: "currency", currency: v.currency || "USD", maximumFractionDigits: 0 }).format(v.fee) : "";
+  const made = v.deliverables?.length
+    ? v.deliverables.map((d) => `1 ${d.label.trim().toLowerCase() || "video"} (${d.seconds}s, ${d.ratio})`).join(", ")
+    : "1 TikTok short-form video";
+  const many = (v.deliverables?.length ?? 1) > 1, it = many ? "the videos" : "the video";
+  const ads = (v.usage ?? "ads") === "ads";
+  const days = v.usageDays ?? (gifted ? null : 365);
+  const span = days ? ` for ${days === 365 ? "12 months" : `${days} days`} from first use` : "";
+  const get = gifted
+    ? `${product}, free. This is a gifted collaboration, so there is no fee.`
+    : v.offer === "paid_affiliate"
+      ? `A ${fee || "posting"} fee, plus ${product} and commission on the sales you drive.`
+      : `A ${fee || "posting"} fee, plus ${product}.`;
+  const post = gifted
+    ? `Upload ${it} in your portal. Once ${brand} approves ${many ? "them" : "it"}, post on your own account and send us the link to the live post.`
+    : `Upload ${it} in your portal. ${brand} approves ${many ? "them" : "it"} before ${many ? "they go" : "it goes"} live, with up to two rounds of changes. Then post on your own account and send us the link to the live post.`;
+  const lines: [string, string][] = [
+    ["The work", `${made}${v.raw ? " plus the raw footage" : ""} for ${brand}, filmed the way the brief asks. It must be your own original work and follow your platform's rules. If it doesn't, we may ask you to fix or remove it.`],
+    ["What you get", get],
+    ...(ships ? [["Shipping", `We ship ${product} to the address you give us. You keep it.`] as [string, string]] : []),
+    ["Deadline", v.due ? `${many ? "The videos are" : "The video is"} due ${dueDate(v.due)}.` : ships ? `${many ? "The videos are" : "The video is"} due 14 days after ${product} arrives. We check in after a week.` : `${many ? "The videos are" : "The video is"} due 14 days after you agree.`],
+    ["Your post", post],
+    ["Usage", `${brand} may use ${it} ${ads ? "in ads and on its own social accounts" : "on its own social accounts"}${span}.`],
+    ["Edits", `${brand} may cut, caption, resize and make new versions of ${it}, including with AI tools, as long as they stay true to what you said. Nobody may copy your face or voice without your separate written consent.`],
+    ["Disclosure", `Put #ad in the visible part of your caption, not behind "more", and switch on your platform's branded-content setting.${gifted ? " Say you got the product free." : ""}`],
+    ["Ownership", `You keep ownership of ${it}. You give ${brand} and Kaviar a worldwide, royalty-free licence for the uses above${span ? ", which ends after that time unless you agree to extend it" : ""}.`],
+    ["Changing your mind", ships ? `Tell us before we ship and you can step out, with no penalty.` : `Tell us before you start filming and you can step out, with no penalty.`],
+  ];
+  const extra = (v.extra ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  return { title: "Usage rights", body: [...lines.map(([label, text]) => `${label}: ${text}`), ...extra].join("\n\n") };
 }

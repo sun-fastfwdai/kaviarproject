@@ -1,0 +1,59 @@
+name: Load Kalodata directory
+
+# The creator directory and the category rows the candidate list reads.
+# Manual, and only from main: this writes the production database. A
+# dev, develop, or main push also loads it from the migrate job, and
+# re-running updates rows that are already there.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-kalodata-directory
+  cancel-in-progress: false
+
+jobs:
+  load:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Require the production database URL
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "PROD_DIRECT_DATABASE_URL is empty."
+            exit 1
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+
+      - run: npm ci
+
+      - name: Migrate
+        run: |
+          set -euo pipefail
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" npm run db:migrate
+
+      - name: Load the directory
+        run: |
+          set -euo pipefail
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" node scripts/load-kalodata-directory.mjs --yes --ci

@@ -3,7 +3,7 @@ import { getBrand } from "@/lib/queries/brands";
 import { requireTeam } from "@/lib/auth";
 import { Bar } from "@/components/shell/parts";
 import { getKayBoard, listKayCampaigns } from "@/lib/creators/kay";
-import { campaignProducts, listBriefs } from "@/lib/creators/data";
+import { campaignProducts, listBriefs, listContent } from "@/lib/creators/data";
 import { applyKayDefaults, getCampaignBrief } from "@/lib/creators/form";
 import { agreementState } from "@/lib/creators/agreements";
 import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
@@ -29,7 +29,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const brand = await getBrand(slug);
   await applyKayDefaults(brand.id, id, brand.name);
   const reply = typeof sp.reply === "string" && UUID.test(sp.reply) ? sp.reply : null;
-  const [board, all, replies, open, form, briefs, products, agreements, chat] = await Promise.all([
+  const [board, all, replies, open, form, briefs, products, agreements, chat, content] = await Promise.all([
     getKayBoard(brand.id, id),
     listKayCampaigns(brand.id),
     campaignWaiting(brand.id, id),
@@ -39,6 +39,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     campaignProducts(brand.id),
     agreementState(brand.id, id),
     campaignChat(id),
+    listContent(brand.id),
   ]);
   if (!board) notFound();
   const launched = board.stage === "live" || board.stage === "complete";
@@ -70,10 +71,18 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   }
   const base = `/brands/${slug}/creators`;
   const here = `/brands/${slug}/creators/campaigns/${id}`;
+  // Tracking is entered on the person who is waiting for it, in the stage they are in (signed up), with their form open.
+  const toShip = roster.find((person) => person.action === "ship");
+  // The campaign's videos, with what the review window needs. A video waiting for the team comes right after emails.
+  const videos = board.brief ? content.filter((row) => row.briefId === board.brief!.id) : [];
+  const toReview = videos.find((row) => row.status === "review");
+  const video = typeof sp.video === "string" && UUID.test(sp.video) ? sp.video : null;
   const ask = board.drafts.length
     ? { label: board.drafts.length === 1 ? "Review email" : `Review ${board.drafts.length} emails`, href: `${here}?tab=ops&review=1` }
-    : roster.some((person) => person.action === "ship")
-      ? { label: "Enter tracking", href: `${here}?tab=ops&stage=shipped` }
+    : toReview
+      ? { label: "Review video", href: `${here}?tab=content&video=${toReview.id}` }
+    : toShip
+      ? { label: "Enter tracking", href: `${here}?tab=ops&${opsQuery(toShip, board.ships)}&reply=${toShip.id}` }
       : board.applicants.length
         ? { label: "Review application", href: `${here}?tab=ops` }
         : null;
@@ -107,6 +116,8 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         approved={board.people.filter((p) => p.lane === "review" && p.tone === "green").length}
         review={board.people.filter((p) => p.lane === "review" && p.tone !== "green").length}
         uploads={board.uploads}
+        videos={videos}
+        video={video}
         posts={board.posts}
         replies={replies}
         open={open}

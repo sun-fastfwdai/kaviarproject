@@ -129,6 +129,16 @@ export async function receivedAction(sendId: string): Promise<{ error?: string }
   return {};
 }
 
+/** The link to the creator's live post on their own account. */
+export async function postLinkAction(sendId: string, url: string): Promise<{ error?: string }> {
+  const me = await requireCreator();
+  const { saveMyPost } = await import("@/lib/creators/my-post");
+  const r = await saveMyPost(me.id, sendId, url);
+  if ("error" in r) return r;
+  revalidatePath("/creator", "layout");
+  return {};
+}
+
 export async function submitAction(sendId: string, note: string): Promise<{ error?: string }> {
   const me = await requireCreator(), r = await submit(me.id, sendId, note);
   if ("error" in r) return r;

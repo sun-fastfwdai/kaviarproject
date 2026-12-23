@@ -18,7 +18,7 @@ const view = {
 describe("what a brand sees of its creators", () => {
   it("a video keeps its numbers and platform but loses the name, handle and link", () => {
     const p = unnamedPost(post);
-    expect(p).toMatchObject({ creator: "", handle: "", url: null, platform: "tiktok", campaign: "RAUME X Kay&co" });
+    expect(p).toMatchObject({ creator: "", handle: "", url: null, platform: "tiktok", campaignId: "c1", campaign: "RAUME X Kay&co" });
     expect(JSON.stringify(p)).not.toMatch(/katia/i);
   });
   it("a campaign shows progress as numbers and no one's name", () => {

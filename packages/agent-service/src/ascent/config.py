@@ -160,22 +160,8 @@ def asyncpg_connect_kwargs(database_url: str) -> dict[str, int]:
 
 
 def _database_url(e: dict[str, str]) -> str:
-    """The dev database, or the creator-test clone when the flag is on.
-
-    The same switch the web app reads (``packages/shared/src/prisma.ts``). Both
-    processes have to move together: the agent writes sourcing candidates
-    through its own pool, so an agent left on dev while the screen reads the
-    clone would have them disagree about who is on the campaign.
-    """
-    if not _bool(e.get("CREATOR_TEST_DB")):
-        return resolve_sslrootcert(pooled_database_url(e["DATABASE_URL"]))
-    url = (e.get("CREATOR_TEST_DATABASE_URL") or "").strip()
-    if not url:
-        raise RuntimeError(
-            "CREATOR_TEST_DB is set but CREATOR_TEST_DATABASE_URL is empty. "
-            "Run `node scripts/creator-test-db.mjs` to build the clone."
-        )
-    return resolve_sslrootcert(pooled_database_url(url))
+    """Kaviar's database. Crawl, sourcing, and the web app share DATABASE_URL."""
+    return resolve_sslrootcert(pooled_database_url(e["DATABASE_URL"]))
 
 
 @dataclass

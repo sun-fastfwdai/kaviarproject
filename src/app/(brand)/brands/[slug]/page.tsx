@@ -18,6 +18,7 @@ import { ConnPill } from "@/components/ui";
 import { SyncButton } from "@/components/sync-button";
 import { ConnectAction } from "./integrations/connect-ui";
 import { env } from "@/lib/env";
+import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
 
 export const metadata = { title: "Overview" };
 
@@ -70,8 +71,8 @@ export default async function OverviewPage({ params, searchParams }: PageProps<"
   // Brands imported from their website don't have a Shopify store yet — Kaviar creates and fills one.
   const ob = brand.onboarding ?? {};
   const moving = !conns.shopify && (ob.source === "website" || (ob.scan?.ok && ob.scan.platform !== "Shopify") || Boolean(ob.catalog));
-  const shopifyReady = env.shopifyConfigured(), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
-  const shopifyScopes = shopifyReady ? env.shopify().scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
+  const shopifyReady = shopifyReadyFor({ slug, shop: conns.shopify?.externalId }), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
+  const shopifyScopes = shopifyReady ? shopifyAppFor({ slug, shop: conns.shopify?.externalId }).scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
   const connectShopify = <ConnectAction kind="shopify" label="Connect" slug={slug} shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} />;
   const connectMeta = <ConnectAction kind="meta" label="Connect" slug={slug} ready={metaReady} />;
   const connectTikTok = tiktokReady

@@ -36,7 +36,7 @@ export type Posted = "sent" | "held" | "failed";
 type Letter = { creatorId: string; sendId: string | null; kind: CreatorEmailKind; to: string; subject: string; lines: string[]; button?: string };
 type Row = { id: string; creatorId: string; kind: CreatorEmailKind; to: string; subject: string; body: string; button: string | null; events: { at: string; kind: CreatorEmailStatus }[] };
 
-const PICTURE: Record<CreatorEmailKind, Art> = { invite: "brief", reminder: "due", changes: "take", approved: "yes", shipped: "way", joined: "in", applied: "got" };
+const PICTURE: Record<CreatorEmailKind, Art | undefined> = { invite: "brief", reminder: "due", changes: "take", approved: "yes", shipped: "way", joined: "in", applied: "got", updated: undefined };
 /** Hand one kept email to the email service, and write down how that went. */
 async function deliver(r: Row): Promise<Posted> {
   const lines = r.body.split("\n").slice(0, -2); // the stored text ends with a blank line and "Kaviar"; the layout adds its own

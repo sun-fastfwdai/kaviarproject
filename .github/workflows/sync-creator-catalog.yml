@@ -1,6 +1,6 @@
 name: Sync creator catalog
 
-# Loads the local Kaviar crawl and affiliate snapshot into a remote database.
+# Loads the local Kaviar crawl, affiliate, page-enrich, and retailer snapshot into a remote database.
 # The dump lives on the GitHub release tagged creator-catalog.
 # Kay is not a source.
 #
@@ -84,9 +84,12 @@ jobs:
           gh release download creator-catalog --dir /tmp/creator-catalog --pattern '*.sql.gz' --pattern 'manifest.txt'
           test -f /tmp/creator-catalog/tiktok_accounts.sql.gz
           test -f /tmp/creator-catalog/tiktok_kalodata_creators.sql.gz
+          test -f /tmp/creator-catalog/creator_page_profiles.sql.gz
+          test -f /tmp/creator-catalog/creator_page_videos.sql.gz
+          test -f /tmp/creator-catalog/retailer_places.sql.gz
           test -f /tmp/creator-catalog/manifest.txt
 
-      - name: Load crawl and affiliate tables
+      - name: Load crawl, enrich, and retailer tables
         run: |
           set -euo pipefail
           case "$DATABASE_URL" in

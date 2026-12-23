@@ -1,7 +1,6 @@
 import "server-only";
-import { Pool } from "pg";
 import { and, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
-import { db, schema } from "../db";
+import { db, pool, schema } from "../db";
 import { thPhoto } from "../research/tikhub";
 import { listCreators, type CreatorRow } from "./roster";
 import type { Handle } from "./types";
@@ -58,16 +57,13 @@ const engagementOf = (hearts: number | null | undefined, videos: number | null |
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
-/** Which list the Creator Pool is reading. Crawl and affiliate live in the own-pool database. Roster is this app. */
+/** Which list the Creator Pool is reading. Crawl, affiliate, and roster all live in this app's database. */
 export const POOL_SOURCES = ["crawl", "affiliate", "roster"] as const;
 export type PoolSource = (typeof POOL_SOURCES)[number];
 
-const slots = globalThis as unknown as { __ownPool?: Pool };
-/** Kay's collected TikTok accounts. Without OWN_POOL_DATABASE_URL the pool is only the roster. */
-function ownPool(): Pool | null {
-  const url = process.env.OWN_POOL_DATABASE_URL?.trim();
-  if (!url) return null;
-  return slots.__ownPool ??= new Pool({ connectionString: url, max: 2 });
+/** Collected TikTok accounts and the Kalodata directory, on the same DATABASE_URL as the rest of the app. */
+function ownPool() {
+  return pool;
 }
 
 type OwnAccount = { username: string; name: string; email: string | null; followers: number; region: string | null; is_ugc: boolean; is_beauty: boolean };
@@ -80,9 +76,9 @@ function like(q: string) {
 
 type AffAccount = { creator_id: string; username: string; nickname: string; email: string | null; followers: number | null; region: string; level: number };
 
-/** Sources an admin can switch on the Creator Pool. One entry when the own-pool database is not configured. */
+/** Sources an admin can switch on the Creator Pool. */
 export function poolChoices(): PoolSource[] {
-  return ownPool() ? ["crawl", "affiliate", "roster"] : ["roster"];
+  return ["crawl", "affiliate", "roster"];
 }
 
 export const POOL_PAGE = 48;
@@ -144,7 +140,6 @@ export async function browsePool(o: { source: PoolSource; q?: string; tag?: stri
 
 async function browseExternal(source: "crawl" | "affiliate", o: { q: string; tag: string; email: boolean; country: string; category: string; size: string; page: number }): Promise<PoolBrowse | null> {
   const pool = ownPool();
-  if (!pool) return null;
   const where: string[] = [];
   const params: unknown[] = [];
   const q = o.q.trim().slice(0, 80);
@@ -265,7 +260,7 @@ async function listRoster(o: { emailOnly?: boolean; limit?: number } = {}): Prom
  */
 async function enlistAffiliate(ids: string[]): Promise<string[]> {
   const pool = ownPool();
-  if (!pool || !ids.length) return [];
+  if (!ids.length) return [];
   const { rows } = await pool.query<AffAccount>(
     `SELECT creator_id, username, nickname, email, followers, region, level FROM tiktok_kalodata_creators WHERE creator_id = ANY($1::text[])`,
     [ids],
@@ -288,7 +283,7 @@ async function enlistAffiliate(ids: string[]): Promise<string[]> {
 
 async function enlistOwn(usernames: string[]): Promise<string[]> {
   const pool = ownPool();
-  if (!pool || !usernames.length) return [];
+  if (!usernames.length) return [];
   const { rows } = await pool.query<OwnAccount>(
     `SELECT username, name, email, followers, region, is_ugc FROM tiktok_accounts WHERE username = ANY($1::text[])`,
     [usernames],
@@ -318,14 +313,13 @@ const money = (amount: number | null, currency: string | null, range: string | n
 /** Someone's TikTok picture: from the address the crawl kept while it works, else from TikTok now. */
 export async function poolPhoto(handle: string) {
   const pool = ownPool();
-  const { rows } = pool ? await pool.query<{ avatar_url: string | null }>("SELECT avatar_url FROM tiktok_accounts WHERE username = $1", [handle]).catch(() => ({ rows: [] })) : { rows: [] };
+  const { rows } = await pool.query<{ avatar_url: string | null }>("SELECT avatar_url FROM tiktok_accounts WHERE username = $1", [handle]).catch(() => ({ rows: [] }));
   return thPhoto(handle, rows[0]?.avatar_url ?? null);
 }
 
 /** The rest of a collected or affiliate account, for the row the team opened. */
 export async function creatorDetail(id: string): Promise<CreatorDetail | null> {
   const pool = ownPool();
-  if (!pool) return null;
   if (id.startsWith(OWN)) {
     const { rows } = await pool.query<{
       username: string; name: string; bio: string; email: string | null; followers: number; following: number | null;

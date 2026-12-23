@@ -13,6 +13,7 @@ import { RefreshWhile } from "./refresh";
 import { Audience } from "./audience";
 import { ConnectAction } from "@/app/(brand)/brands/[slug]/integrations/connect-ui";
 import { env } from "@/lib/env";
+import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
 import { readInstagram } from "@/lib/meta/instagram";
 import "../portal.css";
 
@@ -29,8 +30,8 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   if (me.brands && brand.portal?.signup && !brand.portal.onboarded) redirect(`/portal/setup/${slug}`);
   const conns = await getConnections(brand.id);
   const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected", tiktok = conns.tiktok?.status === "connected";
-  const shopifyReady = env.shopifyConfigured(), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
-  const shopifyScopes = shopifyReady ? env.shopify().scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
+  const shopifyReady = shopifyReadyFor({ slug, shop: conns.shopify?.externalId }), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
+  const shopifyScopes = shopifyReady ? shopifyAppFor({ slug, shop: conns.shopify?.externalId }).scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
   const [c, month, ig] = await Promise.all([counts(brand.id), thisMonth(brand.id, brand.timezone, shopify, meta), meta ? readInstagram(brand.id).catch(() => null) : null]);
   const socials = brand.portal?.socials ?? [];
   const noCost = await missingCosts(brand.id, shopify && c.shopVariants > 0);

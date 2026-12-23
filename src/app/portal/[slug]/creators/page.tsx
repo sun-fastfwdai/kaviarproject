@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { requireMember } from "@/lib/auth";
 import { getBrand } from "@/lib/queries/brands";
-import { brandLiveVideos, unnamedPost } from "@/lib/creators/brand-view";
+import { brandCampaignChoices, brandLiveVideos, unnamedPost } from "@/lib/creators/brand-view";
 import { brandShipping } from "@/lib/creators/parcel";
 import { Icon } from "@/components/icon";
 import { BrandLibrary } from "./library";
@@ -14,7 +14,7 @@ async function Videos({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   await requireMember("/portal/login");
   const brand = await getBrand(slug);
-  const [videos, parcels] = await Promise.all([brandLiveVideos(brand.id), brandShipping(brand.id)]);
+  const [videos, parcels, campaigns] = await Promise.all([brandLiveVideos(brand.id), brandShipping(brand.id), brandCampaignChoices(brand.id)]);
   const posts = videos.map(unnamedPost); // no names, handles or links: the creator list stays internal
   return (
     <div className="scroll">
@@ -34,7 +34,7 @@ async function Videos({ params }: { params: Promise<{ slug: string }> }) {
             ))}
           </div>
         )}
-        <BrandLibrary slug={slug} posts={posts} />
+        <BrandLibrary slug={slug} posts={posts} campaigns={campaigns} />
       </div>
     </div>
   );

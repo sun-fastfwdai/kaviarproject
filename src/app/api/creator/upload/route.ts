@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getCreator } from "@/lib/creators/auth";
-import { nextUpload, recordUpload } from "@/lib/creators/data";
+import { VIDEO_LINK, nextUpload, recordUpload } from "@/lib/creators/data";
 import { storedSize, uploadLink, uploadsDirect } from "@/lib/creators/files";
 
 export const maxDuration = 60;
@@ -10,6 +10,7 @@ const MAX = 500 * 1024 * 1024, LOCAL_MAX = 60 * 1024 * 1024;
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const Meta = z.object({ sendId: z.string().uuid(), slot: z.number().int().min(-1).max(4), name: z.string().min(1).max(300), mime: z.string().max(120), size: z.number().int().positive().max(MAX) });
 const Start = Meta.extend({ step: z.literal("start") }), Done = Meta.extend({ step: z.literal("done"), id: z.string().uuid() });
+const Link = z.object({ step: z.literal("link"), sendId: z.string().uuid(), slot: z.number().int().min(-1).max(4), url: z.string().trim().max(1000) });
 const where = (sendId: string, id: string) => `creators/${sendId}/${id}`;
 
 /**
@@ -35,6 +36,19 @@ export async function POST(req: NextRequest) {
   }
 
   const json = await req.json().catch(() => null), start = Start.safeParse(json), done = Done.safeParse(json);
+  const link = Link.safeParse(json);
+  if (link.success) {
+    // A video too big to upload, or already in the creator's Drive/Dropbox: they send the link instead.
+    const v = link.data;
+    let url: URL;
+    try { url = new URL(v.url); } catch { return bad("Paste the full link, starting with https://"); }
+    if (url.protocol !== "https:") return bad("Paste the full link, starting with https://");
+    const next = await nextUpload(me.id, v.sendId, v.slot);
+    if (!next) return bad("This brief isn’t taking uploads.", 403);
+    const href = url.toString(), name = `${url.hostname.replace(/^www\./, "")}${url.pathname.length > 1 ? url.pathname.slice(0, 60) : ""}`;
+    await recordUpload({ id: randomUUID(), sendId: v.sendId, slot: v.slot, version: next.version, name, mime: VIDEO_LINK, size: href.length, stored: null, data: Buffer.from(href), replace: next.replace?.id ?? null });
+    return NextResponse.json({ ok: true });
+  }
   if (start.success) {
     const v = start.data;
     if (v.slot >= 0 && !v.mime.startsWith("video/")) return bad("Upload a video file.");

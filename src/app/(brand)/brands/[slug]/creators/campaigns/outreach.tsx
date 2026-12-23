@@ -5,7 +5,7 @@ import { Icon } from "@/components/icon";
 import { Modal } from "@/components/modal";
 import type { GateRow } from "@/lib/creators/gate";
 import type { Applicant } from "@/lib/creators/kay";
-import { applicantAction, approveDraftAction, discardDraftAction, gateAction, readDraftAction, setAgentAction, tickGateAction } from "../actions";
+import { applicantAction, approveDraftAction, discardDraftAction, gateAction, previewDraftAction, readDraftAction, setAgentAction, tickGateAction } from "../actions";
 
 export type ReviewItem = { id: string; personId: string; name: string; handle: string; subject?: string; preview?: string; intent?: string };
 
@@ -32,6 +32,7 @@ export function ReviewModal({ slug, items, first, onClose }: { slug: string; ite
   const [done, setDone] = useState<Record<string, "approved" | "discarded" | "gone">>({});
   const [mail, setMail] = useState<{ id: string; from: string | null; to: string; name: string; subject: string; body: string; first: boolean; problem: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null), [busy, start] = useTransition();
+  const [look, setLook] = useState<string | null>(null); // the designed email, while Preview is on
   const now = list[at] ?? null, approved = Object.values(done).filter((d) => d === "approved").length, left = list.filter((d) => !done[d.id]).length;
 
   useEffect(() => {
@@ -44,7 +45,7 @@ export function ReviewModal({ slug, items, first, onClose }: { slug: string; ite
   const close = useCallback(() => { router.refresh(); onClose(); }, [router, onClose]);
   const next = (settled: Record<string, unknown>) => {
     const i = [...list.keys()].map((k) => (at + 1 + k) % list.length).find((k) => !settled[list[k].id]);
-    setErr(null); setMail(null); setAt(i ?? list.length);
+    setErr(null); setMail(null); setLook(null); setAt(i ?? list.length);
   };
   const settle = (how: "approved" | "discarded") => start(async () => {
     if (!now || !mail) return;
@@ -54,6 +55,7 @@ export function ReviewModal({ slug, items, first, onClose }: { slug: string; ite
     setDone(settled); next(settled);
   });
   const ready = mail && now && mail.id === now.id, gone = now && done[now.id] === "gone";
+  const preview = () => { if (!now || !mail) return; setLook(""); previewDraftAction(slug, now.id, mail.body).then((html) => setLook(html ?? null)).catch(() => setLook(null)); };
 
   return (
     <Modal icon={<Icon name="mail" size={16} />} title={now ? `Email to ${now.name}` : "All done"} sub={now ? [ready && mail.from ? `From ${mail.from}` : "", ready ? mail.to : "", list.length > 1 ? `${left} left` : ""].filter(Boolean).join(" · ") : undefined} onClose={close} width={620}
@@ -72,7 +74,18 @@ export function ReviewModal({ slug, items, first, onClose }: { slug: string; ite
           <div className="col g12">
             {mail.problem && <div className="notice red">{mail.problem}</div>}
             <label className="col g6"><span className="label">Subject</span><div className="input"><input value={mail.subject} maxLength={200} onChange={(e) => setMail({ ...mail, subject: e.target.value })} /></div></label>
-            <label className="col g6"><span className="label">Message</span><textarea className="input" rows={12} maxLength={20000} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} style={{ padding: "10px 12px", lineHeight: "20px", resize: "vertical", height: "auto" }} /></label>
+<div className="col g6">
+              <div className="row between" style={{ alignItems: "center" }}>
+                <span className="label">Message</span>
+                <div className="seg" role="tablist" aria-label="Message view">
+                  <button type="button" role="tab" aria-selected={look === null} className={`o${look === null ? " on" : ""}`} onClick={() => setLook(null)}><Icon name="pencil" size={12} />Write</button>
+                  <button type="button" role="tab" aria-selected={look !== null} className={`o${look !== null ? " on" : ""}`} onClick={preview}><Icon name="eye" size={12} />Preview</button>
+                </div>
+              </div>
+              {look === null ? <textarea className="input" rows={12} maxLength={20000} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} style={{ padding: "10px 12px", lineHeight: "20px", resize: "vertical", height: "auto" }} />
+                : look ? <iframe title="Email preview" srcDoc={`<style>body{margin:0!important;padding:20px 24px!important}</style>${look}`} sandbox="" style={{ width: "100%", height: 420, border: "1px solid var(--line)", borderRadius: 10, background: "#fff" }} />
+                : <div className="skel" style={{ height: 420, borderRadius: 10 }} />}
+            </div>
             {mail.first && <span className="xs i3">A “stop hearing from us” link is added at the end.</span>}
             {err && <div className="notice red" role="alert">{err}</div>}
           </div>

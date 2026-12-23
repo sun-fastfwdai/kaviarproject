@@ -104,6 +104,7 @@ The same project can hold the private `themes` bucket. That is separate from `DA
    SEO fixes that write product copy need `write_products`. The store builder needs `read_themes` and `write_themes`. A theme is installed as an unpublished draft and stays that way until a person publishes it.
 3. Compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`) → `{APP_URL}/api/shopify/webhooks`.
 4. Put the client ID / secret in `SHOPIFY_API_KEY` / `SHOPIFY_API_SECRET`.
+   The Raume store uses a separate app: `SHOPIFY_THERAUME_API_KEY` / `SHOPIFY_THERAUME_API_SECRET`.
 5. In Kaviar: Brands → Add brand → Integrations → enter `brand.myshopify.com` → approve in Shopify.
 
 Kaviar requests **expiring offline tokens** (`expiring=1`): 1-hour access tokens with a rotating 90-day

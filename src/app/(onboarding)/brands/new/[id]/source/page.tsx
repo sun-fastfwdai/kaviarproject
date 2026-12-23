@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
 import { loadDraft, productCount } from "../../load";
 import { SourceStep } from "../../source-step";
 import { ChatStep } from "../../chat";
@@ -38,11 +39,11 @@ export default async function SourcePage({ params, searchParams }: PageProps<"/b
     return <ChatStep id={id} name={d.name} reached={d.reached} ob={d.ob} slots={slots()} aiReady={env.aiConfigured()} />;
   }
   const c = d.shopConnected;
-  const ready = env.shopifyConfigured();
+  const ready = shopifyReadyFor({ slug: d.b.slug, shop: d.ob.shop ?? null });
   return (
     <SourceStep
       draft={{ id, name: d.name, website: d.b.website, shop: d.ob.shop ?? null, reached: d.reached }}
-      scopes={ready ? env.shopify().scopes : DEFAULT_SCOPES} shopifyReady={ready}
+      scopes={ready ? shopifyAppFor({ slug: d.b.slug, shop: d.ob.shop ?? null }).scopes : DEFAULT_SCOPES} shopifyReady={ready}
       connected={c ? { name: c.displayName ?? c.externalId ?? "the store", shop: c.externalId ?? "", host: String((c.details as Record<string, unknown>).primaryHost ?? "") || null, products: await productCount(id), currency: String((c.details as Record<string, unknown>).currency ?? "") || null, at: c.connectedAt ? c.connectedAt.toISOString().slice(11, 16) : null } : null}
       error={typeof sp.error === "string" ? ERRORS[sp.error] ?? null : null}
       initial={pick === "shopify" || pick === "website" || pick === "ai" ? pick : d.ob.source === "ai" ? "ai" : d.ob.source ?? "shopify"}

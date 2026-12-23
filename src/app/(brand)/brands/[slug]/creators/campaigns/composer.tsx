@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Select } from "@/components/select";
 import { createCampaignAction } from "../actions";
+import { CampaignForecastRange } from "./forecast-range";
 
 type Goal = "videos" | "views" | "gmv" | "profit";
 type Offer = "gifted" | "paid" | "paid_affiliate";
@@ -15,10 +16,6 @@ const OFFERS: [Offer, string, string][] = [
   ["paid_affiliate", "Paid + affiliate", "A fee, plus a commission."],
 ];
 const WEEKS = [2, 4, 6, 8];
-const SIGNUP = 0.1;
-const UPLOAD = 0.65;
-
-const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 
 /** A creator campaign, laid out like the rest of Kaviar: one form card, one estimate card. */
 export function CampaignComposer({ slug, products, existing }: { slug: string; products: string[]; existing: { id: string; title: string }[] }) {
@@ -37,12 +34,8 @@ export function CampaignComposer({ slug, products, existing }: { slug: string; p
   const productName = (products.length ? product : custom).trim();
   const budgetN = Number(budget.replace(/[^0-9.]/g, ""));
   const feeN = offer === "gifted" ? 0 : Number(fee.replace(/[^0-9.]/g, "")) || 0;
-  const unit = offer === "gifted" ? 25 : Math.max(feeN, 1);
-  const videos = budgetN > 0 && offer ? Math.max(1, Math.floor(budgetN / unit)) : 0;
-  const sends = videos ? Math.ceil(videos / (SIGNUP * UPLOAD)) : 0;
   const suggested = productName ? `${productName} seeding` : "New creator campaign";
   const missing = !productName || !(budgetN > 0) || !offer;
-  const cost = offer === "gifted" ? videos * 25 : videos * feeN;
 
   const submit = () => start(async () => {
     setErr(null);
@@ -127,14 +120,7 @@ export function CampaignComposer({ slug, products, existing }: { slug: string; p
 
           <div className="card col g12" style={{ padding: 16, width: 300, flexShrink: 0 }}>
             <span className="h3">What this budget buys</span>
-            {videos ? (
-              <>
-                {[["Videos", String(videos)], ["People to contact", String(sends)], ["Length", `${weeks} weeks`], ["Cost", money(cost)]].map(([k, v]) => (
-                  <div key={k} className="row between"><span className="sm i3">{k}</span><span className="sm w5 tnum">{v}</span></div>
-                ))}
-                <span className="xs i3">Estimate: 10% reply, 65% of those upload</span>
-              </>
-            ) : <span className="sm i3">Set a budget to see the estimate</span>}
+            <CampaignForecastRange slug={slug} goal={goal} budget={budgetN > 0 ? budgetN : 0} weeks={weeks} offer={offer} product={productName} />
           </div>
         </div>
       </div>
