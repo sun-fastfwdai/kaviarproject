@@ -21,6 +21,9 @@ import "../portal.css";
 
 export const metadata = { title: "Today" };
 
+/** Brands can't connect Meta Ads themselves until Meta approves the app for it (Sun, Dec 24 2026). The team connects it; the brand sees it once it is on. */
+const META_SELF_CONNECT = false;
+
 const first = (name: string) => name.split(/\s+/)[0];
 type AdAccount = { id: string; name: string; currency: string; timezone_name: string; account_status: number };
 /** Why the Facebook login didn't finish, and what to do next. */
@@ -91,7 +94,7 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
         <div className="card">
           <div className="card-h between">
             <span className="h3">Connections</span>
-            <span className="xs i3 num">{[shopify, meta, tiktok].filter(Boolean).length} of 3</span>
+            <span className="xs i3 num">{[shopify, meta, tiktok].filter(Boolean).length} of {META_SELF_CONNECT || meta ? 3 : 2}</span>
           </div>
           {([
             ["shopify", "Shopify", shopify, shopHost ?? conns.shopify?.externalId ?? null, lost(conns.shopify) ? "Needs reconnecting" : null, shopify ? null
@@ -101,7 +104,7 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
               : <ConnectAction key="m" kind="meta" label={lost(conns.meta) ? "Reconnect" : "Connect"} slug={slug} dark portal ready={metaReady} reconnect={lost(conns.meta)} />],
             ["tiktok", "TikTok Shop", tiktok, tiktok ? conns.tiktok?.displayName ?? null : null, lost(conns.tiktok) ? "Needs reconnecting" : null,
               tiktok ? null : tiktokReady ? <a key="t" className="btn sm dark" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&region=US`}>{lost(conns.tiktok) ? "Reconnect" : "Connect"}</a> : <span key="t" className="xs i3">Not available yet</span>],
-          ] as [Source, string, boolean, string | null, string | null, ReactNode][]).map(([provider, name, on, what, waiting, action]) => (
+          ] as [Source, string, boolean, string | null, string | null, ReactNode][]).filter(([provider, , on]) => provider !== "meta" || on || META_SELF_CONNECT).map(([provider, name, on, what, waiting, action]) => (
             <div key={provider} className="pt-conn">
               <SourceTile provider={provider} size={36} />
               <div className="col g2" style={{ flex: 1, minWidth: 0 }}>
