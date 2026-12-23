@@ -6,6 +6,11 @@ name: Database activity
 
 on:
   workflow_dispatch:
+    inputs:
+      cancel_kalodata_vacuum:
+        description: Cancel a stuck autovacuum on tiktok_kalodata_creators
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,6 +23,7 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
       POOLED_DATABASE_URL: ${{ secrets.PROD_POOLED_DATABASE_URL }}
+      CANCEL_KALODATA_VACUUM: ${{ inputs.cancel_kalodata_vacuum }}
     steps:
       - uses: actions/checkout@v4
 
@@ -74,5 +80,14 @@ jobs:
           `);
           console.log(`waiting locks ${locks.rowCount}`);
           for (const row of locks.rows) console.log([row.pid, row.state, row.age_s, row.query].join(" | "));
+          if (process.env.CANCEL_KALODATA_VACUUM === "true") {
+            const cancelled = await client.query(`
+              select pid, pg_cancel_backend(pid) as cancelled
+              from pg_stat_activity
+              where query like 'autovacuum: VACUUM public.tiktok_kalodata_creators%'
+            `);
+            console.log(`cancelled vacuum ${cancelled.rowCount}`);
+            for (const row of cancelled.rows) console.log([row.pid, row.cancelled].join(" | "));
+          }
           await client.end();
           EOF
