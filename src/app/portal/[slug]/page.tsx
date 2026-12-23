@@ -46,7 +46,7 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected", tiktok = conns.tiktok?.status === "connected";
   // The Facebook login worked but sees several ad accounts: the brand picks its own here.
   // A source that was connected and stopped working: the only time a brand is asked to connect it again.
-  const lost = (c: { status: string } | null) => Boolean(c) && c!.status !== "connected" && c!.status !== "choose_account";
+  const lost = (c: { status: string } | null) => c?.status === "needs_reauth";
   const adAccounts = conns.meta?.status === "choose_account" ? ((conns.meta.details as { accounts?: AdAccount[] } | null)?.accounts ?? []) : [];
   const shopifyReady = shopifyReadyFor({ slug, shop: conns.shopify?.externalId }), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
   const shopifyScopes = shopifyReady ? shopifyAppFor({ slug, shop: conns.shopify?.externalId }).scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
