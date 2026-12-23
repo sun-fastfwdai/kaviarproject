@@ -18,6 +18,7 @@ from aiohttp import web
 
 from ..config import Config, resolve_sslrootcert, pooled_database_url
 from .ingest import TOKEN_MISSING, places_token
+from .filter import PLACE_CAP
 from .service import DEFAULT_LIMIT, MAX_LIMIT, CrawlDirector
 from .store import RetailStore
 
@@ -102,8 +103,8 @@ async def build_app(director: CrawlDirector, store: RetailStore) -> web.Applicat
 
     async def ingest(request: web.Request) -> web.Response:
         payload = await _json(request)
-        cap = int(payload.get("cap") or 10_000)
-        cap = min(10_000, max(1, cap))
+        cap = int(payload.get("cap") or PLACE_CAP)
+        cap = min(PLACE_CAP, max(1, cap))
         segment = "maternity" if payload.get("segment") == "maternity" else "beauty"
         try:
             info = await director.ingest(cap=cap, segment=segment)

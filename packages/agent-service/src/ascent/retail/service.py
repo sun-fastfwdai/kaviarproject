@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from .crawl import crawl_domain_pause, crawl_website
+from .filter import PLACE_CAP
 from .ingest import TOKEN_MISSING, ingest_places, places_token
 from .store import RetailStore
 
@@ -45,7 +46,7 @@ class CrawlDirector:
         self.logs.append(line)
         self.logs = self.logs[-40:]
 
-    async def ingest(self, cap: int = 10_000, segment: str = "beauty") -> dict[str, Any]:
+    async def ingest(self, cap: int = PLACE_CAP, segment: str = "beauty") -> dict[str, Any]:
         if not places_token():
             raise RuntimeError(TOKEN_MISSING)
         self._log(f"Ingesting Foursquare OS Places ({segment})")
