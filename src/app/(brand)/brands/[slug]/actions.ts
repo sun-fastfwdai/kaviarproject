@@ -23,7 +23,8 @@ export async function chooseMetaAccount(slug: string, form: FormData) {
   const [conn] = await db.select().from(schema.connections).where(and(eq(schema.connections.brandId, brand.id), eq(schema.connections.provider, "meta")));
   const accounts = (conn?.details?.accounts ?? []) as { id: string; name: string; currency: string; timezone_name: string }[];
   const acct = accounts.find((a) => a.id === accountId);
-  if (!conn || !acct) redirect(`/brands/${slug}/integrations?error=meta_account`);
+  const portal = form.get("portal") === "1";
+  if (!conn || !acct) redirect(portal ? `/portal/${slug}?error=meta_account&from=meta` : `/brands/${slug}/integrations?error=meta_account`);
   await db
     .update(schema.connections)
     .set({
@@ -37,7 +38,7 @@ export async function chooseMetaAccount(slug: string, form: FormData) {
     })
     .where(eq(schema.connections.id, conn.id));
   after(() => runBrandSync(brand.id, "connect", ["meta"]).catch((e) => console.error("meta sync failed", e)));
-  redirect(`/brands/${slug}/sync?connected=meta`);
+  redirect(portal ? `/portal/${slug}?connected=meta` : `/brands/${slug}/sync?connected=meta`);
 }
 
 /** Stops syncing and forgets the token. Synced data stays so history isn't lost. */
