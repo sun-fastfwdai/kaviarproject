@@ -1,5 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
@@ -9,6 +10,9 @@ import { toUrl } from "@/lib/ai/site";
 import { newBrand } from "@/lib/portal/new-brand";
 import { usernameOf } from "@/lib/username";
 import { askApproval } from "@/lib/access/request";
+import { attachHeldStore } from "@/lib/shopify/held";
+import { registerWebhooks } from "@/lib/shopify/webhooks";
+import { runBrandSync } from "@/lib/sync/run";
 
 export type PortalState = { error?: string; ok?: boolean; email?: string; name?: string; brand?: string; website?: string; other?: "agency"; at?: number } | undefined;
 
@@ -72,6 +76,13 @@ export async function joinPortal(_: PortalState, form: FormData): Promise<Portal
     brandId = b.id; setup = b.slug;
   }
   await db.insert(schema.memberBrands).values({ memberId: m.id, brandId });
+  // A store this browser approved on Shopify before the account existed joins the brand now, approved or still waiting.
+  const store = await attachHeldStore({ id: m.id, name: p.data.name, email: p.data.email, role: "brand", brands: [brandId] });
+  if (store) after(async () => {
+    const hooks = await registerWebhooks(store.connectionId);
+    if (hooks.errors.length) console.warn("webhook registration", hooks.errors);
+    await runBrandSync(store.brandId, "connect", ["shopify"]);
+  });
   if (open) {
     await askApproval({ kind: "member", id: m.id, title: `Approve brand · ${p.data.brand}`, lines: [`${p.data.name} (${p.data.email}) asked for a brand account.`, `Brand: ${p.data.brand}`, site ? `Website: ${site.origin}` : ""].filter(Boolean) });
     return { ...keep, ok: true };

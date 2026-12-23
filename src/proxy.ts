@@ -2,9 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { teamDoor } from "@/lib/door";
 import { localInfraEnabled } from "@/lib/localInfra";
 
-const PUBLIC = [/^\/$/, /^\/ko(\/|$)/, /^\/for\//, /^\/(ugc|online-retail|robots\.txt|sitemap\.xml)$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/agency\/(login|join)(\/|$)/, /^\/creator\/(login|join)(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/cron\//, /^\/api\/internal\//, /^\/api\/mail\/gmail-push$/, /^\/api\/auth\/oauth\/google(\/|$)/, /^\/api\/access\/approve$/, /^\/api\/amazon\/(callback|login|connect)$/, /^\/api\/amazon\/ads\/(callback|connect)$/, /^\/api\/tiktok\/shop\/callback$/, /^\/api\/integrations\/commerce\/tiktok-shop\/callback$/, /^\/u\//, /^\/api\/u\//, /^\/api\/mail\/resend$/];
+const PUBLIC = [/^\/$/, /^\/ko(\/|$)/, /^\/for\//, /^\/(ugc|online-retail|robots\.txt|sitemap\.xml)$/, /^\/login/, /^\/signup/, /^\/portal\/(login|join)(\/|$)/, /^\/agency\/(login|join)(\/|$)/, /^\/creator\/(login|join)(\/|$)/, /^\/privacy$/, /^\/f\/c\//, /^\/api\/f\/c\//, /^\/api\/shopify\/webhooks/, /^\/api\/shopify\/(install|callback)$/, /^\/api\/cron\//, /^\/api\/internal\//, /^\/api\/mail\/gmail-push$/, /^\/api\/auth\/oauth\/google(\/|$)/, /^\/api\/access\/approve$/, /^\/api\/amazon\/(callback|login|connect)$/, /^\/api\/amazon\/ads\/(callback|connect)$/, /^\/api\/tiktok\/shop\/callback$/, /^\/api\/integrations\/commerce\/tiktok-shop\/callback$/, /^\/u\//, /^\/api\/u\//, /^\/api\/mail\/resend$/];
 
-/** Optimistic gate only: real checks happen next to the data (requireMember). */
+/**
+ * Optimistic gate only: real checks happen next to the data (requireMember). Shopify's install and its return are open because an
+ * install from the Shopify App Store reaches them before anyone is signed in; each route checks Shopify's signature itself.
+ */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   // A first visit from a browser set to Korean opens the Korean home page. After that the visitor's own choice (the language switch) holds.

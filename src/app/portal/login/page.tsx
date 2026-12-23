@@ -6,6 +6,7 @@ import { db, schema } from "@/lib/db";
 import { AuthPage } from "@/components/site/auth-page";
 import type { Lang } from "@/components/site/copy";
 import { PortalLoginForm } from "./form";
+import { hasHeldStore } from "@/lib/shopify/held";
 
 export const metadata = { title: "Brand sign-in" };
 
@@ -23,8 +24,10 @@ async function Form({ lang, searchParams }: { lang: Lang; searchParams: Promise<
   const sp = await searchParams;
   const error = sp.oauth_error;
   const me = await getMember();
+  const held = await hasHeldStore();
+  if (me && held) redirect("/api/shopify/finish");
   if (me) redirect(await portalNext(typeof sp.next === "string" ? sp.next : undefined, me.brands) ?? homeOf(me));
-  return <PortalLoginForm lang={lang} googleError={typeof error === "string" ? error : undefined} />;
+  return <PortalLoginForm lang={lang} googleError={typeof error === "string" ? error : undefined} store={held ? "held" : sp.store === "failed" ? "failed" : undefined} />;
 }
 
 export default function PortalLoginPage({ searchParams }: PageProps<"/portal/login">) {
