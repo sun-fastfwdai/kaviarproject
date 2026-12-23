@@ -3,7 +3,7 @@ import { env } from "../env";
 import { hmacBase64, safeEqual } from "../crypto";
 import { verifyQueryHmac } from "./oauth";
 
-export type ShopifyAppId = "default" | "theraume";
+export type ShopifyAppId = "default" | "theraume" | "kaviar";
 
 export type ShopifyAppCreds = {
   id: ShopifyAppId;
@@ -23,13 +23,22 @@ function defaultApp(): ShopifyAppCreds | null {
   return { id: "default", ...env.shopify() };
 }
 
+/** Percent Science's store, connected through the first app (SHOPIFY_API_KEY). It stays on it. */
+const FIRST_APP_SHOPS = new Set(["v1161i-gc.myshopify.com"]);
+const FIRST_APP_SLUGS = new Set(["ps"]);
+
+function kaviarApp(): ShopifyAppCreds | null {
+  const k = env.shopifyKaviar();
+  return k ? { id: "kaviar", ...k } : null;
+}
+
 function theraumeApp(): ShopifyAppCreds | null {
   const t = env.shopifyTheraume();
   return t ? { id: "theraume", ...t } : null;
 }
 
 export function shopifyApps(): ShopifyAppCreds[] {
-  return [defaultApp(), theraumeApp()].filter((a): a is ShopifyAppCreds => Boolean(a));
+  return [defaultApp(), theraumeApp(), kaviarApp()].filter((a): a is ShopifyAppCreds => Boolean(a));
 }
 
 function wantsTheraume(opts: { shop?: string | null; slug?: string | null; apiKey?: string | null; appId?: string | null }): boolean {
@@ -40,14 +49,27 @@ function wantsTheraume(opts: { shop?: string | null; slug?: string | null; apiKe
   return Boolean(opts.apiKey && theraume && opts.apiKey === theraume.apiKey);
 }
 
-/** Pick the Shopify app for this brand or store. Raume uses Kaviar - Theraume when those keys are set. */
+/** A store keeps the app it connected with. One with no record yet uses the public Kaviar app, except Percent Science's. */
+function wantsKaviar(opts: { shop?: string | null; slug?: string | null; apiKey?: string | null; appId?: string | null }, kaviar: ShopifyAppCreds): boolean {
+  if (opts.appId) return opts.appId === "kaviar";
+  if (opts.apiKey) return opts.apiKey === kaviar.apiKey;
+  if (opts.slug && FIRST_APP_SLUGS.has(opts.slug)) return false;
+  if (opts.shop && FIRST_APP_SHOPS.has(opts.shop.toLowerCase())) return false;
+  return true;
+}
+
+/**
+ * Pick the Shopify app for this brand or store. Raume uses Kaviar - Theraume when those keys are set; Percent Science stays on the
+ * first app; every other store uses the public Kaviar app once its keys are set, and the first app until then.
+ */
 export function shopifyAppFor(opts: { shop?: string | null; slug?: string | null; apiKey?: string | null; appId?: string | null } = {}): ShopifyAppCreds {
   if (wantsTheraume(opts)) {
     const theraume = theraumeApp();
     if (!theraume) throw new Error("Missing environment variable SHOPIFY_THERAUME_API_KEY. See .env.example.");
     return theraume;
   }
-  const fallback = defaultApp();
+  const kaviar = kaviarApp(), fallback = defaultApp();
+  if (kaviar && (wantsKaviar(opts, kaviar) || !fallback)) return kaviar;
   if (fallback) return fallback;
   throw new Error("Missing environment variable SHOPIFY_API_KEY. See .env.example.");
 }

@@ -105,6 +105,8 @@ The same project can hold the private `themes` bucket. That is separate from `DA
 3. Compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`) → `{APP_URL}/api/shopify/webhooks`.
 4. Put the client ID / secret in `SHOPIFY_API_KEY` / `SHOPIFY_API_SECRET`.
    The Raume store uses a separate app: `SHOPIFY_THERAUME_API_KEY` / `SHOPIFY_THERAUME_API_SECRET`.
+   The public Kaviar app (Shopify App Store) has its own keys: `SHOPIFY_KAVIAR_API_KEY` / `SHOPIFY_KAVIAR_API_SECRET`. Once set, every store
+   that is not Percent Science's or Raume's uses it. Do not put them in `SHOPIFY_API_KEY`: Percent Science's store is connected with that app.
 5. In Kaviar: Brands → Add brand → Integrations → enter `brand.myshopify.com` → approve in Shopify.
 
 Kaviar requests **expiring offline tokens** (`expiring=1`): 1-hour access tokens with a rotating 90-day

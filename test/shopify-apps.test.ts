@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { pickBrand, siteHost } from "@/lib/shopify/store-brand-rules";
 import { scopesAllowed, shopifyAppFor, shopifyReadyFor, verifyShopifyQueryHmac, verifyShopifyWebhook } from "@/lib/shopify/apps";
 
-const KEYS = ["SHOPIFY_API_KEY", "SHOPIFY_API_SECRET", "SHOPIFY_SCOPES", "SHOPIFY_THERAUME_API_KEY", "SHOPIFY_THERAUME_API_SECRET", "SHOPIFY_THERAUME_SCOPES"] as const;
+const KEYS = ["SHOPIFY_API_KEY", "SHOPIFY_API_SECRET", "SHOPIFY_SCOPES", "SHOPIFY_THERAUME_API_KEY", "SHOPIFY_THERAUME_API_SECRET", "SHOPIFY_THERAUME_SCOPES", "SHOPIFY_KAVIAR_API_KEY", "SHOPIFY_KAVIAR_API_SECRET"] as const;
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 
 function setApps() {
@@ -75,5 +75,41 @@ describe("a store installed from Shopify's side", () => {
     expect(pickBrand([raume, { ...raume, id: "copy" }], "theraume.com", "mq3fup-zp.myshopify.com")).toBeNull(); // two brands share the site
     expect(pickBrand([other], "other.com", "second.myshopify.com")).toBeNull(); // that brand already has another store
     expect(pickBrand([{ ...raume, website: null }], "", "x.myshopify.com")).toBeNull();
+  });
+});
+
+describe("the public Kaviar app", () => {
+  const withKaviar = () => { setApps(); process.env.SHOPIFY_KAVIAR_API_KEY = "kaviar-key"; process.env.SHOPIFY_KAVIAR_API_SECRET = "kaviar-secret"; };
+
+  it("changes nothing until its keys are set", () => {
+    setApps();
+    delete process.env.SHOPIFY_KAVIAR_API_KEY;
+    delete process.env.SHOPIFY_KAVIAR_API_SECRET;
+    expect(shopifyAppFor({ shop: "new-store.myshopify.com" }).apiKey).toBe("default-key");
+  });
+
+  it("takes every new store, and leaves Percent Science and Raume on their own apps", () => {
+    withKaviar();
+    expect(shopifyAppFor({ shop: "new-store.myshopify.com" }).id).toBe("kaviar");
+    expect(shopifyAppFor({ slug: "some-brand" }).apiKey).toBe("kaviar-key");
+    expect(shopifyAppFor({ slug: "ps", shop: "v1161i-gc.myshopify.com" }).apiKey).toBe("default-key");
+    expect(shopifyAppFor({ shop: "v1161i-gc.myshopify.com" }).id).toBe("default"); // a webhook or an install from that store
+    expect(shopifyAppFor({ slug: "raume" }).id).toBe("theraume");
+  });
+
+  it("keeps a store on the app it connected with", () => {
+    withKaviar();
+    expect(shopifyAppFor({ shop: "old.myshopify.com", apiKey: "default-key", appId: "default" }).id).toBe("default");
+    expect(shopifyAppFor({ shop: "old.myshopify.com", apiKey: "default-key" }).id).toBe("default");
+    expect(shopifyAppFor({ shop: "v1161i-gc.myshopify.com", apiKey: "kaviar-key", appId: "kaviar" }).id).toBe("kaviar");
+  });
+
+  it("checks a webhook with the secret of the store's app", () => {
+    withKaviar();
+    const body = JSON.stringify({ shop_domain: "new-store.myshopify.com" });
+    const signed = (secret: string) => createHmac("sha256", secret).update(body).digest("base64");
+    expect(verifyShopifyWebhook(body, signed("kaviar-secret"), "new-store.myshopify.com")).toBe(true);
+    expect(verifyShopifyWebhook(body, signed("default-secret"), "new-store.myshopify.com")).toBe(false);
+    expect(verifyShopifyWebhook(body, signed("default-secret"), "v1161i-gc.myshopify.com")).toBe(true);
   });
 });
