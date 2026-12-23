@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
 import { pickBrand, siteHost } from "@/lib/shopify/store-brand-rules";
-import { scopesAllowed, shopifyAppFor, shopifyReadyFor, verifyShopifyQueryHmac, verifyShopifyWebhook } from "@/lib/shopify/apps";
+import { scopesAllowed, shopifyAppFor, shopifyReadyFor, shopifyStartFor, verifyShopifyQueryHmac, verifyShopifyWebhook } from "@/lib/shopify/apps";
 
-const KEYS = ["SHOPIFY_API_KEY", "SHOPIFY_API_SECRET", "SHOPIFY_SCOPES", "SHOPIFY_THERAUME_API_KEY", "SHOPIFY_THERAUME_API_SECRET", "SHOPIFY_THERAUME_SCOPES", "SHOPIFY_KAVIAR_API_KEY", "SHOPIFY_KAVIAR_API_SECRET"] as const;
+const KEYS = ["SHOPIFY_API_KEY", "SHOPIFY_API_SECRET", "SHOPIFY_SCOPES", "SHOPIFY_THERAUME_API_KEY", "SHOPIFY_THERAUME_API_SECRET", "SHOPIFY_THERAUME_SCOPES", "SHOPIFY_KAVIAR_API_KEY", "SHOPIFY_KAVIAR_API_SECRET", "SHOPIFY_KAVIAR_LISTING_URL"] as const;
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 
 function setApps() {
@@ -111,5 +111,18 @@ describe("the public Kaviar app", () => {
     expect(verifyShopifyWebhook(body, signed("kaviar-secret"), "new-store.myshopify.com")).toBe(true);
     expect(verifyShopifyWebhook(body, signed("default-secret"), "new-store.myshopify.com")).toBe(false);
     expect(verifyShopifyWebhook(body, signed("default-secret"), "v1161i-gc.myshopify.com")).toBe(true);
+  });
+
+  it("never asks a brand on it to type a store address: the install starts on Shopify", () => {
+    withKaviar();
+    delete process.env.SHOPIFY_KAVIAR_LISTING_URL;
+    expect(shopifyStartFor("some-brand")).toEqual({ typed: false, listing: null }); // in review: nothing to open yet
+    process.env.SHOPIFY_KAVIAR_LISTING_URL = "https://apps.shopify.com/kaviar";
+    expect(shopifyStartFor("some-brand")).toEqual({ typed: false, listing: "https://apps.shopify.com/kaviar" });
+    process.env.SHOPIFY_KAVIAR_LISTING_URL = "https://elsewhere.example/kaviar";
+    expect(shopifyStartFor("some-brand").listing).toBeNull(); // only Shopify's own App Store counts
+    // The stores on their own private apps are not App Store installs and keep giving their address.
+    expect(shopifyStartFor("raume").typed).toBe(true);
+    expect(shopifyStartFor("ps").typed).toBe(true);
   });
 });

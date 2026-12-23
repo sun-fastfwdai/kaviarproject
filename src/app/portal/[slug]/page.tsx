@@ -13,7 +13,7 @@ import { RefreshWhile } from "./refresh";
 import { Audience } from "./audience";
 import { ConnectAction } from "@/app/(brand)/brands/[slug]/integrations/connect-ui";
 import { env } from "@/lib/env";
-import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
+import { shopifyAppFor, shopifyReadyFor, shopifyStartFor } from "@/lib/shopify/apps";
 import { readInstagram } from "@/lib/meta/instagram";
 import { Icon } from "@/components/icon";
 import { SourceTile, type Source } from "@/components/logos";
@@ -59,9 +59,10 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   const goals = brand.portal?.goals ?? null;
   const cur = brand.currency || "USD";
   const left = list.filter((s) => !s.done).length;
+  const start = shopifyStartFor(slug);
   const ctx: PortalCtx = {
     slug, brand: brand.name, currency: cur, website: brand.website, goals, noCost, socials,
-    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
+    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts, start },
     files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite },
     scan: brand.portal?.scan ?? null, voice: voiceOf(brand.onboarding?.profile),
   };
@@ -98,7 +99,8 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
           </div>
           {([
             ["shopify", "Shopify", shopify, shopHost ?? conns.shopify?.externalId ?? null, lost(conns.shopify) ? "Needs reconnecting" : null, shopify ? null
-              : <ConnectAction key="s" kind="shopify" label={lost(conns.shopify) ? "Reconnect" : "Connect"} slug={slug} dark portal shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} reconnect={lost(conns.shopify)} />],
+              : start.typed ? <ConnectAction key="s" kind="shopify" label={lost(conns.shopify) ? "Reconnect" : "Connect"} slug={slug} dark portal shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} reconnect={lost(conns.shopify)} />
+              : start.listing ? <a key="s" className="btn sm dark" href={start.listing}>{lost(conns.shopify) ? "Reconnect" : "Connect"}</a> : <span key="s" className="xs i3">In review at Shopify</span>],
             ["meta", "Meta Ads", meta, meta ? conns.meta?.displayName ?? conns.meta?.externalId ?? null : null, adAccounts.length ? "Pick your ad account" : lost(conns.meta) ? "Needs reconnecting" : null, meta ? null : adAccounts.length
               ? <ConnectAction key="pick" kind="choose" label="Choose ad account" slug={slug} dark portal ready={metaReady} accounts={adAccounts} startOpen={q.pick === "meta"} />
               : <ConnectAction key="m" kind="meta" label={lost(conns.meta) ? "Reconnect" : "Connect"} slug={slug} dark portal ready={metaReady} reconnect={lost(conns.meta)} />],

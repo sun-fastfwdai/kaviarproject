@@ -1,20 +1,26 @@
-# The public "Kaviar" app (Shopify App Store). Deployed with the Shopify CLI:  shopify app deploy --config kaviar
-# The privacy webhooks can only be set here; the Dev Dashboard's version form has no field for them.
+# The public "Kaviar" app (Shopify App Store). This file mirrors the live version: shopify app config pull --config kaviar
+# The privacy webhooks can only be set from here (shopify app deploy --config kaviar); the Dev Dashboard's version form has no field for them.
+
 client_id = "1aafe92a6a7b2844f2ba538bb1d902ef"
 name = "Kaviar"
 application_url = "https://kaviarproject.vercel.app/api/shopify/install"
 embedded = false
 
-[access_scopes]
-scopes = "read_orders,read_products,read_inventory,read_customers"
-use_legacy_install_flow = true
-
-[auth]
-redirect_urls = ["https://kaviarproject.vercel.app/api/shopify/callback"]
-
 [webhooks]
 api_version = "2026-10"
 
   [[webhooks.subscriptions]]
-  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
   uri = "https://kaviarproject.vercel.app/api/shopify/webhooks"
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+scopes = "read_orders,read_products,read_inventory,read_customers"
+use_legacy_install_flow = true
+optional_scopes = [ ]
+
+[auth]
+redirect_urls = [ "https://kaviarproject.vercel.app/api/shopify/callback" ]
+
+[legal_compliance]
+buyer_privacy_policy_url = "https://kaviarproject.vercel.app/privacy"

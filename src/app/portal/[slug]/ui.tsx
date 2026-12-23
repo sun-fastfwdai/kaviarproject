@@ -10,12 +10,13 @@ import type { Step, StepKey } from "@/lib/portal/setup";
 import type { NoCost } from "@/lib/portal/products";
 import type { BrandGoals } from "@/lib/db/schema";
 import type { Scan, Voice } from "@/lib/portal/scan";
+import type { ShopifyStart } from "@/lib/shopify/apps";
 import { addSocial, askIris, checkSite, importFound, keepPhotos, saveVoice, readSheet, readSite, readSocialAgain, removeMaterial, removeSocial, saveCostList, saveGoals, saveSheet, saveSite, uploadMaterials } from "./actions";
 import { compact, detect, platformOf, type Social, shownHandle } from "@/lib/portal/socials";
 import { SocialMark } from "./social-mark";
 
 type Way = "shopify" | "sheet" | "site";
-export type Shop = { connected: boolean; shop: string | null; products: number };
+export type Shop = { connected: boolean; shop: string | null; products: number; start: ShopifyStart };
 export type Files = { logos: number; books: number; photos: number; videos: number; logo?: string | null; logoFrom?: string | null; photosFromSite?: number };
 type Ctx = { slug: string; brand: string; currency: string; website: string | null; shopify: Shop; noCost: NoCost[]; files: Files; goals: BrandGoals | null; socials: Social[]; scan: Scan | null; voice: Voice | null };
 
@@ -304,21 +305,31 @@ export function Cleo({ slug, onWay }: { slug: string; onWay: (w: Way, file: File
   );
 }
 
+/** A brand on the App Store app starts on Shopify, which already knows the store: Kaviar never asks for its address. */
+export function FromShopify({ listing }: { listing: string | null }) {
+  return listing
+    ? <span className="sm i2">Shopify asks you to pick your store and approve. Read-only.</span>
+    : <div className="col g6"><span className="row g8 sm w5 i1"><Icon name="clock" size={15} />In review at Shopify</span><span className="sm i2">Your store connects here once Shopify approves Kaviar.</span></div>;
+}
+
 function ShopifyConnect({ slug, shopify, onBack, onClose }: Ctx & { onBack?: () => void; onClose: () => void }) {
   const [shop, setShop] = useState("");
+  const { typed, listing } = shopify.start;
   const url = `/api/shopify/install?brand=${encodeURIComponent(slug)}&shop=${encodeURIComponent(shop.trim())}&portal=1`;
   const go = () => { if (shop.trim()) window.location.assign(url); };
   return (
     <Modal icon={<Icon name="bag" size={17} />} title="Shopify" onClose={onClose}
       footer={<>{onBack && <button className="btn" onClick={onBack}>Back</button>}<span className="fill" />
-        {shopify.connected ? <button className="btn dark" onClick={onClose}>Done</button> : shop.trim() ? <a className="btn dark" href={url}>Connect</a> : <button className="btn dark" disabled>Connect</button>}</>}>
+        {shopify.connected || (!typed && !listing) ? <button className="btn dark" onClick={onClose}>Done</button>
+          : !typed ? <a className="btn dark" href={listing!}>Open Shopify</a>
+          : shop.trim() ? <a className="btn dark" href={url}>Connect</a> : <button className="btn dark" disabled>Connect</button>}</>}>
       {shopify.connected ? (
         <div className="col g10">
           <div className="row g8"><Icon name="check-circle" size={18} weight="fill" color="var(--green)" /><span className="sm w5 i1">{shopify.shop}</span></div>
           <span className="sm i2">{plural(shopify.products, "product")} · syncs by itself</span>
           <Link href={`/portal/${slug}/assets?tab=products`} className="lnk sm w5" onClick={onClose}>See products →</Link>
         </div>
-      ) : (
+      ) : !typed ? <FromShopify listing={listing} /> : (
         <form className="col g8" onSubmit={(e) => { e.preventDefault(); go(); }}>
           <span className="label">Store address</span>
           <div className="input"><Icon name="bag" size={14} color="#8B8883" /><input value={shop} onChange={(e) => setShop(e.target.value)} placeholder="your-store.myshopify.com" autoFocus /></div>

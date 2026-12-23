@@ -74,6 +74,24 @@ export function shopifyAppFor(opts: { shop?: string | null; slug?: string | null
   throw new Error("Missing environment variable SHOPIFY_API_KEY. See .env.example.");
 }
 
+export type ShopifyStart = { typed: boolean; listing: string | null };
+
+/**
+ * How a brand starts connecting Shopify from its own portal. An App Store app must be installed from Shopify and may never ask for a
+ * store's address (App Store requirement 2.3.1), so a brand on the public Kaviar app is sent to Kaviar's App Store page instead.
+ * That page has no address until Shopify approves the app (SHOPIFY_KAVIAR_LISTING_URL); until then the portal says it is in review.
+ * The stores on their own private apps still give their address, and so does the team's workspace.
+ */
+export function shopifyStartFor(slug: string): ShopifyStart {
+  try {
+    if (shopifyAppFor({ slug }).id !== "kaviar") return { typed: true, listing: null };
+  } catch {
+    return { typed: true, listing: null };
+  }
+  const url = process.env.SHOPIFY_KAVIAR_LISTING_URL?.trim() ?? "";
+  return { typed: false, listing: /^https:\/\/apps\.shopify\.com\/[a-z0-9-]+/.test(url) ? url : null };
+}
+
 export function shopifyReadyFor(opts: { shop?: string | null; slug?: string | null } = {}): boolean {
   try {
     shopifyAppFor(opts);
