@@ -29,8 +29,8 @@ export async function GET(req: NextRequest) {
   // Shopify's own install requests always send x.myshopify.com; people may type the store's real domain.
   const shop = q.has("hmac") ? normalizeShop(q.get("shop")) : await resolveShopDomain(q.get("shop"));
   if (!shop) return back(q.get("shop")?.includes(".") && !q.get("shop")?.includes("myshopify") ? "shop_lookup" : "shop");
-  if (q.has("hmac") && !verifyShopifyQueryHmac(q)) return back("hmac");
   if (!shopifyReadyFor({ shop, slug })) return NextResponse.json({ error: "Shopify app keys are not configured" }, { status: 500 });
+  if (q.has("hmac") && !verifyShopifyQueryHmac(q, { shop, slug })) return back("hmac");
 
   let brandId: string | null = null;
   if (slug) {

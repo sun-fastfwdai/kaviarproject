@@ -3,7 +3,9 @@ import { hmacHex, safeEqual } from "../crypto";
 import type { ShopifyAppCreds } from "./apps";
 
 function creds(app?: Partial<Pick<ShopifyAppCreds, "apiKey" | "apiSecret" | "scopes">>) {
-  return { ...env.shopify(), ...app };
+  if (app?.apiKey && app.apiSecret && app.scopes) return { apiKey: app.apiKey, apiSecret: app.apiSecret, scopes: app.scopes };
+  const fallback = env.shopify();
+  return { apiKey: app?.apiKey ?? fallback.apiKey, apiSecret: app?.apiSecret ?? fallback.apiSecret, scopes: app?.scopes ?? fallback.scopes };
 }
 
 export const SHOP_RE = /^[a-zA-Z0-9][a-zA-Z0-9-]*\.myshopify\.com$/;
