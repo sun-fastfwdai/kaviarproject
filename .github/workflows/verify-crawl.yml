@@ -1,0 +1,85 @@
+name: Verify production crawl
+
+# One-shot check that /crawl can talk to graph-control. Creates a temporary
+# operator, signs in, reads the page, then deletes the operator. Does not
+# start a crawl. The password is masked and never printed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Sign in and read /crawl
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "PROD_DIRECT_DATABASE_URL is empty"; exit 1; }
+          npm install --no-save playwright@1.57.0
+          npx playwright install --with-deps chromium
+          node --input-type=module <<'EOF'
+          import { randomBytes, scrypt } from "node:crypto";
+          import { promisify } from "node:util";
+          import { chromium } from "playwright";
+          import pg from "pg";
+
+          const email = `crawl-verify-${randomBytes(4).toString("hex")}@kaviarproject.com`;
+          const password = randomBytes(12).toString("base64url");
+          console.log(`::add-mask::${password}`);
+          const salt = randomBytes(16);
+          const hash = await promisify(scrypt)(password.normalize("NFKC"), salt, 64);
+          const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+          const browser = await chromium.launch();
+          const page = await browser.newPage();
+          try {
+            await pool.query(
+              `insert into members (email, name, role, password_hash, approved_at)
+               values ($1, $2, 'operator', $3, now())`,
+              [email, "Crawl verify", `scrypt$${salt.toString("base64url")}$${hash.toString("base64url")}`],
+            );
+            await page.goto("https://kaviarproject.com/in/kv-7h2m-desk", { waitUntil: "networkidle" });
+            await page.fill('input[name="email"]', email);
+            await page.fill('input[type="password"]', password);
+            await page.getByRole("button", { name: "Sign in" }).click();
+            await page.waitForURL(/\/brands/, { timeout: 30000 });
+            await page.goto("https://kaviarproject.com/crawl", { waitUntil: "domcontentloaded" });
+            await page.getByText("TikTok crawl").waitFor({ timeout: 20000 });
+            await page.getByText("263,815").waitFor({ timeout: 20000 });
+            const text = await page.locator("body").innerText();
+            if (text.includes("Crawl control is not connected")) {
+              throw new Error("crawl page still says control is not connected");
+            }
+            if (text.includes("Crawl control is unreachable")) {
+              throw new Error("crawl page says control is unreachable");
+            }
+            if (!text.includes("TikTok crawl")) {
+              throw new Error(`crawl page did not render the TikTok crawl card: ${text.slice(0, 400)}`);
+            }
+            if (!text.includes("263,815") && !text.includes("263815")) {
+              throw new Error(`crawl page did not show the production account total: ${text.slice(0, 400)}`);
+            }
+            console.log("production /crawl is connected");
+          } catch (err) {
+            console.error(await page.locator("body").innerText().catch(() => ""));
+            throw err;
+          } finally {
+            await browser.close();
+            await pool.query("delete from members where email = $1", [email]);
+            await pool.end();
+          }
+          EOF
