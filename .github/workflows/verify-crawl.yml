@@ -44,19 +44,18 @@ jobs:
           const salt = randomBytes(16);
           const hash = await promisify(scrypt)(password.normalize("NFKC"), salt, 64);
           const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-          await pool.query(
-            `insert into members (email, name, role, password_hash, approved_at)
-             values ($1, $2, 'operator', $3, now())`,
-            [email, "Crawl verify", `scrypt$${salt.toString("base64url")}$${hash.toString("base64url")}`],
-          );
-
           const browser = await chromium.launch();
           const page = await browser.newPage();
           try {
+            await pool.query(
+              `insert into members (email, name, role, password_hash, approved_at)
+               values ($1, $2, 'operator', $3, now())`,
+              [email, "Crawl verify", `scrypt$${salt.toString("base64url")}$${hash.toString("base64url")}`],
+            );
             await page.goto("https://kaviarproject.com/in/kv-7h2m-desk", { waitUntil: "networkidle" });
             await page.fill('input[name="email"]', email);
             await page.fill('input[type="password"]', password);
-            await page.click('button[type="submit"]');
+            await page.getByRole("button", { name: "Sign in" }).click();
             await page.waitForURL(/\/brands/, { timeout: 30000 });
             await page.goto("https://kaviarproject.com/crawl", { waitUntil: "networkidle" });
             await page.waitForTimeout(4000);
@@ -68,12 +67,15 @@ jobs:
               throw new Error("crawl page says control is unreachable");
             }
             if (!text.includes("TikTok crawl")) {
-              throw new Error("crawl page did not render the TikTok crawl card");
+              throw new Error(`crawl page did not render the TikTok crawl card: ${text.slice(0, 400)}`);
             }
             if (!text.includes("263,815") && !text.includes("263815")) {
-              throw new Error("crawl page did not show the production account total");
+              throw new Error(`crawl page did not show the production account total: ${text.slice(0, 400)}`);
             }
             console.log("production /crawl is connected");
+          } catch (err) {
+            console.error(await page.locator("body").innerText().catch(() => ""));
+            throw err;
           } finally {
             await browser.close();
             await pool.query("delete from members where email = $1", [email]);
