@@ -457,6 +457,7 @@ async function finishJob(id: string, status: "done" | "failed", error?: string) 
 
 export async function runEnrichWorker() {
   const inflight = new Map<string, Promise<void>>();
+  await pool.query(`DELETE FROM creator_page_enrich_claims`);
   for (;;) {
     const active = await pool.query<{
       id: string;
@@ -490,7 +491,8 @@ export async function runEnrichWorker() {
       continue;
     }
     const concurrency = clampConcurrency(job.concurrency);
-    const slots = Math.max(0, concurrency - inflight.size);
+    const held = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM creator_page_enrich_claims WHERE job_id = $1 AND claimed_at > NOW() - interval '${CLAIM_STALE}'`, [job.id]);
+    const slots = Math.max(0, concurrency - Math.max(inflight.size, held.rows[0]?.n ?? 0));
     if (slots) {
       const claimed = await claimNext(job, slots, new Set(inflight.keys()));
       if (!claimed.length && !inflight.size) {
