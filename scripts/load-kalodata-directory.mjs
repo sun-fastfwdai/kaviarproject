@@ -58,6 +58,7 @@ console.log(`Target — ${label}`);
 
 const sqlPath = resolve(tmpdir(), `kalodata-directory-${process.pid}.sql`);
 const sql = `
+SET statement_timeout = 0;
 CREATE TEMP TABLE kalodata_directory_creators (
   creator_id text,
   username text,
