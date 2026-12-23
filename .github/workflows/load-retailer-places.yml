@@ -1,12 +1,9 @@
 name: Load retailer places
 
 # Restores the Foursquare retailer dump into the branch database.
-# The dump is a GitHub release asset, not a repo file.
+# Manual only. The dump is a GitHub release asset, not a repo file.
 #   dev, develop → DEV_DIRECT_DATABASE_URL
 #   main         → refused; production stays on the previous list until asked
-#
-# workflow_dispatch only works after this file is on the default branch, so a
-# push of this file to dev also runs the load once.
 
 on:
   workflow_dispatch:
@@ -20,10 +17,6 @@ on:
         required: true
         type: string
         default: retailer-places-dev
-  push:
-    branches: [dev]
-    paths:
-      - .github/workflows/load-retailer-places.yml
 
 permissions:
   contents: read
@@ -45,7 +38,7 @@ jobs:
       - name: Require the session pooler
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.confirm }}" != "dev" ]; then
+          if [ "${{ inputs.confirm }}" != "dev" ]; then
             echo "Confirm must be dev."
             exit 1
           fi
@@ -79,9 +72,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="${{ inputs.tag }}"
-          if [ -z "$tag" ]; then tag=retailer-places-dev; fi
-          gh release download "$tag" -p kaviar-retailers.dump -D /tmp
+          gh release download "${{ inputs.tag }}" -p kaviar-retailers.dump -D /tmp
 
       - name: Replace retailer tables
         run: |
