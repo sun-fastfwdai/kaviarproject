@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
+import { pickBrand, siteHost } from "@/lib/shopify/store-brand-rules";
 import { scopesAllowed, shopifyAppFor, shopifyReadyFor, verifyShopifyQueryHmac, verifyShopifyWebhook } from "@/lib/shopify/apps";
 
 const KEYS = ["SHOPIFY_API_KEY", "SHOPIFY_API_SECRET", "SHOPIFY_SCOPES", "SHOPIFY_THERAUME_API_KEY", "SHOPIFY_THERAUME_API_SECRET", "SHOPIFY_THERAUME_SCOPES"] as const;
@@ -56,5 +57,23 @@ describe("shopify apps", () => {
     expect(verifyShopifyWebhook(body, hmac, "v1161i-gc.myshopify.com")).toBe(true);
     expect(verifyShopifyWebhook(body, hmac, "mq3fup-zp.myshopify.com")).toBe(false);
     expect(verifyShopifyWebhook(body, "nope", "v1161i-gc.myshopify.com")).toBe(false);
+  });
+});
+
+describe("a store installed from Shopify's side", () => {
+  const raume = { id: "raume", website: "https://theraume.com", store: null, storeStatus: null };
+  const other = { id: "other", website: "https://www.other.com/shop", store: "other.myshopify.com", storeStatus: "connected" };
+
+  it("joins the brand that already has its website", () => {
+    expect(siteHost("https://www.TheRaume.com/pages/about")).toBe("theraume.com");
+    expect(pickBrand([raume, other], "www.theraume.com", "mq3fup-zp.myshopify.com")).toBe("raume");
+    expect(pickBrand([raume, other], "other.com", "other.myshopify.com")).toBe("other"); // the same store, connecting again
+  });
+
+  it("makes a new brand when the match is not certain", () => {
+    expect(pickBrand([raume, other], "nobody.com", "x.myshopify.com")).toBeNull();
+    expect(pickBrand([raume, { ...raume, id: "copy" }], "theraume.com", "mq3fup-zp.myshopify.com")).toBeNull(); // two brands share the site
+    expect(pickBrand([other], "other.com", "second.myshopify.com")).toBeNull(); // that brand already has another store
+    expect(pickBrand([{ ...raume, website: null }], "", "x.myshopify.com")).toBeNull();
   });
 });

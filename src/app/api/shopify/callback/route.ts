@@ -9,6 +9,8 @@ import { SHOP_INFO } from "@/lib/shopify/queries";
 import { registerWebhooks } from "@/lib/shopify/webhooks";
 import { runBrandSync } from "@/lib/sync/run";
 import { finishOAuth } from "@/lib/oauth-state";
+import { getMember } from "@/lib/auth";
+import { brandOfStore } from "@/lib/shopify/store-brand";
 
 type ShopInfo = { shop: { name: string; myshopifyDomain: string; currencyCode: string; ianaTimezone: string; primaryDomain: { host: string } } };
 
@@ -63,6 +65,11 @@ export async function GET(req: NextRequest) {
   if (!info) return fail("token");
 
   let brandId = st.brandId;
+  if (!brandId) {
+    // The install began on Shopify's side, so it named no brand: the store joins the brand that already has its website.
+    const me = await getMember();
+    brandId = await brandOfStore(me?.id === st.memberId ? me : null, info.primaryDomain.host, shop);
+  }
   if (!brandId) {
     let slug = slugify(info.name) || shop.split(".")[0];
     const [taken] = await db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.slug, slug));
