@@ -1711,7 +1711,7 @@ export const tiktokAccounts = pgTable(
     shopGmvRegion: text("shop_gmv_region"),
     shopGmvCheckedAt: stamp("shop_gmv_checked_at"),
   },
-  (t) => [index("tiktok_accounts_candidate_idx").on(t.expandedAt, t.metro, t.isUgc, t.isBeauty)],
+  (t) => [index("tiktok_accounts_candidate_idx").on(t.expandedAt, t.metro, t.isUgc, t.isBeauty), index("tiktok_accounts_email_followers_idx").on(t.followers.desc(), t.username).where(sql`email IS NOT NULL AND btrim(email) <> ''`)],
 );
 
 export const tiktokCrawlRuns = pgTable(
