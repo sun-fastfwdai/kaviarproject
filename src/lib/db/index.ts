@@ -11,13 +11,11 @@ const g = globalThis as unknown as { __kaviarPool?: Pool };
 function config(): PoolConfig {
   const url = new URL(process.env.DATABASE_URL ?? "postgres://localhost:5432/kaviar");
   const ca = url.searchParams.get("sslrootcert");
-  // Serverless instances share one process. One connection keeps a warm isolate from holding several pooler backends.
-  const max = process.env.VERCEL ? 1 : Math.max(4, Number(process.env.ENRICH_DB_POOL || 10) || 10);
-  const connectionTimeoutMillis = process.env.VERCEL ? 10_000 : 20_000;
-  if (!ca) return { connectionString: url.toString(), max, connectionTimeoutMillis };
+  const max = process.env.VERCEL ? 5 : Math.max(4, Number(process.env.ENRICH_DB_POOL || 10) || 10);
+  if (!ca) return { connectionString: url.toString(), max };
   url.searchParams.delete("sslrootcert");
   url.searchParams.delete("sslmode");
-  return { connectionString: url.toString(), max, connectionTimeoutMillis, ssl: { ca: readFileSync(join(process.cwd(), ca), "utf8"), rejectUnauthorized: true } };
+  return { connectionString: url.toString(), max, ssl: { ca: readFileSync(join(process.cwd(), ca), "utf8"), rejectUnauthorized: true } };
 }
 
 const pool = g.__kaviarPool ?? new Pool(config());
