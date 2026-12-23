@@ -38,7 +38,6 @@ TABLES=(
   creator_page_enrich_jobs
   retailer_places
   retailer_crawl_jobs
-  retailer_brand_matches
 )
 
 load_table() {
@@ -81,7 +80,6 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
   UNION ALL SELECT 'creator_page_enrich_jobs', count(*) FROM creator_page_enrich_jobs
   UNION ALL SELECT 'retailer_places', count(*) FROM retailer_places
   UNION ALL SELECT 'retailer_crawl_jobs', count(*) FROM retailer_crawl_jobs
-  UNION ALL SELECT 'retailer_brand_matches', count(*) FROM retailer_brand_matches
   ORDER BY 1;
 "
 
