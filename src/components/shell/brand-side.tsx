@@ -112,6 +112,9 @@ export async function BrandSide({ params }: { params: Promise<{ slug: string }> 
         </NavGroup>
         </>} brand={<NavLink href={`/portal/${slug}`} icon={<Icon name="store" />} label="Online Retail" />} />
         <div className="nav-h">Workspace</div>
+        {!member.brands && <NavLink href="/mail" icon={<Icon name="mail" />} label="Mail" />}
+        {!member.brands && <NavLink href="/crawl" icon={<Icon name="activity" />} label="Creators" />}
+        {!member.brands && <NavLink href="/retailers" icon={<Icon name="store" />} label="Retailers" />}
         <NavLink href="/team" icon={<Icon name="users" />} label={member.brands ? "Account" : "Team"} />
       </nav>
       <MemberFoot member={member} />

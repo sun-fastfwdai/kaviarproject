@@ -2,8 +2,8 @@ import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { decrypt, encrypt } from "../crypto";
-import { env } from "../env";
 import { refreshToken, ShopifyAuthError } from "./oauth";
+import { shopifyAppFor } from "./apps";
 
 type Conn = typeof schema.connections.$inferSelect;
 const REFRESH_MARGIN_MS = 5 * 60_000;
@@ -27,7 +27,9 @@ export async function shopifyAccessToken(connectionId: string): Promise<{ shop: 
     };
     if (!needsRefresh(fresh)) return { shop: c.externalId!, token: decrypt(fresh.accessToken) };
     if (!fresh.refreshToken) throw new ShopifyAuthError("Shopify token expired and there is no refresh token");
-    const t = await refreshToken(c.externalId!, decrypt(fresh.refreshToken));
+    const details = (c.details ?? {}) as Record<string, unknown>;
+    const app = shopifyAppFor({ shop: c.externalId, apiKey: typeof details.apiKey === "string" ? details.apiKey : null, appId: typeof details.shopifyApp === "string" ? details.shopifyApp : null });
+    const t = await refreshToken(c.externalId!, decrypt(fresh.refreshToken), app);
     await tx
       .update(schema.connections)
       .set({
@@ -57,7 +59,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Admin GraphQL with token refresh and throttle-aware retries. */
 export async function shopifyGraphql<T>(connectionId: string, query: string, variables?: Record<string, unknown>): Promise<T> {
-  const { apiVersion } = env.shopify();
+  const [conn] = await db.select({ externalId: schema.connections.externalId, details: schema.connections.details }).from(schema.connections).where(eq(schema.connections.id, connectionId));
+  const details = (conn?.details ?? {}) as Record<string, unknown>;
+  const { apiVersion } = shopifyAppFor({ shop: conn?.externalId, apiKey: typeof details.apiKey === "string" ? details.apiKey : null, appId: typeof details.shopifyApp === "string" ? details.shopifyApp : null });
   for (let attempt = 0; ; attempt++) {
     const { shop, token } = await shopifyAccessToken(connectionId);
     const res = await fetch(`https://${shop}/admin/api/${apiVersion}/graphql.json`, {

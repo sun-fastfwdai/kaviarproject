@@ -1,0 +1,714 @@
+import "server-only";
+import { pool } from "../db";
+
+export type EnrichSource = "crawl" | "affiliate";
+export type EnrichFilter = "all" | "yes" | "no";
+
+export type EnrichRow = {
+  creatorId: string;
+  username: string;
+  name: string;
+  followers: number | null;
+  hasEmail: boolean;
+  pulledAt: string | null;
+  labeledAt: string | null;
+  category: string;
+  tags: string[];
+  keywords: string[];
+  videosSeen: number;
+};
+
+export type EnrichJob = {
+  id: string;
+  source: EnrichSource;
+  status: "queued" | "running" | "stopping" | "done" | "failed";
+  total: number;
+  done: number;
+  failed: number;
+  currentUsername: string | null;
+  lastError: string | null;
+};
+
+const PAGE = 10;
+const CAPTION_TOPICS: [string, RegExp][] = [
+  ["maternity", /\b(pregnan\w*|maternity|postpartum|breastfeed\w*|nursing mom|expecting|bump|trimester)\b/i],
+  ["baby", /\b(baby|babies|toddler|newborn|infant)\b/i],
+  ["kids", /\b(kids|children|child)\b/i],
+  ["parenting", /\b(mom|mum|mama|dad|parent|motherhood|fatherhood)\b/i],
+  ["skincare", /\b(skincare|skin care|serum|moisturizer|sunscreen|cleanser)\b/i],
+  ["makeup", /\b(makeup|mascara|foundation|lipstick|concealer)\b/i],
+  ["hair", /\b(haircare|hair care|shampoo|conditioner|hair oil)\b/i],
+  ["fragrance", /\b(perfume|fragrance|cologne)\b/i],
+  ["shoes", /\b(shoes|sneakers|boots|heels|sandals)\b/i],
+  ["jewelry", /\b(jewelry|necklace|bracelet|earrings|ring)\b/i],
+  ["apparel", /\b(ootd|outfit|dress|jeans|sweater|jacket|leggings)\b/i],
+  ["kitchen", /\b(kitchen|cookware|air fryer|blender)\b/i],
+  ["home", /\b(bedding|comforter|blanket|decor|lamp)\b/i],
+  ["pet", /\b(dog|cat|puppy|kitten|pet)\b/i],
+  ["fitness", /\b(workout|gym|treadmill|protein)\b/i],
+  ["healthcare", /\b(scrubs|nurse|healthcare|hospital)\b/i],
+  ["tiktokshop", /\b(tiktokshop|tiktok shop)\b/i],
+  ["deal", /\b(sale|deal|discount|coupon|price)\b/i],
+];
+const CATEGORIES = new Set(["beauty", "apparel", "home", "food", "toy", "fitness", "kids", "pet", "health", "other"]);
+const SUBCATEGORIES = new Set(["skincare", "makeup", "hair", "fragrance", "nails", "outfit", "shoes", "jewelry", "furniture", "kitchen", "decor", "supplement", "snack", "electronics", "baby", "cleaning"]);
+const TAGS = new Set(["face", "hands", "product", "packaging", "text-overlay", "price", "coupon", "outfit", "unboxing", "mirror", "talking", "flat-lay", "before-after", "slideshow", "deal-page", "in-store", "faith", "chatgpt", "founder", "ugc-style", "hard-sell", "close-up", "full-body", "voiceover-text"]);
+const SUBJECTS = new Set(["face", "hands", "back", "none"]);
+const FRAMINGS = new Set(["product", "person", "mixed", "deal_page"]);
+const SETTINGS = new Set(["home", "store", "studio", "outdoor", "unknown"]);
+const AGES = new Set(["teen", "20s", "30s", "40s_plus", "unknown"]);
+const GENDERS = new Set(["woman", "man", "mixed", "unknown"]);
+const ROLES = new Set(["founder", "affiliate", "wearer", "unclear"]);
+const COMMERCIALS = new Set(["organic", "soft", "hard"]);
+const CATALOGS = new Set(["single", "many", "none"]);
+const FACE_FEATURES = new Set(["round", "oval", "angular", "soft", "defined-jaw", "full-lips", "monolid", "double-eyelid", "freckles", "beard", "glasses", "makeup"]);
+const APPEARANCE = new Set(["long-hair", "short-hair", "curly", "blonde", "dark-hair", "styled", "bare-face", "glam", "casual", "polished"]);
+const ACCOUNT_KINDS = new Set(["person", "faceless", "synthetic", "mixed"]);
+
+const g = globalThis as unknown as { __kaviarEnrich?: string; __kaviarEnrichQ?: Map<string, string> };
+
+function jobQuery(id: string) {
+  return g.__kaviarEnrichQ?.get(id) ?? "";
+}
+
+const STOP_WORDS = new Set(["the", "and", "for", "with", "this", "that", "from", "your", "you", "are", "was", "were", "have", "has", "had", "not", "but", "all", "any", "can", "our", "out", "just", "like", "via", "its", "it's", "dont", "don't"]);
+
+function parseCaption(caption: string) {
+  const hashtags = [...new Set([...caption.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()))].slice(0, 20);
+  const mentions = [...new Set([...caption.matchAll(/@([\p{L}\p{N}._]+)/gu)].map((m) => m[1].toLowerCase()))].slice(0, 10);
+  const captionTopics = CAPTION_TOPICS.filter(([, pattern]) => pattern.test(caption) || hashtags.some((tag) => pattern.test(tag))).map(([topic]) => topic);
+  const words = [...new Set([...caption.toLowerCase().matchAll(/[\p{L}\p{N}]{3,}/gu)].map((m) => m[0]).filter((word) => !STOP_WORDS.has(word)))].slice(0, 40);
+  return { hashtags, mentions, captionTopics, words };
+}
+
+function sourceSql(source: EnrichSource) {
+  if (source === "crawl") {
+    return {
+      from: `tiktok_accounts a
+        LEFT JOIN tiktok_kalodata_creators k ON lower(k.username) = a.username
+        LEFT JOIN creator_page_profiles p ON p.creator_id = COALESCE(k.creator_id, a.username)`,
+      id: "COALESCE(k.creator_id, a.username)",
+      username: "a.username",
+      name: "a.name",
+      followers: "a.followers",
+      email: "a.email",
+    };
+  }
+  return {
+    from: `tiktok_kalodata_creators a
+      LEFT JOIN creator_page_profiles p ON p.creator_id = a.creator_id`,
+    id: "a.creator_id",
+    username: "a.username",
+    name: "a.nickname",
+    followers: "a.followers",
+    email: "a.email",
+  };
+}
+
+function whereSql(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }, params: unknown[]) {
+  const s = sourceSql(source);
+  const where: string[] = [];
+  if (o.q) {
+    const exact = o.q.trim().toLowerCase();
+    params.push(exact);
+    const token = params.length;
+    params.push(`%${exact.replace(/[%_\\]/g, "\\$&")}%`);
+    where.push(`(
+      ${s.username} ILIKE $${params.length} OR ${s.name} ILIKE $${params.length}
+      OR ${s.id} IN (
+        SELECT p2.creator_id FROM creator_page_profiles p2
+        WHERE p2.keywords @> ARRAY[$${token}]::text[]
+           OR p2.caption_topics @> ARRAY[$${token}]::text[]
+           OR p2.tags @> ARRAY[$${token}]::text[]
+           OR p2.subcategories @> ARRAY[$${token}]::text[]
+           OR p2.caption_hashtags @> ARRAY[$${token}]::text[]
+           OR COALESCE(p2.category, '') ILIKE $${params.length}
+           OR EXISTS (SELECT 1 FROM unnest(COALESCE(p2.keywords, '{}')) kw WHERE kw ILIKE $${params.length})
+        UNION
+        SELECT v.creator_id FROM creator_page_videos v
+        WHERE v.caption ILIKE $${params.length}
+           OR v.hashtags @> ARRAY[$${token}]::text[]
+           OR v.caption_topics @> ARRAY[$${token}]::text[]
+      )
+    )`);
+  }
+  if (o.emailOnly) where.push(`${s.email} IS NOT NULL AND btrim(${s.email}) <> ''`);
+  if (o.enriched === "yes") where.push("p.pulled_at IS NOT NULL AND (p.videos_seen + p.pinned_skipped) > 0");
+  if (o.enriched === "no") where.push("(p.pulled_at IS NULL OR (p.videos_seen + p.pinned_skipped) = 0 OR cardinality(COALESCE(p.tags, '{}')) = 0 OR cardinality(COALESCE(p.keywords, '{}')) = 0)");
+  if (o.before) {
+    params.push(o.before);
+    where.push(`(p.pulled_at IS NULL OR p.pulled_at < $${params.length})`);
+  }
+  return where.length ? `WHERE ${where.join(" AND ")}` : "";
+}
+
+export async function enrichCounts(source: EnrichSource) {
+  const s = sourceSql(source);
+  const row = await pool.query<{ total: number; enriched: number; email: number }>(
+    `SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE p.pulled_at IS NOT NULL AND (p.videos_seen + p.pinned_skipped) > 0)::int AS enriched,
+            count(*) FILTER (WHERE ${s.email} IS NOT NULL AND btrim(${s.email}) <> '')::int AS email
+     FROM ${s.from}`,
+  );
+  return row.rows[0] ?? { total: 0, enriched: 0, email: 0 };
+}
+
+export async function listEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null; page: number }) {
+  const s = sourceSql(source);
+  const params: unknown[] = [];
+  const clause = whereSql(source, o, params);
+  const count = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${s.from} ${clause}`, params);
+  const total = count.rows[0]?.n ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  const page = Math.min(Math.max(1, o.page), pages);
+  params.push(PAGE, (page - 1) * PAGE);
+  const rows = await pool.query<EnrichRow>(
+    `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
+            (${s.email} IS NOT NULL AND btrim(${s.email}) <> '') AS "hasEmail",
+            p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
+            COALESCE(p.tags, '{}') AS tags, COALESCE(p.keywords, '{}') AS keywords, COALESCE(p.videos_seen, 0) AS "videosSeen"
+     FROM ${s.from} ${clause}
+     ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}
+     LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params,
+  );
+  return { rows: rows.rows, total, page, pages };
+}
+
+export async function countEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }) {
+  const s = sourceSql(source);
+  const params: unknown[] = [];
+  const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
+  const count = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${s.from} ${clause}`, params);
+  return count.rows[0]?.n ?? 0;
+}
+
+async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }) {
+  const s = sourceSql(source);
+  const params: unknown[] = [];
+  const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
+  const rows = await pool.query<EnrichRow>(
+    `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
+            (${s.email} IS NOT NULL AND btrim(${s.email}) <> '') AS "hasEmail",
+            p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
+            COALESCE(p.videos_seen, 0) AS "videosSeen"
+     FROM ${s.from} ${clause}
+     ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}`,
+    params,
+  );
+  return rows.rows;
+}
+
+export async function latestJob(): Promise<EnrichJob | null> {
+  const row = await pool.query<EnrichJob>(
+    `SELECT id, source, status, total, done, failed, current_username AS "currentUsername", last_error AS "lastError"
+     FROM creator_page_enrich_jobs ORDER BY created_at DESC LIMIT 1`,
+  );
+  const job = row.rows[0] ?? null;
+  if (job && (job.status === "queued" || job.status === "running") && g.__kaviarEnrich !== job.id) void runJob(job.id);
+  if (job?.status === "stopping" && g.__kaviarEnrich !== job.id) {
+    await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1 AND status = 'stopping'`, [job.id]);
+    return { ...job, status: "done", currentUsername: null };
+  }
+  return job;
+}
+
+export async function startEnrich(input: { source: EnrichSource; q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null }) {
+  const active = await pool.query<{ id: string; status: string }>(`SELECT id, status FROM creator_page_enrich_jobs WHERE status IN ('queued', 'running', 'stopping') LIMIT 1`);
+  if (active.rows[0]) {
+    if (active.rows[0].status !== "stopping") void runJob(active.rows[0].id);
+    throw new Error("An enrich job is already running.");
+  }
+  const total = await countEnrich(input.source, { q: input.q, emailOnly: input.emailOnly, enriched: input.enriched, before: input.before });
+  if (!total) throw new Error("No creators match this filter.");
+  const job = await pool.query<{ id: string }>(
+    `INSERT INTO creator_page_enrich_jobs (source, status, email_only, enriched, before, q, limit_n, total)
+     VALUES ($1, 'queued', $2, $3, $4, $5, $6, $6) RETURNING id`,
+    [input.source, input.emailOnly, input.enriched, input.before, input.q, total],
+  );
+  const id = job.rows[0].id;
+  const queries = g.__kaviarEnrichQ ?? new Map<string, string>();
+  queries.set(id, input.q);
+  g.__kaviarEnrichQ = queries;
+  void runJob(id);
+  return id;
+}
+
+export async function stopEnrich() {
+  await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'stopping', updated_at = NOW() WHERE status IN ('queued', 'running')`);
+}
+
+async function runJob(id: string) {
+  if (g.__kaviarEnrich) return;
+  g.__kaviarEnrich = id;
+  try {
+    await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'running', updated_at = NOW() WHERE id = $1`, [id]);
+    const job = await pool.query<{ source: EnrichSource; email_only: boolean; enriched: EnrichFilter; before: Date | null; q: string; limit_n: number; done: number; failed: number; total: number }>(
+      `SELECT source, email_only, enriched, before, q, limit_n, done, failed, total FROM creator_page_enrich_jobs WHERE id = $1`,
+      [id],
+    );
+    const spec = job.rows[0];
+    if (!spec) return;
+    const people = await pickEnrich(spec.source, {
+      q: spec.q || jobQuery(id),
+      emailOnly: spec.email_only,
+      enriched: spec.enriched,
+      before: spec.before ? spec.before.toISOString() : null,
+    });
+    if (!people.length) {
+      if (spec.done + spec.failed > 0) {
+        await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1`, [id]);
+        return;
+      }
+      throw new Error("No creators match this filter.");
+    }
+    if (spec.done + spec.failed === 0) {
+      await pool.query(`UPDATE creator_page_enrich_jobs SET total = $2, updated_at = NOW() WHERE id = $1`, [id, people.length]);
+    }
+    for (const person of people) {
+      const state = await pool.query<{ status: string }>(`SELECT status FROM creator_page_enrich_jobs WHERE id = $1`, [id]);
+      if (state.rows[0]?.status === "stopping") break;
+      await pool.query(`UPDATE creator_page_enrich_jobs SET current_username = $2, updated_at = NOW() WHERE id = $1`, [id, person.username]);
+      try {
+        await enrichOne(person.creatorId, person.username);
+        await pool.query(`UPDATE creator_page_enrich_jobs SET done = done + 1, updated_at = NOW() WHERE id = $1`, [id]);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[enrich] @${person.username}: ${message}`);
+        await pool.query(`UPDATE creator_page_enrich_jobs SET failed = failed + 1, last_error = $2, updated_at = NOW() WHERE id = $1`, [id, `@${person.username}: ${message}`.slice(0, 400)]);
+      }
+    }
+    await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1`, [id]);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'failed', last_error = $2, updated_at = NOW() WHERE id = $1`, [id, message.slice(0, 400)]);
+  } finally {
+    if (g.__kaviarEnrich === id) g.__kaviarEnrich = undefined;
+    g.__kaviarEnrichQ?.delete(id);
+  }
+}
+
+async function enrichOne(creatorId: string, username: string) {
+  const videos = await fetchUserPosts(username);
+  const open = videos.filter((video) => !video.pinned);
+  const label = await labelCreator(open, videos);
+  applyVideoJudgment(videos, label.videos);
+  await pool.query(
+    `DELETE FROM creator_page_videos WHERE creator_id = $1 AND NOT (video_id = ANY($2::text[]))`,
+    [creatorId, videos.map((video) => video.videoId)],
+  );
+  for (const video of videos) {
+    await pool.query(
+      `INSERT INTO creator_page_videos (
+        creator_id, video_id, pinned, page_index, posted_on, plays, likes, comments, shares, collects, downloads,
+        duration_s, ai_label, created_by_ai, ai_source, has_shop_anchor, on_screen_text, caption, hashtags, mentions, caption_topics,
+        subject, framing, setting
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+      ON CONFLICT (creator_id, video_id) DO UPDATE SET
+        pinned = EXCLUDED.pinned, page_index = EXCLUDED.page_index, posted_on = EXCLUDED.posted_on,
+        plays = EXCLUDED.plays, likes = EXCLUDED.likes, comments = EXCLUDED.comments, shares = EXCLUDED.shares,
+        collects = EXCLUDED.collects, downloads = EXCLUDED.downloads, duration_s = EXCLUDED.duration_s,
+        ai_label = EXCLUDED.ai_label, created_by_ai = EXCLUDED.created_by_ai, ai_source = EXCLUDED.ai_source,
+        has_shop_anchor = EXCLUDED.has_shop_anchor, on_screen_text = EXCLUDED.on_screen_text,
+        caption = EXCLUDED.caption, hashtags = EXCLUDED.hashtags, mentions = EXCLUDED.mentions, caption_topics = EXCLUDED.caption_topics,
+        subject = EXCLUDED.subject, framing = EXCLUDED.framing, setting = EXCLUDED.setting`,
+      [creatorId, video.videoId, video.pinned, video.pageIndex, video.postedOn, video.plays, video.likes, video.comments, video.shares, video.collects, video.downloads, video.durationS, video.aiLabel, video.createdByAi, video.aiSource, video.hasShopAnchor, video.onScreenText, video.caption, video.hashtags, video.mentions, video.captionTopics, video.subject, video.framing, video.setting],
+    );
+  }
+  const summary = summarize(videos, label);
+  await pool.query(
+    `INSERT INTO creator_page_profiles (
+      creator_id, videos_seen, pinned_skipped, face_videos, product_only_videos, ai_labeled, shop_anchors, slideshows,
+      min_plays, median_plays, max_plays, std_plays, engagement, comment_rate, share_rate, newest_post_on,
+      age_band, ethnicity, gender_presentation, language, role, commercial, catalog, category, subcategories, tags,
+      caption_topics, caption_hashtags, keywords, looks_score, face_features, appearance, account_kind, model, pulled_at, labeled_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,NOW(),NOW())
+    ON CONFLICT (creator_id) DO UPDATE SET
+      videos_seen = EXCLUDED.videos_seen, pinned_skipped = EXCLUDED.pinned_skipped, face_videos = EXCLUDED.face_videos,
+      product_only_videos = EXCLUDED.product_only_videos, ai_labeled = EXCLUDED.ai_labeled, shop_anchors = EXCLUDED.shop_anchors,
+      slideshows = EXCLUDED.slideshows, min_plays = EXCLUDED.min_plays, median_plays = EXCLUDED.median_plays, max_plays = EXCLUDED.max_plays,
+      std_plays = EXCLUDED.std_plays, engagement = EXCLUDED.engagement, comment_rate = EXCLUDED.comment_rate, share_rate = EXCLUDED.share_rate,
+      newest_post_on = EXCLUDED.newest_post_on, age_band = EXCLUDED.age_band, ethnicity = EXCLUDED.ethnicity,
+      gender_presentation = EXCLUDED.gender_presentation, language = EXCLUDED.language, role = EXCLUDED.role, commercial = EXCLUDED.commercial,
+      catalog = EXCLUDED.catalog, category = EXCLUDED.category, subcategories = EXCLUDED.subcategories, tags = EXCLUDED.tags,
+      caption_topics = EXCLUDED.caption_topics, caption_hashtags = EXCLUDED.caption_hashtags, keywords = EXCLUDED.keywords, looks_score = EXCLUDED.looks_score,
+      face_features = EXCLUDED.face_features, appearance = EXCLUDED.appearance, account_kind = EXCLUDED.account_kind,
+      model = EXCLUDED.model, pulled_at = NOW(), labeled_at = NOW()`,
+    [creatorId, summary.videosSeen, summary.pinnedSkipped, summary.faceVideos, summary.productOnlyVideos, summary.aiLabeled, summary.shopAnchors, summary.slideshows, summary.minPlays, summary.medianPlays, summary.maxPlays, summary.stdPlays, summary.engagement, summary.commentRate, summary.shareRate, summary.newestPostOn, summary.ageBand, summary.ethnicity, summary.genderPresentation, summary.language, summary.role, summary.commercial, summary.catalog, summary.category, summary.subcategories, summary.tags, summary.captionTopics, summary.captionHashtags, summary.keywords, summary.looksScore, summary.faceFeatures, summary.appearance, summary.accountKind, summary.model],
+  );
+}
+
+async function fetchUserPosts(username: string) {
+  const key = process.env.TIKHUB_API_KEY;
+  if (!key) throw new Error("TIKHUB_API_KEY is unset.");
+  const attempts: { path: string; params: Record<string, string> }[] = [
+    { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos", params: { unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
+    { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v2", params: { unique_id: username, count: "20", max_cursor: "0" } },
+  ];
+  let lastReason = "TikHub returned no videos.";
+  for (const attempt of attempts) {
+    const videos = await readPostPage(key, attempt.path, attempt.params);
+    if (videos.rows.length) return videos.rows;
+    lastReason = videos.reason;
+  }
+  const secUid = await secUidOf(username, key);
+  if (secUid) {
+    const videos = await readPostPage(key, "/api/v1/tiktok/web/fetch_user_post", { secUid, cursor: "0", count: "20" });
+    if (videos.rows.length) return videos.rows;
+    lastReason = videos.reason;
+  }
+  throw new Error(lastReason);
+}
+
+async function readPostPage(key: string, path: string, params: Record<string, string>) {
+  let reason = "TikHub returned no videos.";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const payload = await withRetry("TikHub", async () => {
+      const response = await fetch(`https://api.tikhub.io${path}?${new URLSearchParams(params)}`, {
+        headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+        signal: AbortSignal.timeout(30000),
+      });
+      const body = await readJson(response) as { data?: Record<string, unknown>; message?: string };
+      if (!response.ok) throw Object.assign(new Error(body.message || `TikHub ${response.status}`), { status: response.status });
+      const status = Number(body.data?.status_code ?? body.data?.statusCode ?? 0);
+      if (status) throw Object.assign(new Error(String(body.data?.status_msg || `TikHub status ${status}`)), { status: 502 });
+      return body;
+    });
+    const raw = (Array.isArray(payload.data?.aweme_list) ? payload.data.aweme_list : Array.isArray(payload.data?.itemList) ? payload.data.itemList : []) as Record<string, unknown>[];
+    const rows = raw.map((video, index) => readVideo(asAppVideo(video), index)).filter((video) => video.videoId);
+    if (rows.length) return { rows, reason };
+    const reasons = payload.data?.filter_reasons && typeof payload.data.filter_reasons === "object"
+      ? [...new Set(Object.values(payload.data.filter_reasons as Record<string, unknown>).filter((value): value is string => typeof value === "string" && value.length > 0))]
+      : [];
+    reason = reasons.length ? `TikHub returned no videos (${reasons.join(", ")}).` : "TikHub returned no videos.";
+    if (reasons.includes("nil_core_data")) break;
+  }
+  return { rows: [] as ReturnType<typeof readVideo>[], reason };
+}
+
+async function secUidOf(username: string, key: string) {
+  const stored = await pool.query<{ sec_uid: string | null }>(`SELECT sec_uid FROM tiktok_accounts WHERE username = $1`, [username]);
+  if (stored.rows[0]?.sec_uid) return stored.rows[0].sec_uid;
+  const payload = await withRetry("TikHub", async () => {
+    const response = await fetch(`https://api.tikhub.io/api/v1/tiktok/app/v3/handler_user_profile?${new URLSearchParams({ unique_id: username })}`, {
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(30000),
+    });
+    const body = await readJson(response) as { data?: { user?: { sec_uid?: string } }; message?: string };
+    if (!response.ok) throw Object.assign(new Error(body.message || `TikHub ${response.status}`), { status: response.status });
+    return body;
+  });
+  return payload.data?.user?.sec_uid || "";
+}
+
+function asAppVideo(video: Record<string, unknown>) {
+  if (video.aweme_id) return video;
+  const stats = (video.stats ?? video.statsV2 ?? {}) as Record<string, unknown>;
+  const shot = (video.video ?? {}) as Record<string, unknown>;
+  const cover = typeof shot.cover === "string" ? shot.cover : "";
+  const origin = typeof shot.originCover === "string" ? shot.originCover : "";
+  const duration = Number(shot.duration || 0);
+  return {
+    ...video,
+    aweme_id: video.id,
+    create_time: video.createTime,
+    is_top: Boolean(video.isPinnedItem),
+    statistics: {
+      play_count: stats.playCount,
+      digg_count: stats.diggCount,
+      comment_count: stats.commentCount,
+      share_count: stats.shareCount,
+      collect_count: stats.collectCount,
+      download_count: stats.downloadCount,
+    },
+    video: {
+      duration: duration > 1000 ? duration : duration * 1000,
+      cover: { url_list: cover ? [cover] : [] },
+      origin_cover: { url_list: origin ? [origin] : [] },
+    },
+  };
+}
+
+function readVideo(video: Record<string, unknown>, pageIndex: number) {
+  const stats = (video.statistics ?? {}) as Record<string, unknown>;
+  const info = (video.aigc_info ?? {}) as Record<string, unknown>;
+  const c2pa = (video.c2pa_info ?? {}) as Record<string, unknown>;
+  const created = Number(video.create_time || 0);
+  const whole = (value: unknown) => (Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0);
+  const caption = String(video.desc || "").replace(/\s+/g, " ").trim().slice(0, 400);
+  return {
+    videoId: String(video.aweme_id || ""),
+    pinned: Boolean(video.is_top),
+    pageIndex,
+    postedOn: created ? new Date(created * 1000).toISOString().slice(0, 10) : null,
+    plays: whole(stats.play_count),
+    likes: whole(stats.digg_count),
+    comments: whole(stats.comment_count),
+    shares: whole(stats.share_count),
+    collects: whole(stats.collect_count),
+    downloads: whole(stats.download_count),
+    durationS: whole(Number((video.video as { duration?: number } | undefined)?.duration || 0) / 1000),
+    aiLabel: whole(info.aigc_label_type),
+    createdByAi: Boolean(info.created_by_ai),
+    aiSource: String(c2pa.aigc_src || c2pa.first_aigc_src || ""),
+    hasShopAnchor: Array.isArray(video.anchors) && video.anchors.length > 0,
+    onScreenText: false,
+    caption,
+    cover: coverOf(video),
+    subject: "",
+    framing: "",
+    setting: "",
+    ...parseCaption(caption),
+  };
+}
+
+function coverOf(video: Record<string, unknown>) {
+  const images = ((video.image_post_info as { images?: { display_image?: { url_list?: string[] } }[] } | undefined)?.images) ?? [];
+  const shot = video.video as { cover?: { url_list?: string[] }; origin_cover?: { url_list?: string[] } } | undefined;
+  return images[0]?.display_image?.url_list?.at(-1) || shot?.cover?.url_list?.at(-1) || shot?.origin_cover?.url_list?.at(-1) || "";
+}
+
+function median(nums: number[]) {
+  if (!nums.length) return 0;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+function std(nums: number[]) {
+  if (!nums.length) return 0;
+  const mean = nums.reduce((s, n) => s + n, 0) / nums.length;
+  return Math.round(Math.sqrt(nums.reduce((s, n) => s + (n - mean) ** 2, 0) / nums.length));
+}
+
+type PageVideo = ReturnType<typeof readVideo>;
+type LabelJudgment = {
+  videos: { video_id?: string; subject?: string; framing?: string; setting?: string; on_screen_text?: boolean }[];
+  age_band?: string;
+  ethnicity?: string;
+  gender_presentation?: string;
+  language?: string;
+  role?: string;
+  commercial?: string;
+  catalog?: string;
+  category?: string;
+  subcategories?: string[];
+  tags?: string[];
+  keywords?: string[];
+  looks_score?: number | null;
+  face_features?: string[];
+  appearance?: string[];
+  account_kind?: string;
+  model: string;
+};
+
+async function labelCreator(open: PageVideo[], all: { pinned: boolean }[]) {
+  if (!all.length) throw new Error("TikHub returned no videos.");
+  if (!open.length && all.length) {
+    return { videos: [], category: "other", account_kind: "person", role: "unclear", commercial: "organic", catalog: "none", tags: [], subcategories: [], model: "" };
+  }
+  const shown = open.slice(0, 10);
+  const withCover: string[] = [];
+  const prompt = `These are unpinned recent TikTok posts, in order. Cover images follow for the first videos that have one.
+Judge only the words and those covers. Leave age, ethnicity, and gender as unknown when no face is visible.
+Return only JSON:
+{"videos":[{"video_id":"","subject":"face|hands|back|none","framing":"product|person|mixed|deal_page","setting":"home|store|studio|outdoor|unknown","on_screen_text":false}],
+"age_band":"teen|20s|30s|40s_plus|unknown","ethnicity":"east_asian|south_asian|southeast_asian|black|white|latino|middle_eastern|mixed|unknown","gender_presentation":"woman|man|mixed|unknown","language":"","role":"founder|affiliate|wearer|unclear","commercial":"organic|soft|hard","catalog":"single|many|none","category":"beauty|apparel|home|food|toy|fitness|kids|pet|health|other","subcategories":[],"tags":[],"keywords":[],"looks_score":null,"face_features":[],"appearance":[],"account_kind":"person|faceless|synthetic|mixed"}
+keywords are searchable words taken from the captions and covers, including product, life-stage, and topic words such as maternity, pregnancy, toddler, skincare. Keep the creator's own words.
+category is the single main shelf. subcategories are the product types, from: skincare, makeup, hair, fragrance, nails, outfit, shoes, jewelry, furniture, kitchen, decor, supplement, snack, electronics, baby, cleaning.
+tags are the detailed things visible in the covers: face, hands, product, packaging, text-overlay, price, coupon, outfit, unboxing, mirror, talking, flat-lay, before-after, slideshow, deal-page, in-store, faith, chatgpt, founder, ugc-style, hard-sell, close-up, full-body, voiceover-text. Use every tag that is actually visible.
+looks_score is how castable the face is against a typical TikTok Shop affiliate, not against celebrities. 3 is a normal presentable creator. Most people are 2 or 3. Use 4 only when the face itself is a reason to cast them. Use 5 rarely. Use 1 when the face is incidental, awkward, or unflattering. Use null when no face is visible.
+face_features, only from a visible face: round, oval, angular, soft, defined-jaw, full-lips, monolid, double-eyelid, freckles, beard, glasses, makeup.
+appearance, only from what is visible: long-hair, short-hair, curly, blonde, dark-hair, styled, bare-face, glam, casual, polished.
+account_kind is person when a real person is the subject, faceless when the page is products, screenshots, or hands with no person, synthetic when the face or scene looks generated, mixed when a real person and faceless or synthetic posts both appear.
+${JSON.stringify(shown.map((video) => ({ video_id: video.videoId, caption: video.caption, duration_s: video.durationS, plays: video.plays, likes: video.likes, ai_label: video.aiLabel, ai_source: video.aiSource })))}`;
+  const content: ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] = [{ type: "text", text: prompt }];
+  for (const video of shown) {
+    if (withCover.length >= 3) break;
+    if (!video.cover) continue;
+    const image = await fetch(video.cover, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (!image?.ok) continue;
+    const buf = Buffer.from(await image.arrayBuffer());
+    const mime = mimeOf(buf);
+    if (!mime || buf.length < 800 || buf.length > 1_500_000) continue;
+    withCover.push(video.videoId);
+    content.push({ type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } });
+  }
+  if (!process.env.OPENROUTER_API_KEY) throw new Error("Set OPENROUTER_API_KEY or GEMINI_API_KEY.");
+  try {
+    return await askLabel(content);
+  } catch (err) {
+    if (content.length === 1) throw err;
+    return askLabel([content[0]]);
+  }
+}
+
+async function askLabel(content: ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[]) {
+  return withRetry("OpenRouter", async () => {
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "google/gemma-3-27b-it", temperature: 0, max_tokens: 2000, response_format: { type: "json_object" }, messages: [{ role: "user", content }] }),
+      signal: AbortSignal.timeout(45000),
+    });
+    const body = await readJson(response) as { choices?: { message?: { content?: string } }[]; error?: { message?: string; metadata?: { raw?: string; provider_name?: string } } };
+    if (!response.ok) throw Object.assign(new Error(openRouterMessage(body, response.status)), { status: response.status });
+    return readLabel(body.choices?.[0]?.message?.content || "", "google/gemma-3-27b-it");
+  });
+}
+
+function readLabel(raw: string, model: string): LabelJudgment {
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  let parsed: LabelJudgment;
+  try {
+    parsed = JSON.parse(start >= 0 && end > start ? raw.slice(start, end + 1) : "{}") as LabelJudgment;
+  } catch {
+    throw new Error("OpenRouter returned invalid JSON.");
+  }
+  return { ...parsed, videos: Array.isArray(parsed.videos) ? parsed.videos : [], model };
+}
+
+function applyVideoJudgment(videos: PageVideo[], judged: LabelJudgment["videos"]) {
+  const byId = new Map(judged.map((video) => [String(video.video_id || ""), video]));
+  for (const video of videos) {
+    if (video.pinned) continue;
+    const row = byId.get(video.videoId) || {};
+    video.subject = oneOf(row.subject, SUBJECTS, video.durationS === 0 && !video.caption ? "none" : "");
+    video.framing = oneOf(row.framing, FRAMINGS, "");
+    video.setting = oneOf(row.setting, SETTINGS, "");
+    video.onScreenText = Boolean(row.on_screen_text);
+  }
+}
+
+function summarize(videos: PageVideo[], judgment: LabelJudgment) {
+  const open = videos.filter((video) => !video.pinned);
+  const faceVideos = open.filter((video) => video.subject === "face").length;
+  const faceSeen = faceVideos > 0;
+  const plays = open.map((video) => video.plays);
+  const playTotal = plays.reduce((sum, value) => sum + value, 0);
+  const rate = (count: number) => (playTotal > 0 ? Math.round((count / playTotal) * 10000) / 100 : 0);
+  const dates = open.map((video) => video.postedOn).filter((value): value is string => Boolean(value)).sort((a, b) => b.localeCompare(a));
+  const hashtagCount = new Map<string, number>();
+  for (const video of open) for (const tag of video.hashtags) hashtagCount.set(tag, (hashtagCount.get(tag) || 0) + 1);
+  const tiktokAi = open.filter((video) => video.aiLabel > 0).length;
+  return {
+    videosSeen: open.length,
+    pinnedSkipped: videos.length - open.length,
+    faceVideos,
+    productOnlyVideos: open.filter((video) => video.framing === "product" || video.framing === "deal_page" || video.subject === "none").length,
+    aiLabeled: open.filter((video) => video.aiLabel > 0 || video.createdByAi).length,
+    shopAnchors: open.filter((video) => video.hasShopAnchor).length,
+    slideshows: open.filter((video) => video.durationS === 0).length,
+    minPlays: plays.length ? Math.min(...plays) : 0,
+    medianPlays: median(plays),
+    maxPlays: plays.length ? Math.max(...plays) : 0,
+    stdPlays: std(plays),
+    engagement: rate(open.reduce((sum, video) => sum + video.likes, 0)),
+    commentRate: rate(open.reduce((sum, video) => sum + video.comments, 0)),
+    shareRate: rate(open.reduce((sum, video) => sum + video.shares, 0)),
+    newestPostOn: dates[0] || null,
+    ageBand: faceSeen ? oneOf(judgment.age_band, AGES, "unknown") : "",
+    ethnicity: faceSeen ? String(judgment.ethnicity || "unknown").slice(0, 40) : "",
+    genderPresentation: faceSeen ? oneOf(judgment.gender_presentation, GENDERS, "unknown") : "",
+    language: String(judgment.language || "").slice(0, 40),
+    role: oneOf(judgment.role, ROLES, "unclear"),
+    commercial: oneOf(judgment.commercial, COMMERCIALS, "organic"),
+    catalog: oneOf(judgment.catalog, CATALOGS, "none"),
+    category: oneOf(judgment.category, CATEGORIES, "other"),
+    subcategories: wordList(judgment.subcategories, SUBCATEGORIES, 4),
+    tags: wordList(judgment.tags, TAGS, 12),
+    captionTopics: [...new Set(open.flatMap((video) => video.captionTopics))],
+    captionHashtags: [...hashtagCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12).map(([tag]) => tag),
+    keywords: keywordBag([
+      judgment.category, judgment.role, judgment.commercial, judgment.catalog, judgment.language,
+      ...wordList(judgment.subcategories, SUBCATEGORIES, 4),
+      ...wordList(judgment.tags, TAGS, 12),
+      ...freeWords(judgment.keywords, 40),
+      ...open.flatMap((video) => [...video.captionTopics, ...video.hashtags, ...video.words, video.subject, video.framing, video.setting]),
+    ]),
+    looksScore: faceSeen ? looksScore(judgment.looks_score) : null,
+    faceFeatures: faceSeen ? wordList(judgment.face_features, FACE_FEATURES, 6) : [],
+    appearance: faceSeen ? wordList(judgment.appearance, APPEARANCE, 6) : [],
+    accountKind: tiktokAi * 2 >= open.length && open.length > 0 ? "synthetic" : !faceSeen ? "faceless" : oneOf(judgment.account_kind, ACCOUNT_KINDS, "person"),
+    model: judgment.model,
+  };
+}
+
+function oneOf(value: unknown, allowed: Set<string>, fallback: string) {
+  const text = String(value || "").trim();
+  return allowed.has(text) ? text : fallback;
+}
+
+function wordList(values: unknown, allowed: Set<string>, limit: number) {
+  const seen = new Set<string>();
+  for (const value of Array.isArray(values) ? values : []) {
+    const text = String(value || "").trim().toLowerCase().replace(/_/g, "-").replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+    if (!text || text.length > 32 || !allowed.has(text)) continue;
+    seen.add(text);
+    if (seen.size >= limit) break;
+  }
+  return [...seen];
+}
+
+function looksScore(value: unknown) {
+  const score = Number(value);
+  if (!Number.isInteger(score) || score < 1 || score > 5) return null;
+  return score;
+}
+
+function freeWords(values: unknown, limit: number) {
+  const seen = new Set<string>();
+  for (const value of Array.isArray(values) ? values : []) {
+    const text = String(value || "").trim().toLowerCase().replace(/_/g, "-").replace(/\s+/g, "-").replace(/[^\p{L}\p{N}-]/gu, "");
+    if (!text || text.length < 3 || text.length > 32 || STOP_WORDS.has(text)) continue;
+    seen.add(text);
+    if (seen.size >= limit) break;
+  }
+  return [...seen];
+}
+
+function keywordBag(values: unknown[]) {
+  return freeWords(values, 80);
+}
+
+function mimeOf(buf: Buffer) {
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "image/png";
+  if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  return "";
+}
+
+function openRouterMessage(body: { error?: { message?: string; metadata?: { raw?: string; provider_name?: string } } }, status: number) {
+  const raw = typeof body.error?.metadata?.raw === "string" ? body.error.metadata.raw.replace(/\s+/g, " ").trim() : "";
+  return [body.error?.message || `OpenRouter ${status}`, body.error?.metadata?.provider_name, raw].filter(Boolean).join(" · ").slice(0, 280);
+}
+
+async function readJson(response: Response) {
+  const text = await response.text();
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw Object.assign(new Error(`${response.status}: ${text.replace(/\s+/g, " ").trim().slice(0, 180) || "empty response"}`), { status: response.status });
+  }
+}
+
+async function withRetry<T>(label: string, work: () => Promise<T>) {
+  let last: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      return await work();
+    } catch (err) {
+      last = err;
+      if (attempt === 3 || !retryable(err)) break;
+      await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** attempt));
+    }
+  }
+  const message = last instanceof Error ? last.message : String(last);
+  throw new Error(`${label}: ${message}`);
+}
+
+function retryable(err: unknown) {
+  const status = typeof err === "object" && err && "status" in err ? Number((err as { status?: number }).status) : 0;
+  const message = err instanceof Error ? err.message : String(err);
+  return status === 408 || status === 409 || status === 429 || status >= 500 || /provider returned error|timeout|temporar|overloaded|rate limit|invalid JSON|empty response|fetch failed|aborted/i.test(message);
+}

@@ -1,14 +1,13 @@
 import "server-only";
 import { env } from "../env";
-import { hmacBase64, safeEqual } from "../crypto";
 import { shopifyGraphql } from "./client";
+import { verifyShopifyWebhook } from "./apps";
 
 /** Topics Kaviar subscribes to after install. Compliance topics are set in the app config (Dev Dashboard), not here. */
 export const WEBHOOK_TOPICS = ["ORDERS_CREATE", "ORDERS_UPDATED", "PRODUCTS_UPDATE", "APP_UNINSTALLED"] as const;
 
 export function verifyWebhook(rawBody: string, hmacHeader: string | null): boolean {
-  if (!hmacHeader) return false;
-  return safeEqual(hmacBase64(env.shopify().apiSecret, rawBody), hmacHeader);
+  return verifyShopifyWebhook(rawBody, hmacHeader);
 }
 
 const CREATE = `mutation Sub($topic: WebhookSubscriptionTopic!, $uri: String!) {

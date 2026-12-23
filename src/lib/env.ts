@@ -47,6 +47,22 @@ export const env = {
       .filter(Boolean),
     backfillDays: Number(read("SHOPIFY_BACKFILL_DAYS") ?? 365),
   }),
+  /** Second Shopify app for The Raume. Raume connect stays off until these keys are set. */
+  shopifyTheraume: () => {
+    const apiKey = read("SHOPIFY_THERAUME_API_KEY");
+    const apiSecret = read("SHOPIFY_THERAUME_API_SECRET");
+    if (!apiKey || !apiSecret) return null;
+    return {
+      apiKey,
+      apiSecret,
+      apiVersion: read("SHOPIFY_API_VERSION") ?? "2026-10",
+      scopes: (read("SHOPIFY_THERAUME_SCOPES") ?? "read_orders,read_products,read_inventory,read_customers")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      backfillDays: Number(read("SHOPIFY_BACKFILL_DAYS") ?? 365),
+    };
+  },
   meta: () => ({
     appId: need("META_APP_ID"),
     appSecret: need("META_APP_SECRET"),
@@ -56,12 +72,12 @@ export const env = {
     configId: read("META_CONFIG_ID"),
     backfillDays: Number(read("META_BACKFILL_DAYS") ?? 90),
   }),
-  shopifyConfigured: () => Boolean(read("SHOPIFY_API_KEY") && read("SHOPIFY_API_SECRET")),
+  shopifyConfigured: () => Boolean((read("SHOPIFY_API_KEY") && read("SHOPIFY_API_SECRET")) || (read("SHOPIFY_THERAUME_API_KEY") && read("SHOPIFY_THERAUME_API_SECRET"))),
   tiktokShop: () => ({
     appKey: need("TIKTOK_SHOP_APP_KEY"),
     appSecret: need("TIKTOK_SHOP_APP_SECRET"),
     serviceId: need("TIKTOK_SHOP_SERVICE_ID"),
-    redirectUri: read("TIKTOK_SHOP_OAUTH_REDIRECT_URI") ?? `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/tiktok/shop/callback`,
+    redirectUri: read("TIKTOK_SHOP_OAUTH_REDIRECT_URI") ?? `${(read("APP_URL") ?? "http://localhost:3000").replace(/\/$/, "")}/api/integrations/commerce/tiktok-shop/callback`,
   }),
   tiktokShopConfigured: () => Boolean(read("TIKTOK_SHOP_APP_KEY") && read("TIKTOK_SHOP_APP_SECRET") && read("TIKTOK_SHOP_SERVICE_ID")),
   /** Login with Amazon for the Selling Partner app. The redirect URI is the Allowed Return URL registered on that app. */
@@ -83,6 +99,14 @@ export const env = {
   aiConfigured: () => Boolean(read("ANTHROPIC_API_KEY")),
   /** Hermes process. Unset means a tick is recorded as skipped and the TypeScript draft loop is not used instead. */
   ascentServiceUrl: () => (read("ASCENT_SERVICE_URL") ?? "").replace(/\/$/, ""),
+  /** TikTok crawl control. Local default is applied in graph/control.ts when this is unset. */
+  graphControlUrl: () => (read("GRAPH_CONTROL_URL") ?? "").replace(/\/$/, ""),
+  /** Same secret graph-control uses as GRAPH_CONTROL_TOKEN. Empty locally, where the crawl page has no password. */
+  graphControlToken: () => read("GRAPH_CONTROL_TOKEN") ?? "",
+  /** Retailer crawl control. Local default is applied in retail/control.ts when this is unset. */
+  retailControlUrl: () => (read("RETAIL_CONTROL_URL") ?? "").replace(/\/$/, ""),
+  /** Same secret retail crawl control uses as RETAIL_CONTROL_TOKEN. Empty locally. */
+  retailControlToken: () => read("RETAIL_CONTROL_TOKEN") ?? "",
   /** Shared with packages/agent-service. The internal routes refuse a call that does not carry it. */
   kayInternalToken: () => read("KAY_INTERNAL_TOKEN") ?? "",
   // Higgsfield Cloud API key: "<key id>:<key secret>" (or the two halves in HIGGSFIELD_API_KEY_ID / _SECRET).

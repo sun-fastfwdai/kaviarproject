@@ -23,4 +23,4 @@ if (process.env.NODE_ENV !== "production") g.__kaviarPool = pool;
 
 export const db = drizzle(pool, { schema });
 export type DB = typeof db;
-export { schema };
+export { pool, schema };

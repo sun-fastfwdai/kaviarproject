@@ -9,6 +9,7 @@ import type { Applicant } from "@/lib/creators/kay";
 import { assignBriefAction, assignPoolCampaignAction, launchCampaignAction, searchPoolAction } from "../../actions";
 import { BriefForm } from "../brief-form";
 import { CampaignSetup } from "../setup";
+import { CampaignForecastRange } from "../forecast-range";
 import { CampaignAgreements } from "../agreements";
 import { maskEmail, type AgreementSigner, type CampaignAgreement } from "@/lib/creators/types";
 import { CampaignFunnel, type StageKey } from "../funnel";
@@ -79,6 +80,14 @@ export function CampaignBoard(p: {
   const ready = planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone && firstEmailDone;
   const launched = p.status === "live" || p.status === "complete";
   const tabs: [CampaignTab, string][] = launched ? LIVE_TABS : TABS;
+  const budgetN = Number(p.budget.replace(/[^0-9.]/g, "")) || 0;
+  const forecastGoal = p.goal === "views" || p.goal === "gmv" || p.goal === "profit" ? p.goal : "videos";
+  const budgetBuys = budgetN > 0 ? (
+    <div className="card col g12" style={{ padding: 16, maxWidth: 720 }}>
+      <span className="sm w5">What this budget buys</span>
+      <CampaignForecastRange slug={p.slug} goal={forecastGoal} budget={budgetN} weeks={p.weeks} offer={p.offer} product={p.product ?? ""} />
+    </div>
+  ) : null;
   return (
     <div className="row" style={{ flex: 1, minHeight: 0, alignItems: "stretch" }}>
       <div className="scroll" style={{ padding: "22px 24px 48px" }}>
@@ -130,9 +139,12 @@ export function CampaignBoard(p: {
           </div>
         )}
 
+        {p.tab === "overview" && budgetBuys}
+
         {p.tab === "people" && (
           <div className="col g16">
             {!launched && <CampaignSetup slug={p.slug} id={p.id} chosen={p.form?.products ?? []} name={p.title} goal={p.goal} budget={Number(p.budget.replace(/[^0-9.]/g, "")) || null} weeks={p.weeks} offer={p.offer} fee={p.fee} live={p.status === "live"} />}
+            {launched && budgetBuys}
             <div className="col g8" style={{ maxWidth: 720 }}>
               <div className="col g4">
                 <span className="sm w5">{launched ? "Creators" : "Creator list"}</span>

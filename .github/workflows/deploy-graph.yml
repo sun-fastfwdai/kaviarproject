@@ -1,0 +1,110 @@
+name: Deploy graph-control
+
+# The TikTok crawl control service (packages/agent-service/Dockerfile.graph).
+# graph-control exists only in Railway env "production", so only main deploys.
+# The crawl writes columns that ship with Drizzle migrations, so this waits for
+# the same commit's CI `migrate` job before uploading.
+#
+# A deploy restarts the container and ends any crawl session in progress; the
+# next session resumes the in-progress seed from its stored cursor.
+#
+# Required repo secret:
+#   RAILWAY_API_TOKEN_PRODUCTION   Railway token for production
+#   RAILWAY_PROJECT_ID             Kaviar Railway project
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/agent-service/**
+      - drizzle/**
+      - .github/workflows/deploy-graph.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-graph
+  cancel-in-progress: false
+
+env:
+  RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for this commit's migrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=""
+          for _ in $(seq 1 60); do
+            run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --event push --json databaseId -q '.[0].databaseId // empty')
+            [ -n "$run" ] && break
+            sleep 10
+          done
+          test -n "$run" || { echo "No CI push run for $GITHUB_SHA"; exit 1; }
+          for _ in $(seq 1 90); do
+            conclusion=$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json jobs \
+              -q '.jobs[] | select(.name == "migrate") | .conclusion')
+            case "$conclusion" in
+              success) echo "migrate succeeded in CI run $run"; exit 0 ;;
+              "") sleep 10 ;;
+              *) echo "migrate finished as $conclusion in CI run $run"; exit 1 ;;
+            esac
+          done
+          echo "migrate did not finish within 15 minutes"
+          exit 1
+
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli@latest
+
+      - name: Use the graph railway.toml as the build config
+        run: |
+          set -euo pipefail
+          sed '/^dockerfilePath/a watchPatterns = ["**"]' packages/agent-service/railway.graph.toml > railway.toml
+          grep -q '^watchPatterns = \["\*\*"\]' railway.toml
+          grep -q 'Dockerfile.graph' railway.toml
+
+      - name: Deploy
+        env:
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN_PRODUCTION }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$RAILWAY_API_TOKEN" || { echo "RAILWAY_API_TOKEN_PRODUCTION is empty"; exit 1; }
+          test -n "$RAILWAY_PROJECT_ID" || { echo "RAILWAY_PROJECT_ID is empty"; exit 1; }
+          export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
+          # Production picks seeds with the LLM when an OpenAI key is present.
+          # Without the key the service keeps the score picker.
+          if [ -n "${OPENAI_API_KEY:-}" ]; then
+            picker=llm
+          else
+            picker=score
+          fi
+          for kv in "GRAPH_PICKER=$picker" "GRAPH_LLM_MODEL=gpt-4o-mini"; do
+            printf '%s' "${kv#*=}" | railway variable set "${kv%%=*}" --stdin \
+              -s graph-control \
+              -e production \
+              --skip-deploys
+          done
+          railway scale \
+            -p "$RAILWAY_PROJECT_ID" \
+            -s graph-control \
+            -e production \
+            us-west2=1 europe-west4-drams3a=0
+          date -u +%Y-%m-%dT%H:%M:%SZ > packages/agent-service/.deploy-stamp
+          railway up \
+            --ci \
+            --project "$RAILWAY_PROJECT_ID" \
+            --service graph-control \
+            --environment production \
+            --message "deploy ${{ github.sha }} from GitHub Actions"

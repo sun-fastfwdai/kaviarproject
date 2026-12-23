@@ -37,6 +37,8 @@ export async function WorkspaceSide() {
         <div className="nav-h">Workspace</div>
         {!member.brands && <NavLink href="/leads" icon={<Icon name="receipt" />} label="Leads" count={leads || undefined} />}
         {!member.brands && <NavLink href="/mail" icon={<Icon name="mail" />} label="Mail" />}
+        {!member.brands && <NavLink href="/crawl" icon={<Icon name="activity" />} label="Creators" />}
+        {!member.brands && <NavLink href="/retailers" icon={<Icon name="store" />} label="Retailers" />}
         <NavLink href="/team" icon={<Icon name="users" />} label={member.brands ? "Account" : "Team"} />
       </nav>
       <MemberFoot member={member} />

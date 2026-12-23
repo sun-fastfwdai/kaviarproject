@@ -3,7 +3,8 @@ import { eq, and } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { canSee, getMember } from "@/lib/auth";
 import { env } from "@/lib/env";
-import { authorizeUrl, normalizeShop, verifyQueryHmac } from "@/lib/shopify/oauth";
+import { authorizeUrl, normalizeShop } from "@/lib/shopify/oauth";
+import { scopesAllowed, shopifyAppFor, shopifyReadyFor, verifyShopifyQueryHmac } from "@/lib/shopify/apps";
 import { resolveShopDomain } from "@/lib/shopify/resolve";
 import { startOAuth } from "@/lib/oauth-state";
 import { WRITE_SCOPE } from "@/lib/seo/apply";
@@ -28,7 +29,8 @@ export async function GET(req: NextRequest) {
   // Shopify's own install requests always send x.myshopify.com; people may type the store's real domain.
   const shop = q.has("hmac") ? normalizeShop(q.get("shop")) : await resolveShopDomain(q.get("shop"));
   if (!shop) return back(q.get("shop")?.includes(".") && !q.get("shop")?.includes("myshopify") ? "shop_lookup" : "shop");
-  if (q.has("hmac") && !verifyQueryHmac(q, env.shopify().apiSecret)) return back("hmac");
+  if (q.has("hmac") && !verifyShopifyQueryHmac(q)) return back("hmac");
+  if (!shopifyReadyFor({ shop, slug })) return NextResponse.json({ error: "Shopify app keys are not configured" }, { status: 500 });
 
   let brandId: string | null = null;
   if (slug) {
@@ -48,6 +50,7 @@ export async function GET(req: NextRequest) {
     const [had] = await db.select({ scopes: schema.connections.scopes }).from(schema.connections).where(and(eq(schema.connections.brandId, brandId), eq(schema.connections.provider, "shopify"))).limit(1);
     for (const sc of [WRITE_SCOPE, STOCK_SCOPE, REPORTS_SCOPE]) if (had?.scopes.includes(sc)) extra.add(sc);
   }
+  const app = shopifyAppFor({ shop, slug });
   const state = await startOAuth("kv_shopify_oauth", { brandId, shop, memberId: member.id, portal, setup });
-  return NextResponse.redirect(authorizeUrl(shop, state, [...extra]));
+  return NextResponse.redirect(authorizeUrl(shop, state, scopesAllowed(app, extra), app));
 }

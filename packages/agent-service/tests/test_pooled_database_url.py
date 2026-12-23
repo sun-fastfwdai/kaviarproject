@@ -44,16 +44,8 @@ def test_config_rewrites_the_pooler_before_the_agent_connects():
     )
     assert urlparse(cfg.database_url).port == 6543
 
-    clone = Config.from_env(
-        {
-            "DATABASE_URL": "postgresql://postgres:postgres@127.0.0.1:5432/ascent",
-            "CREATOR_TEST_DB": "1",
-            "CREATOR_TEST_DATABASE_URL": (
-                "postgresql://postgres.ref:secret@aws-0-us-west-2.pooler.supabase.com:5432/postgres"
-            ),
-        }
-    )
-    assert urlparse(clone.database_url).port == 6543
+    local = Config.from_env({"DATABASE_URL": "postgresql://postgres:postgres@127.0.0.1:5432/kaviar"})
+    assert urlparse(local.database_url).port == 5432
 
 
 def test_sslrootcert_is_rewritten_to_the_ca_file_on_disk():

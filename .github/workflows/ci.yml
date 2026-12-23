@@ -89,6 +89,8 @@ jobs:
       #       a profile tool is None
       #   test_extract_brand_signals_*
       #       plugins/creator-campaign/research.py is not in this tree
+      # tests/graph is collected with the rest of tests/. Most of those cases
+      # use a fake store and do not need Postgres.
       - name: Run tests
         run: |
           uv run pytest -q \
@@ -155,3 +157,16 @@ jobs:
           DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20"
           export DATABASE_URL
           npm run db:migrate
+
+      # Same load on dev, develop, and main. Re-running updates scalar columns
+      # and inserts categories that are missing.
+      - name: Load Kalodata directory
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+          case "$DATABASE_URL" in
+            *\?*) sep='&' ;;
+            *) sep='?' ;;
+          esac
+          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" node scripts/load-kalodata-directory.mjs --yes --ci

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getBrand, getConnections, type ConnectionView } from "@/lib/queries/brands";
 import { runs } from "@/lib/queries/sync";
 import { env } from "@/lib/env";
+import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
 import { ago, daysUntil, shortDate } from "@/lib/format";
 import { Bar } from "@/components/shell/parts";
 import { Icon } from "@/components/icon";
@@ -64,8 +65,8 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
   const history = await runs(brand.id, 20);
   const err = typeof sp.error === "string" ? ERRORS[sp.error] ?? sp.error : null;
   const last = (p: string) => history.find((r) => r.provider === p && r.status === "success")?.finishedAt ?? null;
-  const shopifyReady = env.shopifyConfigured(), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
-  const scopes = shopifyReady ? env.shopify().scopes : SHOPIFY_SCOPES;
+  const shopifyReady = shopifyReadyFor({ slug, shop: conns.shopify?.externalId }), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
+  const scopes = shopifyReady ? shopifyAppFor({ slug, shop: conns.shopify?.externalId }).scopes : SHOPIFY_SCOPES;
   const live = (c: ConnectionView | null) => Boolean(c && ["connected", "sample"].includes(c.status));
   const waiting = [conns.shopify, conns.meta].filter((c) => !c || ["needs_reauth", "choose_account", "disconnected"].includes(c.status)).length;
   const accounts = (conns.meta?.details.accounts ?? []) as { id: string; name: string; currency: string; timezone_name: string; account_status: number }[];

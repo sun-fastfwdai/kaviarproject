@@ -1,0 +1,47 @@
+name: Graph retag
+
+# Backfill the crawl's target counts over data stored before they existed:
+# reclassify every TikTok account (filling is_beauty_business) and recompute
+# each page's target / target_email / new_target / us.
+#
+# Manual only, and only from main. The job works in short transactions, but it
+# still reads the whole table, so do not run it while the database is already
+# under pressure.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: graph-retag
+  cancel-in-progress: false
+
+jobs:
+  retag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/agent-service
+    env:
+      DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Require the production database URL
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "PROD_DIRECT_DATABASE_URL is empty."
+            exit 1
+          fi
+
+      - run: uv sync --extra dev --extra mcp
+
+      - name: Retag
+        run: uv run python -m ascent.graph retag
