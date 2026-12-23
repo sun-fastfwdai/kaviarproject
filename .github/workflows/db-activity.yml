@@ -71,11 +71,11 @@ jobs:
             console.log([row.pid, row.usename, row.application_name, row.state, row.wait_event_type, row.wait_event, row.age_s, row.query].join(" | "));
           }
           const vacuum = await client.query(`
-            select pid, phase, started_by, relid::regclass as rel, heap_blks_total, heap_blks_scanned, heap_blks_vacuumed
+            select pid, phase, relid::regclass as rel, heap_blks_total, heap_blks_scanned, heap_blks_vacuumed
             from pg_stat_progress_vacuum
           `);
           console.log(`vacuum ${vacuum.rowCount}`);
-          for (const row of vacuum.rows) console.log([row.pid, row.phase, row.started_by, row.rel, row.heap_blks_scanned, row.heap_blks_total, row.heap_blks_vacuumed].join(" | "));
+          for (const row of vacuum.rows) console.log([row.pid, row.phase, row.rel, row.heap_blks_scanned, row.heap_blks_total, row.heap_blks_vacuumed].join(" | "));
           const locks = await client.query(`
             select a.pid, a.state, round(extract(epoch from (now() - a.query_start))::numeric, 1) as age_s, left(a.query, 180) as query
             from pg_locks l
@@ -97,7 +97,7 @@ jobs:
             } catch (err) {
               console.log(`cancel vacuum failed: ${err instanceof Error ? err.message : err}`);
             }
-            const wraparound = vacuum.rows.some((row) => row.started_by === "autovacuum_wraparound" || String(row.rel) === "tiktok_kalodata_creators" && String(row.started_by).includes("wraparound"));
+            const wraparound = activity.rows.some((row) => String(row.query).includes("tiktok_kalodata_creators") && String(row.query).includes("wraparound"));
             if (!wraparound && vacuum.rows.some((row) => String(row.rel) === "tiktok_kalodata_creators")) {
               try {
                 await client.query("BEGIN");
