@@ -103,10 +103,11 @@ class RetailStore:
         sql = """
             INSERT INTO retailer_places (
               fsq_place_id, name, address, city, region, postcode, country, phone, website, domain,
-              fsq_email, fsq_instagram, category_ids, category_labels, segment, priority, has_website, crawl_status
+              fsq_email, fsq_instagram, category_ids, category_labels, segment, priority, has_website, crawl_status, emails
             ) VALUES (
               $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-              $11, $12, $13::text[], $14::text[], $15, $16, $17, CASE WHEN $17 THEN 'pending' ELSE 'skipped' END
+              $11, $12, $13::text[], $14::text[], $15, $16, $17, CASE WHEN $17 THEN 'pending' ELSE 'skipped' END,
+              CASE WHEN $11 IS NOT NULL AND $11 <> '' THEN ARRAY[lower($11)] ELSE '{}'::text[] END
             )
             ON CONFLICT (fsq_place_id) DO UPDATE SET
               name = EXCLUDED.name,
@@ -119,6 +120,12 @@ class RetailStore:
               domain = EXCLUDED.domain,
               fsq_email = COALESCE(EXCLUDED.fsq_email, retailer_places.fsq_email),
               fsq_instagram = COALESCE(EXCLUDED.fsq_instagram, retailer_places.fsq_instagram),
+              emails = CASE
+                WHEN cardinality(retailer_places.emails) > 0 THEN retailer_places.emails
+                WHEN COALESCE(EXCLUDED.fsq_email, retailer_places.fsq_email) IS NOT NULL
+                  THEN ARRAY[lower(COALESCE(EXCLUDED.fsq_email, retailer_places.fsq_email))]
+                ELSE retailer_places.emails
+              END,
               category_ids = EXCLUDED.category_ids,
               category_labels = EXCLUDED.category_labels,
               segment = CASE WHEN retailer_places.segment = 'beauty' THEN retailer_places.segment ELSE EXCLUDED.segment END,
