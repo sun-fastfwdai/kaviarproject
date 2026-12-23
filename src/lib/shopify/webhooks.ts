@@ -6,8 +6,8 @@ import { verifyShopifyWebhook } from "./apps";
 /** Topics Kaviar subscribes to after install. Compliance topics are set in the app config (Dev Dashboard), not here. */
 export const WEBHOOK_TOPICS = ["ORDERS_CREATE", "ORDERS_UPDATED", "PRODUCTS_UPDATE", "APP_UNINSTALLED"] as const;
 
-export function verifyWebhook(rawBody: string, hmacHeader: string | null): boolean {
-  return verifyShopifyWebhook(rawBody, hmacHeader);
+export function verifyWebhook(rawBody: string, hmacHeader: string | null, shop?: string | null): boolean {
+  return verifyShopifyWebhook(rawBody, hmacHeader, shop);
 }
 
 const CREATE = `mutation Sub($topic: WebhookSubscriptionTopic!, $uri: String!) {

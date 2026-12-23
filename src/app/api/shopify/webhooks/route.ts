@@ -14,10 +14,10 @@ const T = schema;
 export async function POST(req: NextRequest) {
   if (!env.shopifyConfigured()) return new NextResponse("shopify app not configured", { status: 503 });
   const raw = await req.text();
-  if (!verifyWebhook(raw, req.headers.get("x-shopify-hmac-sha256"))) return new NextResponse("invalid hmac", { status: 401 });
+  const shop = (req.headers.get("x-shopify-shop-domain") ?? "").toLowerCase();
+  if (!verifyWebhook(raw, req.headers.get("x-shopify-hmac-sha256"), shop)) return new NextResponse("invalid hmac", { status: 401 });
 
   const topic = (req.headers.get("x-shopify-topic") ?? "").toLowerCase();
-  const shop = (req.headers.get("x-shopify-shop-domain") ?? "").toLowerCase();
   const eventId = req.headers.get("x-shopify-event-id") ?? req.headers.get("x-shopify-webhook-id") ?? `${topic}:${Date.now()}`;
   const [conn] = await db.select().from(T.connections).where(and(eq(T.connections.provider, "shopify"), eq(T.connections.externalId, shop))).limit(1);
   const brandId = conn?.brandId ?? null;

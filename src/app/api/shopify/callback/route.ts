@@ -37,11 +37,11 @@ export async function GET(req: NextRequest) {
   const shop = normalizeShop(q.get("shop"));
   if (!st) return fail("state");
   if (!shop || shop !== st.shop) return fail("shop");
-  if (!verifyShopifyQueryHmac(q)) return fail("hmac");
+  const [brand] = st.brandId ? await db.select({ slug: schema.brands.slug }).from(schema.brands).where(eq(schema.brands.id, st.brandId)).limit(1) : [];
+  if (!verifyShopifyQueryHmac(q, { shop, slug: brand?.slug })) return fail("hmac");
   const code = q.get("code");
   if (!code) return fail("denied");
 
-  const [brand] = st.brandId ? await db.select({ slug: schema.brands.slug }).from(schema.brands).where(eq(schema.brands.id, st.brandId)).limit(1) : [];
   const app = shopifyAppFor({ shop, slug: brand?.slug });
   let tokens;
   try {

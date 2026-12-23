@@ -19,7 +19,7 @@ const THERAUME_SHOPS = new Set(["mq3fup-zp.myshopify.com", "the-raume.myshopify.
 const THERAUME_SLUGS = new Set(["raume"]);
 
 function defaultApp(): ShopifyAppCreds | null {
-  if (!env.shopifyConfigured() || !process.env.SHOPIFY_API_KEY?.trim() || !process.env.SHOPIFY_API_SECRET?.trim()) return null;
+  if (!process.env.SHOPIFY_API_KEY?.trim() || !process.env.SHOPIFY_API_SECRET?.trim()) return null;
   return { id: "default", ...env.shopify() };
 }
 
@@ -67,11 +67,19 @@ export function scopesAllowed(app: ShopifyAppCreds, extra: Iterable<string>): st
   return [...extra].filter((s) => have.has(s) || (s.startsWith("read_") && have.has(`write_${s.slice(5)}`)));
 }
 
-export function verifyShopifyQueryHmac(params: URLSearchParams): boolean {
-  return shopifyApps().some((app) => verifyQueryHmac(params, app.apiSecret));
+export function verifyShopifyQueryHmac(params: URLSearchParams, opts: { shop?: string | null; slug?: string | null } = {}): boolean {
+  try {
+    return verifyQueryHmac(params, shopifyAppFor(opts).apiSecret);
+  } catch {
+    return false;
+  }
 }
 
-export function verifyShopifyWebhook(rawBody: string, hmacHeader: string | null): boolean {
+export function verifyShopifyWebhook(rawBody: string, hmacHeader: string | null, shop?: string | null): boolean {
   if (!hmacHeader) return false;
-  return shopifyApps().some((app) => safeEqual(hmacBase64(app.apiSecret, rawBody), hmacHeader));
+  try {
+    return safeEqual(hmacBase64(shopifyAppFor({ shop }).apiSecret, rawBody), hmacHeader);
+  } catch {
+    return false;
+  }
 }

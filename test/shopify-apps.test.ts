@@ -49,10 +49,12 @@ describe("shopify apps", () => {
     const q = new URLSearchParams("code=abc&shop=mq3fup-zp.myshopify.com&state=s&timestamp=1");
     const entries = [...q.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     q.set("hmac", createHmac("sha256", "theraume-secret").update(new URLSearchParams(entries).toString()).digest("hex"));
-    expect(verifyShopifyQueryHmac(q)).toBe(true);
+    expect(verifyShopifyQueryHmac(q, { shop: "mq3fup-zp.myshopify.com" })).toBe(true);
+    expect(verifyShopifyQueryHmac(q, { shop: "v1161i-gc.myshopify.com" })).toBe(false);
     const body = "{\"id\":1}";
     const hmac = createHmac("sha256", "default-secret").update(body, "utf8").digest("base64");
-    expect(verifyShopifyWebhook(body, hmac)).toBe(true);
-    expect(verifyShopifyWebhook(body, "nope")).toBe(false);
+    expect(verifyShopifyWebhook(body, hmac, "v1161i-gc.myshopify.com")).toBe(true);
+    expect(verifyShopifyWebhook(body, hmac, "mq3fup-zp.myshopify.com")).toBe(false);
+    expect(verifyShopifyWebhook(body, "nope", "v1161i-gc.myshopify.com")).toBe(false);
   });
 });
