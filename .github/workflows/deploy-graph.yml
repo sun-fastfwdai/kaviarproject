@@ -111,11 +111,13 @@ jobs:
               -e production \
               --skip-deploys
           done
+          # Project tokens can deploy but cannot always scale. Keep going if
+          # the region pin is refused; the service can still answer.
           railway scale \
             -p "$RAILWAY_PROJECT_ID" \
             -s graph-control \
             -e production \
-            us-west2=1 europe-west4-drams3a=0
+            us-west2=1 europe-west4-drams3a=0 || echo "could not pin graph-control region"
           date -u +%Y-%m-%dT%H:%M:%SZ > packages/agent-service/.deploy-stamp
           railway up \
             --ci \
