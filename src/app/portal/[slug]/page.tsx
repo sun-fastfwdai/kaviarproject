@@ -42,6 +42,8 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
   const conns = await getConnections(brand.id);
   const shopify = conns.shopify?.status === "connected", meta = conns.meta?.status === "connected", tiktok = conns.tiktok?.status === "connected";
   // The Facebook login worked but sees several ad accounts: the brand picks its own here.
+  // A source that was connected and stopped working: the only time a brand is asked to connect it again.
+  const lost = (c: { status: string } | null) => Boolean(c) && c!.status !== "connected" && c!.status !== "choose_account";
   const adAccounts = conns.meta?.status === "choose_account" ? ((conns.meta.details as { accounts?: AdAccount[] } | null)?.accounts ?? []) : [];
   const shopifyReady = shopifyReadyFor({ slug, shop: conns.shopify?.externalId }), metaReady = env.metaConfigured(), tiktokReady = env.tiktokShopConfigured();
   const shopifyScopes = shopifyReady ? shopifyAppFor({ slug, shop: conns.shopify?.externalId }).scopes : ["read_orders", "read_all_orders", "read_products", "read_inventory", "read_customers"];
@@ -92,19 +94,19 @@ async function Today({ params, searchParams }: { params: Promise<{ slug: string 
             <span className="xs i3 num">{[shopify, meta, tiktok].filter(Boolean).length} of 3</span>
           </div>
           {([
-            ["shopify", "Shopify", shopify, shopHost ?? conns.shopify?.externalId ?? null, null,
-              <ConnectAction key="s" kind="shopify" label={shopify ? "Reconnect" : "Connect"} slug={slug} dark={!shopify} portal shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} reconnect={shopify} />],
-            ["meta", "Meta Ads", meta, meta ? conns.meta?.displayName ?? conns.meta?.externalId ?? null : null, adAccounts.length ? "Pick your ad account" : null, adAccounts.length
+            ["shopify", "Shopify", shopify, shopHost ?? conns.shopify?.externalId ?? null, lost(conns.shopify) ? "Needs reconnecting" : null, shopify ? null
+              : <ConnectAction key="s" kind="shopify" label={lost(conns.shopify) ? "Reconnect" : "Connect"} slug={slug} dark portal shop={conns.shopify?.externalId} scopes={shopifyScopes} ready={shopifyReady} reconnect={lost(conns.shopify)} />],
+            ["meta", "Meta Ads", meta, meta ? conns.meta?.displayName ?? conns.meta?.externalId ?? null : null, adAccounts.length ? "Pick your ad account" : lost(conns.meta) ? "Needs reconnecting" : null, meta ? null : adAccounts.length
               ? <ConnectAction key="pick" kind="choose" label="Choose ad account" slug={slug} dark portal ready={metaReady} accounts={adAccounts} startOpen={q.pick === "meta"} />
-              : <ConnectAction key="m" kind="meta" label={meta ? "Reconnect" : "Connect"} slug={slug} dark={!meta} portal ready={metaReady} reconnect={meta} />],
-            ["tiktok", "TikTok Shop", tiktok, tiktok ? conns.tiktok?.displayName ?? null : null, null,
-              tiktok ? null : tiktokReady ? <a key="t" className="btn sm dark" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&region=US`}>Connect</a> : <span key="t" className="xs i3">Not available yet</span>],
+              : <ConnectAction key="m" kind="meta" label={lost(conns.meta) ? "Reconnect" : "Connect"} slug={slug} dark portal ready={metaReady} reconnect={lost(conns.meta)} />],
+            ["tiktok", "TikTok Shop", tiktok, tiktok ? conns.tiktok?.displayName ?? null : null, lost(conns.tiktok) ? "Needs reconnecting" : null,
+              tiktok ? null : tiktokReady ? <a key="t" className="btn sm dark" href={`/api/tiktok/shop/install?brand=${encodeURIComponent(slug)}&region=US`}>{lost(conns.tiktok) ? "Reconnect" : "Connect"}</a> : <span key="t" className="xs i3">Not available yet</span>],
           ] as [Source, string, boolean, string | null, string | null, ReactNode][]).map(([provider, name, on, what, waiting, action]) => (
             <div key={provider} className="pt-conn">
               <SourceTile provider={provider} size={36} />
               <div className="col g2" style={{ flex: 1, minWidth: 0 }}>
                 <span className="sm w5 i1">{name}</span>
-                <span className="xs i3 pt-clip">{what ?? (on ? "Connected" : "Not connected")}</span>
+                {what || !on ? <span className="xs i3 pt-clip">{what ?? "Not connected"}</span> : null}
               </div>
               {on ? <span className="pill green"><Icon name="check-circle" size={12} />Connected</span> : waiting ? <span className="pill amber">{waiting}</span> : null}
               {action}
