@@ -388,6 +388,20 @@ export async function saveBasics(slug: string, v: { name: string; category: stri
   return {};
 }
 
+/** Marks that the brand started the retailer application from the desk. */
+export async function startDropshipApplication(slug: string): Promise<{ error?: string }> {
+  const { me, brand } = await brandFor(slug);
+  const cur = brand.portal?.dropship;
+  if (cur?.status === "approved") return { error: "This application is already approved" };
+  if (cur?.status === "submitted") return { error: "This is already in review" };
+  const drop = cur?.program === "online-retailer" ? cur : blankDropship(me.name);
+  if (!drop.applyStartedAt) await writeDropship(brand.id, { ...drop, applyStartedAt: new Date().toISOString() });
+  done(slug);
+  revalidatePath(`/portal/${slug}/online-retail`);
+  revalidatePath(`/brands/${slug}/online-retail`);
+  return {};
+}
+
 /** Online retailer, or back to a store. An approved application stays put. */
 export async function chooseDropship(slug: string, program: "online-retailer" | "store"): Promise<{ error?: string }> {
   const { me, brand } = await brandFor(slug);
@@ -475,7 +489,7 @@ export async function finishSetup(slug: string): Promise<void> {
   const { me, brand } = await brandFor(slug);
   await db.update(schema.brands).set({ portal: sql`coalesce(${schema.brands.portal}, '{}'::jsonb) || ${JSON.stringify({ onboarded: { at: new Date().toISOString(), by: me.name } })}::jsonb` }).where(eq(schema.brands.id, brand.id));
   done(slug);
-  redirect(`/portal/${slug}`);
+  redirect(brand.portal?.dropship?.program === "online-retailer" ? `/portal/${slug}/online-retail` : `/portal/${slug}`);
 }
 
 // ---------------------------------------------------------------- One product

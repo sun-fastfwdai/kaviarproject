@@ -249,8 +249,8 @@ function phaseOf(step: number) {
   return 2;
 }
 
-function ReviewStatus({ count, submittedAt }: { count: number; submittedAt?: string }) {
-  const when = submittedAt ? new Date(submittedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+export function ReviewStatus({ count, submittedAt }: { count: number; submittedAt?: string }) {
+  const when = submittedAt ? new Date(submittedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" }) : null;
   return (
     <div className="card col g16" style={{ padding: "28px 28px 24px", background: "var(--amber-bg)", borderColor: "#F1E1C4" }}>
       <div className="row g12" style={{ alignItems: "center" }}>
@@ -272,12 +272,13 @@ function ReviewStatus({ count, submittedAt }: { count: number; submittedAt?: str
   );
 }
 
-/** Online Retail opens here. Onboarding stays inside this one service: the linesheet, then the missing fields, then submit. */
-export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, products, submitted, submittedAt }: {
+/** The retailer application: profile, linesheet, missing fields, then submit. */
+export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, products, submitted, submittedAt, deskHref }: {
   slug: string; brand: string; website: string | null; profile?: DropshipProfile; logos: number;
-  products: DropshipProduct[]; submitted: boolean; submittedAt?: string;
+  products: DropshipProduct[]; submitted: boolean; submittedAt?: string; deskHref?: string;
 }) {
   const router = useRouter();
+  const home = deskHref ?? `/portal/${slug}/online-retail`;
   const [step, setStep] = useState(submitted ? 3 : products.length ? 2 : 1);
   const [sent, setSent] = useState(submitted);
   const [bringing, setBringing] = useState(false);
@@ -292,6 +293,7 @@ export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, p
       <div className="col g20" style={{ padding: "32px 32px 48px" }}>
         <div className="row between">
           <div className="row g10"><h1 className="h1">Online Retail</h1><span className="pill">{locked ? "In review by Kaviar team" : `Step ${phase + 1} of ${PHASES.length}`}</span></div>
+          <a className="btn sm" href={home}>Back to Online Retail</a>
         </div>
         <div className="col g10">
           <div className="steps">{PHASES.map((_, i) => <span key={i} className={`s ${i === phase ? "now" : done[i] ? "done" : ""}`} />)}</div>
@@ -328,7 +330,7 @@ export function OnlineRetailOnboarding({ slug, brand, website, profile, logos, p
               <button className="btn" onClick={() => setStep(0)}>Edit profile</button>
               <button className="btn" onClick={() => setStep(2)}>Edit products</button>
               <button className="btn" onClick={() => setStep(1)}>Upload another linesheet</button>
-              <button className="btn dark" disabled={busy || !products.length} onClick={() => start(async () => { const r = await submitDropship(slug); if (r.error) setErr(r.error); else { setSent(true); router.refresh(); } })}>{busy ? "Sending…" : "Submit for review"}</button>
+              <button className="btn dark" disabled={busy || !products.length} onClick={() => start(async () => { const r = await submitDropship(slug); if (r.error) setErr(r.error); else { setSent(true); router.push(home); } })}>{busy ? "Sending…" : "Submit for review"}</button>
             </div>
             {err && <div className="notice red">{err}</div>}
           </div>

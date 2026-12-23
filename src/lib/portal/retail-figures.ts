@@ -1,8 +1,9 @@
-/** Serializable online-retail figures. Every number is read from that brand's rows. */
+/** Serializable online-retail figures. Sales and orders come from that brand's rows. Retailers start from the wireframe catalog. */
 
 export type RetailerFigure = {
   id: string;
   name: string;
+  website: string | null;
   category: string | null;
   channel: "online" | "offline";
   market: string | null;

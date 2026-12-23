@@ -120,6 +120,8 @@ export type Dropship = {
   submittedAt?: string;
   approvedAt?: string;
   approvedBy?: string;
+  /** Set when the brand starts the application from the desk. Lets them leave and continue later. */
+  applyStartedAt?: string;
   events: DropshipEvent[];
 };
 export type Provider = "shopify" | "meta" | "google" | "tiktok" | "amazon" | "amazon_ads"; // google: Search Console, read-only. tiktok: TikTok Shop. amazon: Selling Partner. amazon_ads: Amazon Ads.
