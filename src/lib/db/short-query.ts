@@ -24,8 +24,8 @@ export async function cachedRead<T>(key: string, ttlMs: number, load: () => Prom
   return pending;
 }
 
-/** Dashboard counts must not sit on a pooler backend for tens of seconds. */
-export async function timedPoolQuery<T extends QueryResultRow>(text: string, params: unknown[] = [], timeoutMs = 8000): Promise<QueryResult<T>> {
+/** Dashboard counts should fail before they pin a pooler backend for a minute. */
+export async function timedPoolQuery<T extends QueryResultRow>(text: string, params: unknown[] = [], timeoutMs = 25000): Promise<QueryResult<T>> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
