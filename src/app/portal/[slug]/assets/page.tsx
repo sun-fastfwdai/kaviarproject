@@ -19,6 +19,7 @@ import "../../portal.css";
 import { SocialMark } from "../social-mark";
 import { thumbOf } from "@/lib/portal/items";
 import { EditProduct } from "../product-edit";
+import { shopifyStartFor } from "@/lib/shopify/apps";
 
 export const metadata = { title: "Brand Assets" };
 export const instant = false;
@@ -45,7 +46,7 @@ async function Assets({ params, searchParams }: { params: Promise<{ slug: string
   const socials = brand.portal?.socials ?? [];
   const ig = tab === "socials" && conns.meta?.status === "connected" ? await readInstagram(brand.id).catch(() => null) : null;
   const ctx = { slug, brand: brand.name, currency: cur, website: brand.website, goals: brand.portal?.goals ?? null, noCost, socials,
-    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
+    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts, start: shopifyStartFor(slug) },
     files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite }, scan: brand.portal?.scan ?? null, voice: voiceOf(brand.onboarding?.profile) };
   const base = `/portal/${slug}/assets`;
   const cell = (v: number | null) => (v == null ? <span className="i4">—</span> : money(v, cur, v % 1 !== 0));

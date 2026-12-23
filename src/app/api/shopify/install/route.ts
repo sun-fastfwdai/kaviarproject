@@ -19,7 +19,8 @@ import { REPORTS_SCOPE } from "@/lib/shopify/reports";
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   const member = await getMember();
-  const portal = q.get("portal") === "1" || q.get("portal") === "setup"; // started from the brand portal: come back there
+  // Started from the brand portal, or on Shopify by someone signed in as a brand: come back to the portal.
+  const portal = q.get("portal") === "1" || q.get("portal") === "setup" || (q.has("hmac") && member?.role === "brand");
   const setup = q.get("portal") === "setup"; // …to the brand's setup steps
   if (!member) {
     // Shopify's own install request (the App Store, an install link): straight to Shopify's approval screen, as Shopify requires.

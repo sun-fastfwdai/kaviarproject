@@ -11,7 +11,7 @@ import type { Voice } from "@/lib/portal/scan";
 import type { ProductRow } from "@/lib/portal/products";
 import { thumbOf } from "@/lib/portal/items";
 import { platformOf, shownHandle } from "@/lib/portal/socials";
-import { Costs, LineSheet, MaterialsRows, Socials, type PortalCtx } from "../../[slug]/ui";
+import { Costs, FromShopify, LineSheet, MaterialsRows, Socials, type PortalCtx } from "../../[slug]/ui";
 import { SocialMark } from "../../[slug]/social-mark";
 import { EditProduct } from "../../[slug]/product-edit";
 import type { Dropship } from "@/lib/db/schema";
@@ -268,6 +268,10 @@ function ShopifyPanel({ slug, shopify, scan, host }: Props & { host: string | nu
       <span className="xs i2" style={{ paddingLeft: 24 }}>{shopify.products ? `${plural(shopify.products, "product")} synced so far` : "Products are syncing now"} · <Link className="lnk" href={`/portal/${slug}/assets?tab=products`}>See products</Link></span>
     </div>
   );
+  if (!shopify.start.typed) return <>
+    <FromShopify listing={shopify.start.listing} />
+    {shopify.start.listing && <div className="row g8"><a className="btn dark" href={shopify.start.listing}><ShopifyLogo size={14} />Open Shopify</a></div>}
+  </>;
   return <>
     <label className="col g6">
       <span className="label">Store</span>

@@ -7,7 +7,7 @@ import { dropshipProducts } from "@/lib/portal/dropship-data";
 import { listProducts, missingCosts } from "@/lib/portal/products";
 import { scanRunning, voiceOf } from "@/lib/portal/scan";
 import { env } from "@/lib/env";
-import { shopifyAppFor, shopifyReadyFor } from "@/lib/shopify/apps";
+import { shopifyAppFor, shopifyReadyFor, shopifyStartFor } from "@/lib/shopify/apps";
 import { RefreshWhile, ScanOnce } from "../../[slug]/refresh";
 import type { PortalCtx } from "../../[slug]/ui";
 import { SetupWizard } from "./wizard";
@@ -30,9 +30,10 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
   const noCost = await missingCosts(brand.id, shopify && c.shopVariants > 0);
   const socials = brand.portal?.socials ?? [];
   const scan = brand.portal?.scan ?? null;
+  const start = shopifyStartFor(slug);
   const ctx: PortalCtx = {
     slug, brand: brand.name, currency: brand.currency || "USD", website: brand.website, goals: brand.portal?.goals ?? null, noCost, socials,
-    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts },
+    shopify: { connected: shopify, shop: conns.shopify?.externalId ?? null, products: c.shopProducts, start },
     files: { logos: c.logos, books: c.books, photos: c.photos, videos: c.videos, logo: c.logo, logoFrom: c.logoFrom, photosFromSite: c.photosFromSite },
     scan, voice: voiceOf(brand.onboarding?.profile),
   };
