@@ -57,8 +57,9 @@ jobs:
             await page.fill('input[type="password"]', password);
             await page.getByRole("button", { name: "Sign in" }).click();
             await page.waitForURL(/\/brands/, { timeout: 30000 });
-            await page.goto("https://kaviarproject.com/crawl", { waitUntil: "networkidle" });
-            await page.waitForTimeout(4000);
+            await page.goto("https://kaviarproject.com/crawl", { waitUntil: "domcontentloaded" });
+            await page.getByText("TikTok crawl").waitFor({ timeout: 20000 });
+            await page.getByText("263,815").waitFor({ timeout: 20000 });
             const text = await page.locator("body").innerText();
             if (text.includes("Crawl control is not connected")) {
               throw new Error("crawl page still says control is not connected");
