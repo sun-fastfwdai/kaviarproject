@@ -3,6 +3,7 @@ import { crawlPool } from "../db/crawl";
 import { pool as appPool } from "../db";
 import { cachedRead, timedPoolQuery } from "../db/short-query";
 import { placeOf } from "./page-place";
+import { withCreatorRetry } from "./page-enrich-retry";
 
 const pool = process.env.KAVIAR_CRAWL_WRITER === "1" ? crawlPool() : appPool;
 const claimsFilter = (usernameSql: string) =>
@@ -547,7 +548,12 @@ export async function runEnrichWorker() {
         const task = (async () => {
           let saved = false;
           try {
-            await enrichOne(person.creatorId, person.username);
+            await withCreatorRetry(() => enrichOne(person.creatorId, person.username), {
+              onRetry: (attempt, err) => {
+                const message = err instanceof Error ? err.message : String(err);
+                console.error(`[enrich] retry @${person.username} ${attempt}/3: ${message}`);
+              },
+            });
             saved = true;
             await pool.query(`UPDATE creator_page_enrich_jobs SET done = done + 1, current_username = $2, updated_at = NOW() WHERE id = $1`, [job.id, person.username]);
           } catch (err) {
@@ -630,7 +636,12 @@ async function runJob(id: string) {
       }
       await pool.query(`UPDATE creator_page_enrich_jobs SET current_username = $2, updated_at = NOW() WHERE id = $1`, [id, person.username]);
       try {
-        await enrichOne(person.creatorId, person.username);
+        await withCreatorRetry(() => enrichOne(person.creatorId, person.username), {
+          onRetry: (attempt, err) => {
+            const message = err instanceof Error ? err.message : String(err);
+            console.error(`[enrich] retry @${person.username} ${attempt}/3: ${message}`);
+          },
+        });
         await pool.query(`UPDATE creator_page_enrich_jobs SET done = done + 1, updated_at = NOW() WHERE id = $1`, [id]);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
