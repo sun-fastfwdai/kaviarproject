@@ -7,6 +7,7 @@ import type { DropshipProduct } from "./dropship";
 import { listProducts } from "./products";
 import type { InventoryRow } from "../../components/dropship/retail-desk";
 import type { InvoiceFigure, OrderFigure, RetailerFigure, RetailFigures } from "./retail-figures";
+import { withRetailCatalog } from "./retail-catalog";
 
 const RP = schema.onlineRetailProducts;
 
@@ -58,7 +59,7 @@ export async function openOnlineOrderCount(brandId: string): Promise<number> {
   return asNum(row?.n);
 }
 
-/** Every online-retail total for one brand, from its own retailer, order, invoice, and product rows. */
+/** Every online-retail total for one brand. Retailers start from the wireframe catalog, then pick up this brand's own rows. */
 export async function onlineRetailFigures(brandId: string): Promise<RetailFigures> {
   const RR = schema.onlineRetailRetailers;
   const OO = schema.onlineRetailOrders;
@@ -95,6 +96,7 @@ export async function onlineRetailFigures(brandId: string): Promise<RetailFigure
   const retailerRows: RetailerFigure[] = retailers.map((r) => ({
     id: r.id,
     name: r.name,
+    website: null,
     category: r.category,
     channel: r.channel === "offline" ? "offline" : "online",
     market: r.market,
@@ -130,7 +132,7 @@ export async function onlineRetailFigures(brandId: string): Promise<RetailFigure
     orderValue30: asNum(t?.sales30),
     openOrders: asNum(t?.open_orders),
     awaiting: asNum(t?.awaiting),
-    retailers: retailerRows,
+    retailers: withRetailCatalog(retailerRows),
     orders: orderRows,
     invoices: invoiceRows,
     days: days.rows.map((d) => ({ total: asNum(d.total) })),

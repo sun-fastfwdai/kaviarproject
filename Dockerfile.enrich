@@ -10,11 +10,13 @@ COPY tsconfig.json ./
 COPY certs ./certs
 COPY src ./src
 COPY scripts/page-enrich-worker.ts ./scripts/page-enrich-worker.ts
+COPY scripts/publish-creator-catalog.ts ./scripts/publish-creator-catalog.ts
 
 ENV NODE_ENV=production
 ENV ENRICH_CONCURRENCY=16
-ENV ENRICH_CONCURRENCY_MAX=160
+ENV ENRICH_CONCURRENCY_MAX=16
 ENV ENRICH_TIKHUB_RPS=8
 ENV ENRICH_DB_POOL=10
+ENV KAVIAR_CRAWL_WRITER=1
 EXPOSE 8794
 CMD ["npx", "tsx", "--conditions=react-server", "scripts/page-enrich-worker.ts"]

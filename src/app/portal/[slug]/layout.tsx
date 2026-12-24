@@ -5,6 +5,7 @@ import { BrandThumb, SideSkeleton, Wordmark } from "@/components/shell/parts";
 import { NavGroup, NavLink } from "@/components/shell/nav-link";
 import { ViewSwitch } from "@/components/shell/view-nav";
 import { Icon } from "@/components/icon";
+import { openOnlineOrderCount } from "@/lib/portal/dropship-data";
 import { portalSignOut } from "../actions";
 
 const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
@@ -14,6 +15,7 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
   const me = await requireMember("/portal/login");
   const brand = await getBrand(slug);
   const thumb = brand.imageUrl ?? (await brandThumb(brand.id));
+  const openOrders = await openOnlineOrderCount(brand.id).catch(() => 0);
   const base = `/portal/${slug}`;
   const retail = `${base}/online-retail`;
   return (
@@ -34,7 +36,13 @@ async function PortalSide({ params }: { params: Promise<{ slug: string }> }) {
           <NavLink href={`${base}/docs`} label="Docs" />
         </NavGroup>
         <NavLink href={`${base}/creators`} icon={<Icon name="video" />} label="UGC" />
-        <NavLink href={retail} icon={<Icon name="store" />} label="Online Retail" also={[`${base}/profile`, `${base}/linesheet`, `${base}/inventory`, `${base}/billing`, `${base}/analytics`]} />
+        <NavGroup href={retail} match={[retail, `${base}/analytics`, `${base}/retailers`]} icon={<Icon name="store" />} label="Online Retail">
+          <NavLink href={`${retail}/dropshipping`} label="Overview" />
+          <NavLink href={`${retail}/retailers`} label="My Retailers" also={[`${base}/retailers`]} />
+          <NavLink href={`${retail}/orders`} label="Orders" count={openOrders || undefined} />
+          <NavLink href={`${retail}/analytics`} label="Analytics" also={[`${base}/analytics`]} />
+        </NavGroup>
+        <NavLink href={`${base}/inventory`} icon={<Icon name="box" />} label="Inventory" />
         <NavLink href={`${base}/account`} icon={<Icon name="user" />} label="Account" />
       </nav>
       <div className="side-foot">

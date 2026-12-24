@@ -484,6 +484,20 @@
       "when": 1798020000000,
       "tag": "0062_creator_page_enrich_workers",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798027200000,
+      "tag": "0063_creator_catalog_publish",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798030800000,
+      "tag": "0064_catalog_publish_indexes",
+      "breakpoints": true
     }
   ]
 }

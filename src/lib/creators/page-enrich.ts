@@ -1,6 +1,13 @@
 import "server-only";
-import { pool } from "../db";
+import { crawlPool } from "../db/crawl";
+import { pool as appPool } from "../db";
 import { cachedRead, timedPoolQuery } from "../db/short-query";
+
+const pool = process.env.KAVIAR_CRAWL_WRITER === "1" ? crawlPool() : appPool;
+const claimsFilter = (usernameSql: string) =>
+  process.env.KAVIAR_CRAWL_WRITER === "1"
+    ? `NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = ${usernameSql} AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`
+    : "TRUE";
 
 export type EnrichSource = "crawl" | "affiliate";
 export type EnrichFilter = "all" | "yes" | "no";
@@ -31,7 +38,7 @@ export type EnrichJob = {
   concurrency: number;
 };
 
-const CONCURRENCY_MAX = Math.max(1, Math.min(160, Number(process.env.ENRICH_CONCURRENCY_MAX || 160) || 160));
+const CONCURRENCY_MAX = Math.max(1, Math.min(16, Number(process.env.ENRICH_CONCURRENCY_MAX || 16) || 16));
 const CLAIM_STALE = "10 minutes";
 
 export function clampConcurrency(value: unknown) {
@@ -46,9 +53,9 @@ const CAPTION_TOPICS: [string, RegExp][] = [
   ["baby", /\b(baby|babies|toddler|newborn|infant)\b/i],
   ["kids", /\b(kids|children|child)\b/i],
   ["parenting", /\b(mom|mum|mama|dad|parent|motherhood|fatherhood)\b/i],
-  ["skincare", /\b(skincare|skin care|serum|moisturizer|sunscreen|cleanser)\b/i],
-  ["makeup", /\b(makeup|mascara|foundation|lipstick|concealer)\b/i],
-  ["hair", /\b(haircare|hair care|shampoo|conditioner|hair oil)\b/i],
+  ["skincare", /\b(skincare|skin care|serum|moisturizer|sunscreen|cleanser)\b|스킨케어/i],
+  ["makeup", /\b(makeup|mascara|foundation|lipstick|concealer)\b|메이크업|화장/i],
+  ["hair", /\b(hair|haircare|hair care|shampoo|conditioner|hair oil)\b|머리/i],
   ["fragrance", /\b(perfume|fragrance|cologne)\b/i],
   ["shoes", /\b(shoes|sneakers|boots|heels|sandals)\b/i],
   ["jewelry", /\b(jewelry|necklace|bracelet|earrings|ring)\b/i],
@@ -63,7 +70,7 @@ const CAPTION_TOPICS: [string, RegExp][] = [
 ];
 const CATEGORIES = new Set(["beauty", "apparel", "home", "food", "toy", "fitness", "kids", "pet", "health", "other"]);
 const SUBCATEGORIES = new Set(["skincare", "makeup", "hair", "fragrance", "nails", "outfit", "shoes", "jewelry", "furniture", "kitchen", "decor", "supplement", "snack", "electronics", "baby", "cleaning"]);
-const TAGS = new Set(["face", "hands", "product", "packaging", "text-overlay", "price", "coupon", "outfit", "unboxing", "mirror", "talking", "flat-lay", "before-after", "slideshow", "deal-page", "in-store", "faith", "chatgpt", "founder", "ugc-style", "hard-sell", "close-up", "full-body", "voiceover-text"]);
+const TAG_NOISE = new Set(["people", "body", "setting", "action", "style", "commerce", "topic", "life-stage", "lifestage"]);
 const SUBJECTS = new Set(["face", "hands", "back", "none"]);
 const FRAMINGS = new Set(["product", "person", "mixed", "deal_page"]);
 const SETTINGS = new Set(["home", "store", "studio", "outdoor", "unknown"]);
@@ -82,13 +89,25 @@ function jobQuery(id: string) {
   return g.__kaviarEnrichQ?.get(id) ?? "";
 }
 
-const STOP_WORDS = new Set(["the", "and", "for", "with", "this", "that", "from", "your", "you", "are", "was", "were", "have", "has", "had", "not", "but", "all", "any", "can", "our", "out", "just", "like", "via", "its", "it's", "dont", "don't"]);
+const STOP_WORDS = new Set([
+  "the", "and", "for", "with", "this", "that", "from", "your", "you", "are", "was", "were", "have", "has", "had",
+  "not", "but", "all", "any", "can", "our", "out", "just", "like", "via", "its", "it's", "dont", "don't",
+  "about", "after", "again", "also", "always", "because", "been", "before", "being", "believe", "big", "both",
+  "could", "did", "does", "doing", "done", "each", "even", "ever", "every", "few", "get", "got", "how", "into",
+  "let", "may", "might", "more", "most", "much", "must", "need", "needed", "now", "off", "old", "once", "only",
+  "other", "over", "own", "same", "she", "should", "some", "still", "such", "than", "them", "then", "there",
+  "these", "they", "those", "through", "too", "under", "until", "very", "want", "way", "well", "went", "what",
+  "when", "where", "which", "while", "who", "why", "will", "would", "yet", "wait", "grow", "share", "talk",
+  "thanks", "thank", "theyll", "they're", "we're", "i'm", "i've",
+  "unknown", "none", "unclear",
+]);
+const NOISE_WORD = /^(ㅋ|ㅎ|ㅠ|ㅜ){2,}$/u;
 
 function parseCaption(caption: string) {
   const hashtags = [...new Set([...caption.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()))].slice(0, 20);
   const mentions = [...new Set([...caption.matchAll(/@([\p{L}\p{N}._]+)/gu)].map((m) => m[1].toLowerCase()))].slice(0, 10);
   const captionTopics = CAPTION_TOPICS.filter(([, pattern]) => pattern.test(caption) || hashtags.some((tag) => pattern.test(tag))).map(([topic]) => topic);
-  const words = [...new Set([...caption.toLowerCase().matchAll(/[\p{L}\p{N}]{3,}/gu)].map((m) => m[0]).filter((word) => !STOP_WORDS.has(word)))].slice(0, 40);
+  const words = [...new Set([...caption.toLowerCase().matchAll(/[\p{L}\p{N}]{3,}/gu)].map((m) => m[0]).filter((word) => !STOP_WORDS.has(word) && !NOISE_WORD.test(word)))].slice(0, 40);
   return { hashtags, mentions, captionTopics, words };
 }
 
@@ -245,7 +264,7 @@ async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; b
     const params: unknown[] = [];
     const where: string[] = [];
     if (o.emailOnly) where.push("a.email IS NOT NULL AND btrim(a.email) <> ''");
-    where.push(`NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = a.username AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`);
+    where.push(claimsFilter("a.username"));
     if (started) {
       params.push(afterFollowers, afterUsername);
       where.push(`(a.followers < $${params.length - 1} OR (a.followers = $${params.length - 1} AND a.username > $${params.length}))`);
@@ -348,7 +367,7 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
   const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
   if (o.skipFailedSince) {
     params.push(o.skipFailedSince);
-    const skip = `NOT (p.pulled_at IS NOT NULL AND p.pulled_at >= $${params.length}) AND NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = ${s.username} AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`;
+    const skip = `NOT (p.pulled_at IS NOT NULL AND p.pulled_at >= $${params.length}) AND ${claimsFilter(s.username)}`;
     const next = clause ? `${clause} AND ${skip}` : `WHERE ${skip}`;
     const rows = await pool.query<EnrichRow>(
       `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
@@ -382,7 +401,7 @@ export async function latestJob(): Promise<EnrichJob | null> {
      FROM creator_page_enrich_jobs ORDER BY created_at DESC LIMIT 1`,
   );
   const job = row.rows[0] ?? null;
-  if (job?.status === "stopping" && job.stale) {
+  if (job?.status === "stopping" && job.stale && process.env.KAVIAR_CRAWL_WRITER === "1") {
     await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1 AND status = 'stopping'`, [job.id]);
     await pool.query(`DELETE FROM creator_page_enrich_claims WHERE job_id = $1`, [job.id]);
     return { id: job.id, source: job.source, status: "done", total: job.total, done: job.done, failed: job.failed, currentUsername: null, lastError: job.lastError, concurrency: job.concurrency };
@@ -893,8 +912,10 @@ Return only JSON:
 {"videos":[{"video_id":"","subject":"face|hands|back|none","framing":"product|person|mixed|deal_page","setting":"home|store|studio|outdoor|unknown","on_screen_text":false}],
 "age_band":"teen|20s|30s|40s_plus|unknown","ethnicity":"east_asian|south_asian|southeast_asian|black|white|latino|middle_eastern|mixed|unknown","gender_presentation":"woman|man|mixed|unknown","language":"","role":"founder|affiliate|wearer|unclear","commercial":"organic|soft|hard","catalog":"single|many|none","category":"beauty|apparel|home|food|toy|fitness|kids|pet|health|other","subcategories":[],"tags":[],"keywords":[],"looks_score":null,"face_features":[],"appearance":[],"account_kind":"person|faceless|synthetic|mixed"}
 keywords are searchable words taken from the captions and covers, including product, life-stage, and topic words such as maternity, pregnancy, toddler, skincare. Keep the creator's own words.
-category is the single main shelf. subcategories are the product types, from: skincare, makeup, hair, fragrance, nails, outfit, shoes, jewelry, furniture, kitchen, decor, supplement, snack, electronics, baby, cleaning.
-tags are the detailed things visible in the covers: face, hands, product, packaging, text-overlay, price, coupon, outfit, unboxing, mirror, talking, flat-lay, before-after, slideshow, deal-page, in-store, faith, chatgpt, founder, ugc-style, hard-sell, close-up, full-body, voiceover-text. Use every tag that is actually visible.
+category is the single main shelf of the whole page, not one video. Use beauty only when skincare, makeup, or hair is the main subject across the page. A family, lifestyle, comedy, or travel page stays other even if one post mentions hair or makeup. Use food when cooking or recipes are the main subject. Use apparel when outfits or clothing sales are the main subject.
+subcategories are the product types, from: skincare, makeup, hair, fragrance, nails, outfit, shoes, jewelry, furniture, kitchen, decor, supplement, snack, electronics, baby, cleaning.
+tags are every distinct concrete word you can actually support from the captions and covers. Return as many as the page supports: visible objects, products, foods, brands, places, holidays, clothing, actions, and the creator's own topic words. Use short lowercase words or hyphenated phrases. Keep the creator's own words. Deduplicate. Do not invent tags that are not in the captions or covers. Do not return category labels such as people, body, setting, action, style, commerce, topic, or life-stage. Do not return an empty tags list when a face, hands, product, outfit, or on-screen text is visible.
+Each video subject must be face, hands, back, or none.
 looks_score is how castable the face is against a typical TikTok Shop affiliate, not against celebrities. 3 is a normal presentable creator. Most people are 2 or 3. Use 4 only when the face itself is a reason to cast them. Use 5 rarely. Use 1 when the face is incidental, awkward, or unflattering. Use null when no face is visible.
 face_features, only from a visible face: round, oval, angular, soft, defined-jaw, full-lips, monolid, double-eyelid, freckles, beard, glasses, makeup.
 appearance, only from what is visible: long-hair, short-hair, curly, blonde, dark-hair, styled, bare-face, glam, casual, polished.
@@ -926,7 +947,7 @@ async function askLabel(content: ({ type: "text"; text: string } | { type: "imag
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "google/gemma-3-27b-it", temperature: 0, max_tokens: 2000, response_format: { type: "json_object" }, messages: [{ role: "user", content }] }),
+      body: JSON.stringify({ model: "google/gemma-3-27b-it", temperature: 0, max_tokens: 4000, response_format: { type: "json_object" }, messages: [{ role: "user", content }] }),
       signal: AbortSignal.timeout(45000),
     });
     const body = await readJson(response) as { choices?: { message?: { content?: string } }[]; error?: { message?: string; metadata?: { raw?: string; provider_name?: string } } };
@@ -950,12 +971,11 @@ function readLabel(raw: string, model: string): LabelJudgment {
 function applyVideoJudgment(videos: PageVideo[], judged: LabelJudgment["videos"]) {
   const byId = new Map(judged.map((video) => [String(video.video_id || ""), video]));
   for (const video of videos) {
-    if (video.pinned) continue;
-    const row = byId.get(video.videoId) || {};
-    video.subject = oneOf(row.subject, SUBJECTS, video.durationS === 0 && !video.caption ? "none" : "");
-    video.framing = oneOf(row.framing, FRAMINGS, "");
-    video.setting = oneOf(row.setting, SETTINGS, "");
-    video.onScreenText = Boolean(row.on_screen_text);
+    const row = video.pinned ? {} : byId.get(video.videoId) || {};
+    video.subject = oneOf(row.subject, SUBJECTS, "none");
+    video.framing = oneOf(row.framing, FRAMINGS, "person");
+    video.setting = oneOf(row.setting, SETTINGS, "unknown");
+    if (!video.pinned) video.onScreenText = Boolean(row.on_screen_text);
   }
 }
 
@@ -970,6 +990,10 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment) {
   const hashtagCount = new Map<string, number>();
   for (const video of open) for (const tag of video.hashtags) hashtagCount.set(tag, (hashtagCount.get(tag) || 0) + 1);
   const tiktokAi = open.filter((video) => video.aiLabel > 0).length;
+  const category = categoryOf(judgment, open);
+  const language = languageOf(judgment.language, open);
+  const tags = tagsOf(judgment.tags, open);
+  const subcategories = wordList(judgment.subcategories, SUBCATEGORIES, 4);
   return {
     videosSeen: open.length,
     pinnedSkipped: videos.length - open.length,
@@ -989,21 +1013,21 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment) {
     ageBand: faceSeen ? oneOf(judgment.age_band, AGES, "unknown") : "",
     ethnicity: faceSeen ? String(judgment.ethnicity || "unknown").slice(0, 40) : "",
     genderPresentation: faceSeen ? oneOf(judgment.gender_presentation, GENDERS, "unknown") : "",
-    language: String(judgment.language || "").slice(0, 40),
+    language,
     role: oneOf(judgment.role, ROLES, "unclear"),
     commercial: oneOf(judgment.commercial, COMMERCIALS, "organic"),
     catalog: oneOf(judgment.catalog, CATALOGS, "none"),
-    category: oneOf(judgment.category, CATEGORIES, "other"),
-    subcategories: wordList(judgment.subcategories, SUBCATEGORIES, 4),
-    tags: wordList(judgment.tags, TAGS, 12),
+    category,
+    subcategories,
+    tags,
     captionTopics: [...new Set(open.flatMap((video) => video.captionTopics))],
     captionHashtags: [...hashtagCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12).map(([tag]) => tag),
     keywords: keywordBag([
-      judgment.category, judgment.role, judgment.commercial, judgment.catalog, judgment.language,
-      ...wordList(judgment.subcategories, SUBCATEGORIES, 4),
-      ...wordList(judgment.tags, TAGS, 12),
+      category, judgment.role, judgment.commercial, judgment.catalog, language,
+      ...subcategories,
+      ...tags,
       ...freeWords(judgment.keywords, 40),
-      ...open.flatMap((video) => [...video.captionTopics, ...video.hashtags, ...video.words, video.subject, video.framing, video.setting]),
+      ...open.flatMap((video) => [...video.captionTopics, ...video.hashtags]),
     ]),
     looksScore: faceSeen ? looksScore(judgment.looks_score) : null,
     faceFeatures: faceSeen ? wordList(judgment.face_features, FACE_FEATURES, 6) : [],
@@ -1016,6 +1040,45 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment) {
 function oneOf(value: unknown, allowed: Set<string>, fallback: string) {
   const text = String(value || "").trim();
   return allowed.has(text) ? text : fallback;
+}
+
+function languageOf(value: unknown, open: PageVideo[]) {
+  const given = String(value || "").trim().toLowerCase().slice(0, 40);
+  if (given) return given;
+  const captions = open.map((video) => video.caption).join(" ");
+  if (/[\uac00-\ud7af]/.test(captions)) return "korean";
+  if (/[A-Za-z]{3,}/.test(captions)) return "english";
+  return "";
+}
+
+function categoryOf(judgment: LabelJudgment, open: PageVideo[]) {
+  const beautyHits = open.filter((video) => video.captionTopics.some((topic) => topic === "skincare" || topic === "makeup" || topic === "hair")).length;
+  const foodHits = open.filter((video) => /\b(recipe|cook|bake|kitchen|ingredient)\b/i.test(video.caption)).length;
+  if (beautyHits >= 2) return "beauty";
+  const judged = oneOf(judgment.category, CATEGORIES, "other");
+  const lifeHits = open.filter((video) => video.captionTopics.some((topic) => topic === "kids" || topic === "parenting" || topic === "baby")).length;
+  if (judged === "beauty" && beautyHits <= 1 && lifeHits >= 2) return "other";
+  if (judged === "beauty" && beautyHits === 0) return "other";
+  if (judged === "other" && foodHits >= 3) return "food";
+  return judged;
+}
+
+function tagsOf(values: unknown, open: PageVideo[]) {
+  const seen = new Set<string>();
+  const raw = Array.isArray(values) ? values : typeof values === "string" ? values.split(/[,|/]/) : [];
+  for (const value of raw) {
+    const text = String(value || "").trim().toLowerCase().replace(/_/g, "-").replace(/\s+/g, "-").replace(/[^\p{L}\p{N}-]/gu, "");
+    if (!text || text.length < 2 || text.length > 40 || STOP_WORDS.has(text) || TAG_NOISE.has(text) || NOISE_WORD.test(text)) continue;
+    seen.add(text);
+  }
+  for (const video of open) {
+    if (video.subject === "face") seen.add("face");
+    if (video.subject === "hands") seen.add("hands");
+    if (video.framing === "product") seen.add("product");
+    if (video.framing === "deal_page") seen.add("deal-page");
+    if (video.onScreenText) seen.add("text-overlay");
+  }
+  return [...seen];
 }
 
 function wordList(values: unknown, allowed: Set<string>, limit: number) {
@@ -1039,7 +1102,7 @@ function freeWords(values: unknown, limit: number) {
   const seen = new Set<string>();
   for (const value of Array.isArray(values) ? values : []) {
     const text = String(value || "").trim().toLowerCase().replace(/_/g, "-").replace(/\s+/g, "-").replace(/[^\p{L}\p{N}-]/gu, "");
-    if (!text || text.length < 3 || text.length > 32 || STOP_WORDS.has(text)) continue;
+    if (!text || text.length < 3 || text.length > 32 || STOP_WORDS.has(text) || NOISE_WORD.test(text)) continue;
     seen.add(text);
     if (seen.size >= limit) break;
   }

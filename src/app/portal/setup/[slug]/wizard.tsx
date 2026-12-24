@@ -15,19 +15,18 @@ import { Costs, FromShopify, LineSheet, MaterialsRows, Socials, type PortalCtx }
 import { SocialMark } from "../../[slug]/social-mark";
 import { EditProduct } from "../../[slug]/product-edit";
 import type { Dropship } from "@/lib/db/schema";
-import type { DropshipProduct } from "@/lib/portal/dropship";
 import { askIris, checkSite, chooseDropship, finishSetup, importFound, keepPhotos, saveBasics, saveVoice } from "../../[slug]/actions";
-import { ProfileStep, RetailerIntro, RetailerReview } from "./retailer";
+import { RetailerIntro } from "./retailer";
 
 type Source = "shopify" | "website" | "retailer";
-type Props = PortalCtx & { step: number; products: { total: number; top: ProductRow[] }; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "shopify" | "tiktok" | "error" | null; error: string | null; drop: Dropship | null; sheet: DropshipProduct[]; tiktok: { connected: boolean; name: string | null; ready: boolean } };
+type Props = PortalCtx & { step: number; products: { total: number; top: ProductRow[] }; list: Step[]; category: string | null; shopifyScopes: string[]; notice: "shopify" | "tiktok" | "error" | null; error: string | null; drop: Dropship | null; tiktok: { connected: boolean; name: string | null; ready: boolean } };
 
 const STORE_STEPS: [string, string][] = [
   ["Source", "Shopify or website"], ["TikTok Shop", "Connect the seller account"], ["Line sheet", "Products, costs and prices"], ["Brand basics", "Name, category, currency"], ["Brand assets", "Logo, brand book, photos"],
   ["Brand voice", "Iris studies the brand"], ["Review", "Confirm and start"],
 ];
 const RETAIL_STEPS: [string, string][] = [
-  ["Source", "Online Retail"], ["TikTok Shop", "Connect the seller account"], ["Brand profile", "Who the brand is"], ["Linesheet", "Products retailers need"], ["Review", "Submit for approval"],
+  ["Source", "Online Retail"], ["TikTok Shop", "Connect the seller account"],
 ];
 const SCOPE_TEXT: Record<string, [string, string]> = {
   read_orders: ["Read orders", "Sales and where each order came from. Never edits orders."],
@@ -78,9 +77,8 @@ export function SetupWizard(p: Props) {
   const retail = p.drop?.program === "online-retailer";
   const STEPS = retail ? RETAIL_STEPS : STORE_STEPS;
   const has = (k: Step["key"]) => Boolean(p.list.find((s) => s.key === k)?.done);
-  const profileDone = Boolean(p.drop?.profile?.legalName && p.drop.profile.contactEmail && p.drop.profile.description && p.drop.profile.categories.length);
   const doneSteps = retail
-    ? [true, p.tiktok.connected, profileDone, p.sheet.length > 0, p.drop?.status === "submitted"]
+    ? [true, p.tiktok.connected]
     : [Boolean(p.shopify.connected || scan?.products.imported || (scan && scan.products.status !== "running")), p.tiktok.connected, has("products") && has("costs"), Boolean(p.category || scan?.info.category), has("materials"), has("voice"), false];
 
   return (
@@ -94,7 +92,7 @@ export function SetupWizard(p: Props) {
         </nav>
         <div className="fill" />
         <span className="row g6 xs i3"><Icon name="check-circle" size={14} color="#1F8A5B" />Saved as you go · you can leave and come back</span>
-        {!retail && <button className="btn quiet sm" disabled={leaving} onClick={finish}>Skip to Today</button>}
+        <button className="btn quiet sm" disabled={leaving} onClick={finish}>{retail ? "Skip to Online Retail" : "Skip to Today"}</button>
       </header>
 
       <div className="row fill stretch" style={{ minHeight: 0 }}>
@@ -138,11 +136,7 @@ export function SetupWizard(p: Props) {
           <div className="col g20" style={{ maxWidth: 940, margin: "0 auto", padding: "32px 40px" }}>
             {step === 1 && <SourceStep {...p} host={host} />}
             {step === 2 && <TikTokShopStep {...p} />}
-            {retail ? <>
-              {step === 3 && <ProfileStep slug={slug} brand={p.brand} website={p.website} profile={p.drop?.profile} logos={p.files.logos} onDone={() => go(4)} />}
-              {step === 4 && <SheetStep {...p} retail />}
-              {step === 5 && p.drop && <RetailerReview slug={slug} brand={p.brand} website={p.website} drop={p.drop} products={p.sheet} submitted={p.drop.status === "submitted"} profileHref={`/portal/setup/${slug}?step=3`} linesheetHref={`/portal/setup/${slug}?step=4`} />}
-            </> : <>
+            {retail ? null : <>
               {step === 3 && <SheetStep {...p} />}
               {step === 4 && <BasicsStep {...p} onDone={() => go(5)} />}
               {step === 5 && <AssetsStep {...p} host={host} />}
@@ -156,11 +150,9 @@ export function SetupWizard(p: Props) {
       <footer className="row g12" style={{ height: 64, flexShrink: 0, padding: "0 20px", borderTop: "1px solid var(--line)" }}>
         <Footer {...p} host={host} />
         {step > 1 && <Link className="btn" href={`/portal/setup/${slug}?step=${step - 1}`}><Icon name="arrow-l" size={13} />Back</Link>}
-        {retail && step === 3 ? <button className="btn dark" form="retail-profile">Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
-          : !retail && (step === 4 || step === 6) ? <button className="btn dark" form={`step-${step}`}>Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
+        {!retail && (step === 4 || step === 6) ? <button className="btn dark" form={`step-${step}`}>Save and continue<Icon name="arrow-r" size={13} color="#fff" /></button>
           : step < STEPS.length ? <button className="btn dark" onClick={() => go(step + 1)}>Continue<Icon name="arrow-r" size={13} color="#fff" /></button>
-          : retail ? null
-          : <button className="btn dark" disabled={leaving} onClick={finish}>{leaving ? "Opening…" : "Open Today"}<Icon name="arrow-r" size={13} color="#fff" /></button>}
+          : <button className="btn dark" disabled={leaving} onClick={finish}>{leaving ? "Opening…" : retail ? "Open Online Retail" : "Open Today"}<Icon name="arrow-r" size={13} color="#fff" /></button>}
       </footer>
     </div>
   );
@@ -170,11 +162,8 @@ function Footer({ step, scan, host, shopify, products, noCost, drop, tiktok }: P
   const running = scan && [scan.info, scan.products, scan.photos, scan.voice].some((x) => x?.status === "running");
   const shopLine = tiktok.connected ? `${tiktok.name ?? "TikTok Shop"} is connected.` : "Connect the TikTok Shop seller account, or continue and do it later.";
   if (drop?.program === "online-retailer") {
-    if (step === 1) return <Says>Online Retail is where your catalog goes to stores. Kaviar reviews it before anything goes live.</Says>;
-    if (step === 2) return <Says>{shopLine}</Says>;
-    if (step === 3) return <Says>Retailers need the legal name, a contact, and what you sell.</Says>;
-    if (step === 4) return <Says>One row per product. Prices, images, case pack, MOQ, and lead time are what reviewers look for.</Says>;
-    return <Says>{drop.status === "submitted" ? "This is with Kaviar. You can still update it." : "Submit when the profile and at least one product are in."}</Says>;
+    if (step === 1) return <Says>Online Retail is where your catalog goes to stores. You can look around first, then apply when you want retailers.</Says>;
+    return <Says>{shopLine} After this you can open Online Retail and apply when you are ready.</Says>;
   }
   if (step === 2) return <Says>{shopLine}</Says>;
   if (step === 1) {

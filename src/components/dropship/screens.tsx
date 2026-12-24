@@ -3,8 +3,10 @@ import { getBrand } from "@/lib/queries/brands";
 import { counts } from "@/lib/portal/setup";
 import { blankDropship } from "@/lib/portal/dropship";
 import { dropshipProducts, writeDropship } from "@/lib/portal/dropship-data";
+import { retailGate } from "@/lib/portal/retail-gate";
 import { ProfileStep } from "@/app/portal/setup/[slug]/retailer";
 import { LinesheetScreen } from "@/app/portal/[slug]/linesheet/screen";
+import { ApplyToRetailers } from "./apply-gate";
 
 const lanes = [
   ["Live", "Retailers selling your products"],
@@ -48,15 +50,21 @@ export async function LinesheetScreenPage({ slug, login }: { slug: string; login
 }
 
 export async function RetailersScreen({ slug, login }: { slug: string; login: string }) {
-  const { drop } = await opened(slug, login);
+  const { brand, drop } = await opened(slug, login);
+  const products = await dropshipProducts(brand.id);
+  const gate = retailGate(slug, drop, products.length);
   const approved = drop.status === "approved";
+  const submitted = drop.status === "submitted";
   return (
     <div className="scroll">
       <div className="col g20" style={{ padding: "32px 32px 48px", maxWidth: 880 }}>
-        <div className="col g6">
-          <span className="eyebrow">My brand</span>
-          <h1 className="h1">My retailers</h1>
-          <p className="lead">{approved ? "Retailer applications show up here as Kaviar sends them." : "These open after Kaviar approves the brand profile and linesheet."}</p>
+        <div className="row between" style={{ alignItems: "flex-start", gap: 16 }}>
+          <div className="col g6">
+            <span className="eyebrow">My brand</span>
+            <h1 className="h1">My retailers</h1>
+            <p className="lead">{approved ? "Retailer applications show up here as Kaviar sends them." : submitted ? "Kaviar is reviewing this brand. Retailer applications show up here after approval." : "Look at the lanes now. Apply when you want Kaviar to send this brand to retailers."}</p>
+          </div>
+          {gate.apply && <ApplyToRetailers slug={slug} mode={gate.apply} applyHref={gate.applyHref} />}
         </div>
         <div className="row g12 stretch" style={{ flexWrap: "wrap" }}>
           {lanes.map(([title, hint]) => (

@@ -22,8 +22,8 @@ const MIGRATION = "20261108220000_kalodata_video_enrich";
 const GMV_MIN = 100;
 
 function databaseUrl() {
-  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is unset.");
-  return process.env.DATABASE_URL;
+  if (!process.env.CRAWL_DATABASE_URL) throw new Error("CRAWL_DATABASE_URL is unset.");
+  return process.env.CRAWL_DATABASE_URL;
 }
 
 function targetOf(url) {

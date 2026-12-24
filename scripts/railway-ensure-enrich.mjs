@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Create the production page-enrich service if it is missing.
-// Project tokens cannot `railway link`, so this talks to the Railway API directly.
+// Create the production page-enrich service if it is missing, then print
+// its public hostname. Project tokens cannot `railway link`, so this talks
+// to the Railway API directly.
 //
 //   node scripts/railway-ensure-enrich.mjs <projectId>
 //
-// Needs RAILWAY_API_TOKEN.
+// Needs RAILWAY_API_TOKEN. Prints host=<hostname> on success.
 
 const projectId = process.argv[2];
 const token = process.env.RAILWAY_API_TOKEN;
@@ -63,6 +64,20 @@ const CREATE = `mutation($input:ServiceCreateInput!){
 const COMMIT = `mutation($environmentId:String!,$patch:EnvironmentConfig!,$message:String!){
   environmentPatchCommit(environmentId:$environmentId,patch:$patch,commitMessage:$message,skipDeploys:true)
 }`;
+
+const CONFIG = `query($id:String!){
+  environment(id:$id){ config }
+}`;
+
+const DOMAIN = `mutation($input:ServiceDomainCreateInput!){
+  serviceDomainCreate(input:$input){ domain }
+}`;
+
+function hostFromConfig(config, serviceId) {
+  const domains = config?.services?.[serviceId]?.networking?.serviceDomains ?? {};
+  const first = Object.values(domains)[0];
+  return first?.domain ?? null;
+}
 
 function environmentId(project) {
   const hit = (project.environments?.edges ?? []).find((edge) => edge.node?.name === ENVIRONMENT);
@@ -130,4 +145,23 @@ await gql(COMMIT, {
   message: `pin ${SERVICE} dockerfile`,
 });
 
-console.log(`service=${SERVICE}`);
+let config = (await gql(CONFIG, { id: envId })).environment.config;
+let host = hostFromConfig(config, service.id);
+if (!host) {
+  const created = await gql(DOMAIN, { input: { environmentId: envId, serviceId: service.id } });
+  host = created.serviceDomainCreate?.domain ?? null;
+}
+if (!host) {
+  for (let tries = 0; tries < 15; tries += 1) {
+    config = (await gql(CONFIG, { id: envId })).environment.config;
+    host = hostFromConfig(config, service.id);
+    if (host) break;
+    await new Promise((done) => setTimeout(done, 1500));
+  }
+}
+if (!host) {
+  console.error(`${SERVICE} has no public hostname`);
+  process.exit(1);
+}
+
+console.log(`host=${host}`);

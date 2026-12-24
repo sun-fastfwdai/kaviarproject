@@ -5,8 +5,8 @@
  *   node scripts/load-kalodata-directory.mjs --yes --ci
  *
  * `--ci` is the migrate job and the manual load workflow. It writes through
- * psql and that job's session-mode DATABASE_URL. dev and develop write the
- * dev database and main writes production. Every other ref is refused.
+ * psql and that job's session-mode CRAWL_DATABASE_URL. dev and develop write the
+ * crawl database and main writes production crawl. Every other ref is refused.
  *
  * Re-running updates the scalar columns and inserts categories that are
  * missing. The stored rank payload is left alone.
@@ -41,9 +41,9 @@ if (process.env.GITHUB_ACTIONS !== "true" || (ref !== "refs/heads/dev" && ref !=
   console.error("Refusing --ci outside a dev, develop, or main run.");
   process.exit(1);
 }
-const databaseUrl = process.env.DATABASE_URL || "";
+const databaseUrl = process.env.CRAWL_DATABASE_URL || "";
 if (!databaseUrl) {
-  console.error("DATABASE_URL is empty.");
+  console.error("CRAWL_DATABASE_URL is empty.");
   process.exit(1);
 }
 

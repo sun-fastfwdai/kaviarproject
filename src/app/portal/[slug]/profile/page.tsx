@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { ProfileScreen } from "@/components/dropship/screens";
 import { Desk } from "@/components/dropship/retail-desk";
 import { retailLive } from "@/lib/portal/retail-live";
@@ -9,7 +10,11 @@ export const instant = false;
 async function Screen({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { brand, live } = await retailLive(slug);
-  if (!live) return <ProfileScreen slug={slug} login="/portal/login" />;
+  if (!live) {
+    const drop = brand.portal?.dropship;
+    if (drop?.status !== "approved") redirect(`/portal/${slug}/online-retail`);
+    return <ProfileScreen slug={slug} login="/portal/login" />;
+  }
   const profile = brand.portal?.dropship?.profile;
   const rows: [string, string][] = [
     ["Brand", brand.name],

@@ -79,7 +79,7 @@ jobs:
         env:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN_PRODUCTION }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          RAILWAY_DB_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+          RAILWAY_DB_URL: ${{ secrets.PROD_CRAWL_DATABASE_URL }}
           TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
           GRAPH_CONTROL_TOKEN: ${{ secrets.GRAPH_CONTROL_TOKEN }}
         run: |
@@ -90,8 +90,9 @@ jobs:
           # Project tokens cannot railway link. Create the missing service
           # through the API, then keep using the same deploy flags as agent-service.
           node scripts/railway-ensure-graph.mjs "$RAILWAY_PROJECT_ID"
-          test -n "$RAILWAY_DB_URL" || { echo "PROD_DIRECT_DATABASE_URL is empty"; exit 1; }
+          test -n "$RAILWAY_DB_URL" || { echo "PROD_CRAWL_DATABASE_URL is empty"; exit 1; }
           printf '%s' "$RAILWAY_DB_URL" | railway variable set DATABASE_URL --stdin -p "$RAILWAY_PROJECT_ID" -s graph-control -e production --skip-deploys >/dev/null
+          printf '%s' "$RAILWAY_DB_URL" | railway variable set CRAWL_DATABASE_URL --stdin -p "$RAILWAY_PROJECT_ID" -s graph-control -e production --skip-deploys >/dev/null
           if [ -n "${TIKHUB_API_KEY:-}" ]; then
             printf '%s' "$TIKHUB_API_KEY" | railway variable set TIKHUB_API_KEY --stdin -p "$RAILWAY_PROJECT_ID" -s graph-control -e production --skip-deploys >/dev/null
           fi

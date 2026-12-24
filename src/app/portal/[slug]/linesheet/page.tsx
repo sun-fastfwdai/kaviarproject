@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import { Desk } from "@/components/dropship/retail-desk";
 import { dropshipProducts } from "@/lib/portal/dropship-data";
 import { retailValue } from "@/lib/portal/dropship";
@@ -14,8 +13,7 @@ const cols = "36px 2fr 1fr 1.2fr 0.8fr 0.8fr 0.8fr";
 
 async function Screen({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { brand, live } = await retailLive(slug);
-  if (!live) redirect(`/portal/${slug}/online-retail`);
+  const { brand } = await retailLive(slug);
   const products = await dropshipProducts(brand.id);
   return (
     <Desk kicker="My brand" title="Linesheet Upload" lede={`${products.length} products from the linesheet that was submitted.`}>

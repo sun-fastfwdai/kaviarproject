@@ -160,8 +160,17 @@ def asyncpg_connect_kwargs(database_url: str) -> dict[str, int]:
 
 
 def _database_url(e: dict[str, str]) -> str:
-    """Kaviar's database. Crawl, sourcing, and the web app share DATABASE_URL."""
+    """Kaviar's app database. Sourcing reads the published creator catalog here."""
     return resolve_sslrootcert(pooled_database_url(e["DATABASE_URL"]))
+
+
+def crawl_database_url(e: dict[str, str] | None = None) -> str:
+    """Crawl and enrich write here. There is no fallback to DATABASE_URL."""
+    env = e if e is not None else dict(os.environ)
+    raw = (env.get("CRAWL_DATABASE_URL") or "").strip()
+    if not raw:
+        raise RuntimeError("Missing required env var: CRAWL_DATABASE_URL.")
+    return resolve_sslrootcert(pooled_database_url(raw))
 
 
 @dataclass

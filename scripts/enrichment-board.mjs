@@ -18,8 +18,8 @@ const PORT = Number(process.env.ENRICHMENT_BOARD_PORT || 8792);
 const PARSE_VERSION = 1;
 
 function databaseUrl() {
-  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is unset.");
-  return process.env.DATABASE_URL;
+  if (!process.env.CRAWL_DATABASE_URL) throw new Error("CRAWL_DATABASE_URL is unset.");
+  return process.env.CRAWL_DATABASE_URL;
 }
 
 const url = databaseUrl();

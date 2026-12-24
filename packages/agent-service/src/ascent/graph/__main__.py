@@ -29,7 +29,7 @@ from typing import Any
 
 from ..agent.conversation import Interruptible
 from ..agent.llm import make_llm
-from ..config import Config
+from ..config import Config, crawl_database_url
 from .agent import DEFAULT_GOAL, run_graph_agent
 from .classify import classify
 from .retag import retag
@@ -137,7 +137,7 @@ def _write_report(payload: dict[str, Any]) -> Path:
 async def _status() -> int:
     """Show DB counts and TikHub remaining requests. No crawl, no LLM."""
     config = Config.from_env()
-    store = PgGraphStore(config.database_url)
+    store = PgGraphStore(crawl_database_url())
     await store.connect()
     try:
         counts = await store.counts()
@@ -175,7 +175,7 @@ async def _crawl(args: argparse.Namespace) -> int:
     # the useful [page]/[seed] lines — and the I/O alone slows short-seed runs.
     for name in ("openai", "openai._base_client", "httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
-    store = PgGraphStore(config.database_url)
+    store = PgGraphStore(crawl_database_url())
     await store.connect()
     client = TikHubClient(_tikhub_key())
     interrupt = Interruptible()
@@ -257,7 +257,7 @@ async def _import(args: argparse.Namespace) -> int:
         tags.email = tags.email or (str(item.get("email") or "").strip() or None)
         rows.append(AccountRow(raw=raw, tags=tags))
 
-    store = PgGraphStore(config.database_url)
+    store = PgGraphStore(crawl_database_url())
     await store.connect()
     try:
         stats = await store.import_accounts(seed, rows)
@@ -282,7 +282,7 @@ async def _enrich_biolink(args: argparse.Namespace) -> int:
     from .biolink import enrich_bio_link, extract_bio_link
 
     config = Config.from_env()
-    store = PgGraphStore(config.database_url)
+    store = PgGraphStore(crawl_database_url())
     await store.connect()
     filled = blocked = errors = no_loc = 0
     try:
@@ -419,7 +419,7 @@ async def _enrich_location(args: argparse.Namespace) -> int:
     for name in ("openai", "openai._base_client", "httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
     llm = make_llm(config)
-    store = PgGraphStore(config.database_url)
+    store = PgGraphStore(crawl_database_url())
     await store.connect()
     interrupt = Interruptible()
 
@@ -475,7 +475,7 @@ async def _enrich_location(args: argparse.Namespace) -> int:
 async def _retag() -> int:
     """Reclassify stored accounts and backfill page target counts. No crawl."""
     config = Config.from_env()
-    store = PgGraphStore(config.database_url)
+    store = PgGraphStore(crawl_database_url())
     await store.connect()
     try:
         counts = await retag(store, log=_log)

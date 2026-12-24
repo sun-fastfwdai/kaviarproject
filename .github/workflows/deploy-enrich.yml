@@ -9,6 +9,7 @@ name: Deploy page-enrich
 #   RAILWAY_API_TOKEN_PRODUCTION
 #   RAILWAY_PROJECT_ID
 #   PROD_DIRECT_DATABASE_URL
+#   PROD_CRAWL_DATABASE_URL
 #   TIKHUB_API_KEY
 #   OPENROUTER_API_KEY
 
@@ -77,6 +78,8 @@ jobs:
         env:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN_PRODUCTION }}
           RAILWAY_DB_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+          RAILWAY_CRAWL_DB_URL: ${{ secrets.PROD_CRAWL_DATABASE_URL }}
+          ENRICH_CONTROL_TOKEN: ${{ secrets.ENRICH_CONTROL_TOKEN }}
           TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
@@ -86,12 +89,18 @@ jobs:
           export RAILWAY_TOKEN="$RAILWAY_API_TOKEN"
           node scripts/railway-ensure-enrich.mjs "$RAILWAY_PROJECT_ID"
           test -n "$RAILWAY_DB_URL" || { echo "PROD_DIRECT_DATABASE_URL is empty"; exit 1; }
+          test -n "$RAILWAY_CRAWL_DB_URL" || { echo "PROD_CRAWL_DATABASE_URL is empty"; exit 1; }
           printf '%s' "$RAILWAY_DB_URL" | railway variable set DATABASE_URL --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
+          printf '%s' "$RAILWAY_CRAWL_DB_URL" | railway variable set CRAWL_DATABASE_URL --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
+          printf '%s' "1" | railway variable set KAVIAR_CRAWL_WRITER --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
+          if [ -n "${ENRICH_CONTROL_TOKEN:-}" ]; then
+            printf '%s' "$ENRICH_CONTROL_TOKEN" | railway variable set ENRICH_CONTROL_TOKEN --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
+          fi
           test -n "$TIKHUB_API_KEY" || { echo "TIKHUB_API_KEY is empty"; exit 1; }
           printf '%s' "$TIKHUB_API_KEY" | railway variable set TIKHUB_API_KEY --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
           test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY is empty"; exit 1; }
           printf '%s' "$OPENROUTER_API_KEY" | railway variable set OPENROUTER_API_KEY --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
-          for kv in "ENRICH_CONCURRENCY=16" "ENRICH_CONCURRENCY_MAX=160" "ENRICH_TIKHUB_RPS=8" "ENRICH_DB_POOL=10"; do
+          for kv in "ENRICH_CONCURRENCY=16" "ENRICH_CONCURRENCY_MAX=16" "ENRICH_TIKHUB_RPS=8" "ENRICH_DB_POOL=10"; do
             printf '%s' "${kv#*=}" | railway variable set "${kv%%=*}" --stdin \
               -p "$RAILWAY_PROJECT_ID" \
               -s page-enrich \

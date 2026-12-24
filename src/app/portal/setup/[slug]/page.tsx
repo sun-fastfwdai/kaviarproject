@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { requireMember } from "@/lib/auth";
 import { getBrand, getConnections } from "@/lib/queries/brands";
 import { counts, steps } from "@/lib/portal/setup";
-import { dropshipProducts } from "@/lib/portal/dropship-data";
 import { listProducts, missingCosts } from "@/lib/portal/products";
 import { scanRunning, voiceOf } from "@/lib/portal/scan";
 import { env } from "@/lib/env";
@@ -22,7 +21,7 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
   await requireMember("/portal/login");
   const brand = await getBrand(slug); // a brand login reaches its own brand only
   const drop = brand.portal?.dropship ?? null;
-  if (drop?.status === "approved") redirect(`/portal/${slug}/online-retail`);
+  if (drop?.status === "approved" || drop?.status === "submitted") redirect(`/portal/${slug}/online-retail`);
   const conns = await getConnections(brand.id);
   const shopify = conns.shopify?.status === "connected";
   const tiktok = conns.tiktok?.status === "connected";
@@ -38,16 +37,15 @@ async function Setup({ params, searchParams }: { params: Promise<{ slug: string 
     scan, voice: voiceOf(brand.onboarding?.profile),
   };
   const retail = drop?.program === "online-retailer";
-  const step = Math.min(retail ? 5 : 7, Math.max(1, Number(q.step) || 1));
+  const step = Math.min(retail ? 2 : 7, Math.max(1, Number(q.step) || 1));
   const all = !retail && step === 3 ? await listProducts(brand.id) : [];
-  const sheet = retail ? await dropshipProducts(brand.id) : [];
   return (
     <>
       <RefreshWhile on={scanRunning(scan) || socials.some((x) => x.status === "reading")} />
       {brand.website && !scan && <ScanOnce slug={slug} />}
       <SetupWizard {...ctx} step={step} products={{ total: all.length, top: all.slice(0, 5) }} list={steps(brand, c)} category={brand.category} shopifyScopes={shopifyReadyFor({ slug }) ? shopifyAppFor({ slug }).scopes : ["read_orders", "read_products", "read_inventory"]}
         notice={q.connected === "shopify" ? "shopify" : q.connected === "tiktok" ? "tiktok" : typeof q.error === "string" ? "error" : null} error={typeof q.error === "string" ? q.error : null}
-        tiktok={{ connected: tiktok, name: conns.tiktok?.displayName ?? null, ready: env.tiktokShopConfigured() }} drop={drop} sheet={sheet} />
+        tiktok={{ connected: tiktok, name: conns.tiktok?.displayName ?? null, ready: env.tiktokShopConfigured() }} drop={drop} />
     </>
   );
 }
