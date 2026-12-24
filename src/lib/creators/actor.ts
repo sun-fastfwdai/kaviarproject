@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "../db";
 
 const Sessions = schema.gatewaySessions;
@@ -30,8 +30,9 @@ export async function campaignChat(campaignId: string): Promise<ChatLine[]> {
   if (!actor) return [];
   const [session] = await db.select({ sessionId: Sessions.sessionId }).from(Sessions).where(eq(Sessions.sessionKey, campaignSessionKey(actor, campaignId))).limit(1);
   if (!session) return [];
-  const rows = await db.select({ role: Messages.role, content: Messages.content }).from(Messages).where(eq(Messages.sessionId, session.sessionId)).orderBy(asc(Messages.createdAt)).limit(40);
-  return rows.flatMap((row) => {
+  // The newest forty, shown oldest first: a long campaign's window ends on what was said last.
+  const rows = await db.select({ role: Messages.role, content: Messages.content }).from(Messages).where(eq(Messages.sessionId, session.sessionId)).orderBy(desc(Messages.createdAt)).limit(40);
+  return rows.reverse().flatMap((row) => {
     if ((row.role !== "user" && row.role !== "assistant") || row.content.startsWith("[tick:")) return [];
     return [{ role: row.role, text: row.content }];
   });

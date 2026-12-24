@@ -10,6 +10,7 @@ import { campaignThread, campaignWaiting } from "@/lib/mail/campaign";
 import { campaignChat } from "@/lib/creators/actor";
 import { prepareFirstTouches } from "@/lib/creators/launch-mail";
 import { CampaignBoard, type CampaignTab, type Lane, type PersonCard } from "./board";
+import type { Ask } from "./chat";
 import { opsQuery, type StageKey } from "../stage";
 
 const STAGES = ["sent", "negotiating", "signed", "shipped", "delivered", "posted"] as const;
@@ -77,15 +78,20 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const videos = board.brief ? content.filter((row) => row.briefId === board.brief!.id) : [];
   const toReview = videos.find((row) => row.status === "review");
   const video = typeof sp.video === "string" && UUID.test(sp.video) ? sp.video : null;
-  const ask = board.drafts.length
-    ? { label: board.drafts.length === 1 ? "Review email" : `Review ${board.drafts.length} emails`, href: `${here}?tab=ops&review=1` }
-    : toReview
-      ? { label: "Review video", href: `${here}?tab=content&video=${toReview.id}` }
-    : toShip
-      ? { label: "Enter tracking", href: `${here}?tab=ops&${opsQuery(toShip, board.ships)}&reply=${toShip.id}` }
-      : board.applicants.length
-        ? { label: "Review application", href: `${here}?tab=ops` }
-        : null;
+  // Everything on this campaign that waits on a person, each with its count and the place it is done. Kaya's panel lists them; the tabs carry the counts.
+  const at = (person: PersonCard) => `${here}?tab=ops&${opsQuery(person, board.ships)}&reply=${person.id}`;
+  const toPost = roster.filter((person) => person.action === "confirm_post"), toPay = roster.filter((person) => person.action === "approve_payment");
+  const toShipAll = roster.filter((person) => person.action === "ship"), toWrite = board.agentOn ? [] : roster.filter((person) => person.waiting && !person.drafted);
+  const reviewing = videos.filter((row) => row.status === "review").length;
+  const asks: Ask[] = ([
+    ["emails", ["Email to review", "Emails to review"], board.drafts.length, `${here}?tab=ops&review=1`, "ops"],
+    ["replies", ["Reply to write", "Replies to write"], toWrite.length, `${here}?tab=ops&queue=reply`, "ops"],
+    ["videos", ["Video to review", "Videos to review"], reviewing, toReview ? `${here}?tab=content&video=${toReview.id}` : `${here}?tab=content`, "content"],
+    ["ship", ["Parcel to ship", "Parcels to ship"], toShipAll.length, toShip ? at(toShip) : `${here}?tab=ops`, "ops"],
+    ["posts", ["Post to confirm", "Posts to confirm"], toPost.length, toPost[0] ? at(toPost[0]) : `${here}?tab=ops`, "ops"],
+    ["pay", ["Payment to approve", "Payments to approve"], toPay.length, toPay[0] ? at(toPay[0]) : `${here}?tab=ops`, "ops"],
+    ["applied", ["Application to review", "Applications to review"], board.applicants.length, `${here}?tab=ops`, "ops"],
+  ] as [string, [string, string], number, string, Ask["tab"]][]).filter((row) => row[2] > 0).map(([key, [one, many], n, href, tab]) => ({ key, label: n === 1 ? one : many, n, href, tab }));
   return (
     <>
       <Bar crumbs={[{ label: brand.name, href: `/brands/${slug}` }, { label: "UGC", href: base }, { label: "Creator Campaigns", href: `${base}/campaigns` }, { label: board.title }]} />
@@ -140,7 +146,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         agreedBy={Object.fromEntries((agreements?.byPerson ?? []).map((p) => [p.id, p.agreed]))}
         signers={agreements?.signers ?? []}
         chat={chat}
-        ask={launched ? ask : null}
+        asks={launched ? asks : []}
         openReview={sp.review === "1"}
       />
     </>

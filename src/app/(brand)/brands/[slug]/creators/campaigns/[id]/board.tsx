@@ -16,7 +16,7 @@ import { CampaignFunnel, type StageKey } from "../funnel";
 import { opsQuery } from "../stage";
 import { OpsBar } from "../outreach";
 import { CampaignPosts, type LivePost } from "./posts";
-import { CampaignChat } from "./chat";
+import { CampaignChat, type Ask } from "./chat";
 import { CreatorBriefRead } from "./creator-brief";
 import { ReviewModal } from "../outreach";
 import type { CampaignBriefView } from "@/lib/creators/kay";
@@ -57,7 +57,7 @@ export function CampaignBoard(p: {
   products: { name: string; image: string | null }[]; weeks: number; offer: "" | "gifted" | "paid" | "paid_affiliate"; fee: number | null;
   agreements: CampaignAgreement[]; agreed: number; assigned: number; agreedBy: Record<string, boolean>; signers: AgreementSigner[];
   chat: { role: "user" | "assistant"; text: string }[];
-  ask: { label: string; href: string } | null;
+  asks: Ask[];
   openReview: boolean;
 }) {
   const router = useRouter();
@@ -80,6 +80,13 @@ export function CampaignBoard(p: {
   const ready = planDone && briefDone && agreementsDone && creatorBriefDone && creatorsDone && firstEmailDone;
   const launched = p.status === "live" || p.status === "complete";
   const tabs: [CampaignTab, string][] = launched ? LIVE_TABS : TABS;
+  // What waits on a person, counted onto the tab where it is done.
+  const waits = (tab: CampaignTab) => p.asks.filter((ask) => ask.tab === tab).reduce((n, ask) => n + ask.n, 0);
+  const closeReview = () => {
+    setReviewing(false);
+    // "Review" from Kaya's panel opens this window by address; leaving it takes that out of the address, so it stays closed.
+    if (p.openReview) router.replace(`/brands/${p.slug}/creators/campaigns/${p.id}?tab=ops&${p.queue ? `queue=${p.queue}` : `stage=${p.stage}`}`, { scroll: false });
+  };
   const budgetN = Number(p.budget.replace(/[^0-9.]/g, "")) || 0;
   const forecastGoal = p.goal === "views" || p.goal === "gmv" || p.goal === "profit" ? p.goal : "videos";
   const budgetBuys = budgetN > 0 ? (
@@ -95,14 +102,17 @@ export function CampaignBoard(p: {
         <div className="row between g12" style={{ alignItems: "center" }}>
           <span className="row g8" style={{ alignItems: "center" }}>
             <Select label="Campaign" variant="chip" size="sm" width={220} value={p.id} items={p.campaigns.map((c) => ({ value: c.id, label: c.title, sub: c.product ?? undefined }))} onChange={(id) => router.push(`/brands/${p.slug}/creators/campaigns/${id}?tab=${p.tab}`)} />
-            <span className={`pill ${p.statusTone}`}>{p.status}</span>
+            <span className={`pill ${p.statusTone}`}>{p.status === "live" && <span className="dot green" style={{ width: 6, height: 6 }} />}{p.status.charAt(0).toUpperCase() + p.status.slice(1)}</span>
           </span>
           {launched && <OpsBar slug={p.slug} id={p.id} agentOn={p.agentOn} drafts={p.drafts.length} onReview={() => { setReviewing(true); if (p.tab !== "ops") go("ops"); }} />}
         </div>
 
         <div className="tabs" role="tablist">
           {tabs.map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={p.tab === k} onClick={() => go(k)} className={`tab${p.tab === k ? " on" : ""}`}>{label}</button>
+            <button key={k} type="button" role="tab" aria-selected={p.tab === k} onClick={() => go(k)} className={`tab${p.tab === k ? " on" : ""}`}>
+              {label}
+              {launched && waits(k) > 0 ? <span className="nb" role="img" aria-label={`${waits(k)} waiting on you`}>{waits(k)}</span> : launched && k === "people" && people > 0 ? <span className="n">{people}</span> : null}
+            </button>
           ))}
         </div>
 
@@ -170,7 +180,7 @@ export function CampaignBoard(p: {
         )}
 
         {p.tab === "ops" && launched && (
-          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} queue={p.queue} queued={p.queued} replyQueued={p.replyQueued} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={() => setReviewing(false)} />
+          <CampaignFunnel slug={p.slug} id={p.id} ships={p.ships} stage={p.stage} queue={p.queue} queued={p.queued} replyQueued={p.replyQueued} roster={p.roster} drafts={p.drafts} open={p.open} applicants={p.applicants} openReview={p.openReview || reviewing} onReviewClose={closeReview} />
         )}
 
         {p.tab === "campaign" && (
@@ -209,7 +219,7 @@ export function CampaignBoard(p: {
       </div>
       {launched && (
         <div style={{ display: "flex", flexShrink: 0, minHeight: 0 }}>
-          <CampaignChat key={p.id} campaignId={p.id} lines={p.chat} ask={p.ask} />
+          <CampaignChat key={p.id} campaignId={p.id} lines={p.chat} asks={p.asks} on={p.agentOn} />
         </div>
       )}
       {!launched && reviewing && <ReviewModal slug={p.slug} items={p.drafts} first={reviewFirst} onClose={() => { setReviewing(false); setReviewFirst(null); }} />}
