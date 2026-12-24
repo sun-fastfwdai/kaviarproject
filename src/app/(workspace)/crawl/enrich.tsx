@@ -61,7 +61,7 @@ export function EnrichPanel() {
     if (!res.ok) throw new Error(body.error || res.statusText);
     setData(body);
     setJob(body.job);
-    if (body.job?.concurrency) setWorkers(body.job.concurrency);
+    if (body.job?.concurrency) setWorkers(Math.max(1, Math.min(16, body.job.concurrency)));
     setError(null);
   }, [source, enriched, emailOnly, before, q]);
 
@@ -92,7 +92,7 @@ export function EnrichPanel() {
         const body = await res.json() as { job?: Job | null; error?: string };
         if (!live || !res.ok) return;
         setJob(body.job ?? null);
-        if (body.job?.concurrency) setWorkers(body.job.concurrency);
+        if (body.job?.concurrency) setWorkers(Math.max(1, Math.min(16, body.job.concurrency)));
       } catch {
         /* The full list refresh reports load errors. */
       } finally {
@@ -137,7 +137,7 @@ export function EnrichPanel() {
   };
 
   const scale = async (next: number) => {
-    const value = Math.max(1, Math.min(160, Math.floor(next) || 16));
+    const value = Math.max(1, Math.min(16, Math.floor(next) || 16));
     setWorkers(value);
     if (!running) return;
     setBusy(true);
@@ -202,7 +202,7 @@ export function EnrichPanel() {
         </select>
         <label className="row g6 sm"><input type="checkbox" checked={emailOnly} onChange={(e) => setEmailOnly(e.target.checked)} /> Email only</label>
         <label className="row g6 sm">Last enrich before <input className="input sm" type="date" value={before} onChange={(e) => setBefore(e.target.value)} /></label>
-        <label className="row g6 sm">Workers <input className="input sm" type="number" min={1} max={160} value={workers} onChange={(e) => setWorkers(Math.max(1, Math.min(160, Number(e.target.value) || 16)))} onBlur={() => void scale(workers)} aria-label="Workers" style={{ width: 72 }} /></label>
+        <label className="row g6 sm">Workers <input className="input sm" type="number" min={1} max={16} value={workers} onChange={(e) => setWorkers(Math.max(1, Math.min(16, Number(e.target.value) || 16)))} onBlur={() => void scale(workers)} aria-label="Workers" style={{ width: 72 }} /></label>
         {running || starting ? (
           <button type="button" className="btn sm" disabled={busy || job?.status === "stopping" || starting} onClick={() => void stop()}>{job?.status === "stopping" ? "Stopping…" : "Stop"}</button>
         ) : (

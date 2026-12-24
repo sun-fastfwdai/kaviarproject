@@ -60,9 +60,9 @@ if (ci) {
     console.error("Refusing --ci outside a dev, develop, or main push.");
     process.exit(1);
   }
-  const databaseUrl = process.env.DATABASE_URL || "";
+  const databaseUrl = process.env.CRAWL_DATABASE_URL || "";
   if (!databaseUrl) {
-    console.error("DATABASE_URL is empty.");
+    console.error("CRAWL_DATABASE_URL is empty.");
     process.exit(1);
   }
   let label = "remote database";

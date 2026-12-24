@@ -25,6 +25,7 @@ from typing import Any, Awaitable, Callable
 from aiohttp import web
 
 from ..agent.llm import make_llm
+from ..config import crawl_database_url
 from .__main__ import _graph_config, _load_dotenv, _picker, _tikhub_key
 from .agent import run_graph_agent
 from .memo import read_memo
@@ -882,7 +883,7 @@ async def _serve() -> None:
     _quiet_logs()
     host, port = _listen()
     config = _graph_config(None)
-    store = PgGraphStore(config.database_url)
+    store = PgGraphStore(crawl_database_url())
     await store.connect()
     closed = await store.close_orphaned_runs()
     if closed:

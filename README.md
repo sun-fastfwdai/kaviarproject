@@ -58,7 +58,9 @@ One Claude key (`ANTHROPIC_API_KEY`) runs every agent. With no key, they fall ba
 npm install
 cp .env.example .env.local        # fill SESSION_SECRET, TOKEN_ENCRYPTION_KEY, CRON_SECRET (openssl rand -base64 32)
 createdb kaviar                   # or point DATABASE_URL at any Postgres
+createdb kaviar_crawl             # crawl, Kalodata, and page enrich write here
 npm run db:migrate
+DATABASE_URL=postgres://localhost:5432/kaviar_crawl npm run db:migrate
 npm run db:seed                   # optional: a sample brand with realistic Shopify + Meta data
 npm run dev                       # http://localhost:3000
 ```
@@ -87,6 +89,9 @@ Use the pooler connection string with full certificate verification:
 ```
 DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-1-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=certs/supabase-ca.crt
 ```
+
+Crawl and enrich use a second Supabase project. Point `CRAWL_DATABASE_URL` at that project's session pooler. The app database keeps a published copy of the creator catalog.
+
 
 `certs/supabase-ca.crt` is Supabase's public root CA (Project Settings → Database → SSL Configuration).
 Migration `0002_enable_rls` turns on row-level security with no policies, so Supabase's REST API can't read

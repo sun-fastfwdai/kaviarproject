@@ -2260,6 +2260,13 @@ export const creatorPageEnrichClaims = pgTable(
   (t) => [primaryKey({ columns: [t.jobId, t.creatorId] }), uniqueIndex("creator_page_enrich_claims_creator").on(t.creatorId), index("creator_page_enrich_claims_job").on(t.jobId, t.claimedAt)],
 );
 
+/** Watermarks for publishing crawl and enrich rows into the app database. */
+export const creatorCatalogPublish = pgTable("creator_catalog_publish", {
+  tableName: text("table_name").primaryKey(),
+  watermark: tz("watermark"),
+  publishedAt: tz("published_at").notNull().defaultNow(),
+});
+
 /** A US store discovered from Foursquare OS Places, then crawled and classified. Not a brand's live retailer CRM row. */
 export const retailerPlaces = pgTable(
   "retailer_places",

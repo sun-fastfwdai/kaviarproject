@@ -1,6 +1,11 @@
 import "server-only";
 import type { QueryResult, QueryResultRow } from "pg";
-import { pool } from "./index";
+import { crawlPool } from "./crawl";
+import { pool as appPool } from "./index";
+
+function pool() {
+  return process.env.KAVIAR_CRAWL_WRITER === "1" ? crawlPool() : appPool;
+}
 
 const g = globalThis as unknown as {
   __kaviarReadCache?: Map<string, { at: number; value: unknown; pending?: Promise<unknown> }>;
@@ -26,7 +31,7 @@ export async function cachedRead<T>(key: string, ttlMs: number, load: () => Prom
 
 /** Dashboard counts should fail before they pin a pooler backend for a minute. */
 export async function timedPoolQuery<T extends QueryResultRow>(text: string, params: unknown[] = [], timeoutMs = 25000): Promise<QueryResult<T>> {
-  const client = await pool.connect();
+  const client = await pool().connect();
   try {
     await client.query("BEGIN");
     await client.query("SELECT set_config('statement_timeout', $1, true)", [`${timeoutMs}ms`]);

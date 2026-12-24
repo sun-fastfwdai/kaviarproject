@@ -18,8 +18,8 @@ import { PrismaClient, loadRootEnv } from "./ingest-db.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 loadRootEnv(root);
 
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error("Database URL is unset.");
+const url = process.env.CRAWL_DATABASE_URL;
+if (!url) throw new Error("CRAWL_DATABASE_URL is unset.");
 const host = new URL(url).hostname;
 if (host !== "localhost" && host !== "127.0.0.1") {
   throw new Error(`Refusing a non-local database: ${host}`);

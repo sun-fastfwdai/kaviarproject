@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
-import { countEnrich, enrichCounts, latestJob, listEnrich, scaleEnrich, startEnrich, stopEnrich, type EnrichFilter, type EnrichSource } from "@/lib/creators/page-enrich";
+import { countEnrich, enrichCounts, latestJob, listEnrich, type EnrichFilter, type EnrichSource } from "@/lib/creators/page-enrich";
+import { enrichControlFetch } from "@/lib/creators/enrich-control";
 import { cachedRead } from "@/lib/db/short-query";
 
 async function team() {
@@ -56,28 +57,15 @@ export async function POST(req: Request) {
   const denied = await team();
   if (denied) return denied;
   const body = await req.json().catch(() => ({})) as { action?: string; source?: string; q?: string; emailOnly?: boolean; enriched?: string; before?: string | null; concurrency?: number };
-  try {
-    if (body.action === "stop") {
-      await stopEnrich();
-      held.__kaviarEnrichGet?.clear();
-      return NextResponse.json({ job: await latestJob() });
-    }
-    if (body.action === "scale") {
-      await scaleEnrich(Number(body.concurrency));
-      held.__kaviarEnrichGet?.clear();
-      return NextResponse.json({ job: await latestJob() });
-    }
-    const id = await startEnrich({
-      source: sourceOf(body.source ?? null),
-      q: typeof body.q === "string" ? body.q : "",
-      emailOnly: body.emailOnly !== false,
-      enriched: filterOf(body.enriched ?? "no"),
-      before: body.before || null,
-      concurrency: body.concurrency,
-    });
-    held.__kaviarEnrichGet?.clear();
-    return NextResponse.json({ id, job: await latestJob() });
-  } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 400 });
-  }
+  const path = body.action === "stop" ? "/stop" : body.action === "scale" ? "/scale" : "/start";
+  const upstream = await enrichControlFetch(path, { method: "POST", body: JSON.stringify(body) });
+  const text = await upstream.text();
+  held.__kaviarEnrichGet?.clear();
+  return new NextResponse(text, {
+    status: upstream.status,
+    headers: {
+      "content-type": upstream.headers.get("content-type") ?? "application/json",
+      "cache-control": "no-store",
+    },
+  });
 }

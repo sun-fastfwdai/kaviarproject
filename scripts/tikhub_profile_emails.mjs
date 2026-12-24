@@ -34,8 +34,8 @@ const EMAIL_RE = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g;
 const ROLE_PREFIXES = ["info@", "hello@", "contact@", "support@", "admin@", "press@", "team@"];
 
 function databaseUrl() {
-  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is unset.");
-  return process.env.DATABASE_URL;
+  if (!process.env.CRAWL_DATABASE_URL) throw new Error("CRAWL_DATABASE_URL is unset.");
+  return process.env.CRAWL_DATABASE_URL;
 }
 
 function targetOf(url) {

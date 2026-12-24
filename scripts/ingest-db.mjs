@@ -1,7 +1,7 @@
 /**
  * Postgres access for the Kalodata and TikHub ingest scripts.
  * Scripts keep the tagged-query style they used with Prisma; this talks to
- * Kaviar's DATABASE_URL through `pg`.
+ * Kaviar's CRAWL_DATABASE_URL through `pg`.
  */
 import { existsSync, readFileSync } from "node:fs";
 import pg from "pg";
@@ -21,8 +21,8 @@ export function loadRootEnv(root) {
 }
 
 export function databaseUrl() {
-  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is unset.");
-  return process.env.DATABASE_URL;
+  if (!process.env.CRAWL_DATABASE_URL) throw new Error("CRAWL_DATABASE_URL is unset.");
+  return process.env.CRAWL_DATABASE_URL;
 }
 
 export function targetOf(url) {

@@ -1,6 +1,13 @@
 import "server-only";
-import { pool } from "../db";
+import { crawlPool } from "../db/crawl";
+import { pool as appPool } from "../db";
 import { cachedRead, timedPoolQuery } from "../db/short-query";
+
+const pool = process.env.KAVIAR_CRAWL_WRITER === "1" ? crawlPool() : appPool;
+const claimsFilter = (usernameSql: string) =>
+  process.env.KAVIAR_CRAWL_WRITER === "1"
+    ? `NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = ${usernameSql} AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`
+    : "TRUE";
 
 export type EnrichSource = "crawl" | "affiliate";
 export type EnrichFilter = "all" | "yes" | "no";
@@ -31,7 +38,7 @@ export type EnrichJob = {
   concurrency: number;
 };
 
-const CONCURRENCY_MAX = Math.max(1, Math.min(160, Number(process.env.ENRICH_CONCURRENCY_MAX || 160) || 160));
+const CONCURRENCY_MAX = Math.max(1, Math.min(16, Number(process.env.ENRICH_CONCURRENCY_MAX || 16) || 16));
 const CLAIM_STALE = "10 minutes";
 
 export function clampConcurrency(value: unknown) {
@@ -245,7 +252,7 @@ async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; b
     const params: unknown[] = [];
     const where: string[] = [];
     if (o.emailOnly) where.push("a.email IS NOT NULL AND btrim(a.email) <> ''");
-    where.push(`NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = a.username AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`);
+    where.push(claimsFilter("a.username"));
     if (started) {
       params.push(afterFollowers, afterUsername);
       where.push(`(a.followers < $${params.length - 1} OR (a.followers = $${params.length - 1} AND a.username > $${params.length}))`);
@@ -348,7 +355,7 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
   const clause = whereSql(source, { q: o.q, emailOnly: o.emailOnly, enriched: o.enriched, before: o.before }, params);
   if (o.skipFailedSince) {
     params.push(o.skipFailedSince);
-    const skip = `NOT (p.pulled_at IS NOT NULL AND p.pulled_at >= $${params.length}) AND NOT EXISTS (SELECT 1 FROM creator_page_enrich_claims c WHERE c.username = ${s.username} AND c.claimed_at > NOW() - interval '${CLAIM_STALE}')`;
+    const skip = `NOT (p.pulled_at IS NOT NULL AND p.pulled_at >= $${params.length}) AND ${claimsFilter(s.username)}`;
     const next = clause ? `${clause} AND ${skip}` : `WHERE ${skip}`;
     const rows = await pool.query<EnrichRow>(
       `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
@@ -382,7 +389,7 @@ export async function latestJob(): Promise<EnrichJob | null> {
      FROM creator_page_enrich_jobs ORDER BY created_at DESC LIMIT 1`,
   );
   const job = row.rows[0] ?? null;
-  if (job?.status === "stopping" && job.stale) {
+  if (job?.status === "stopping" && job.stale && process.env.KAVIAR_CRAWL_WRITER === "1") {
     await pool.query(`UPDATE creator_page_enrich_jobs SET status = 'done', current_username = NULL, updated_at = NOW() WHERE id = $1 AND status = 'stopping'`, [job.id]);
     await pool.query(`DELETE FROM creator_page_enrich_claims WHERE job_id = $1`, [job.id]);
     return { id: job.id, source: job.source, status: "done", total: job.total, done: job.done, failed: job.failed, currentUsername: null, lastError: job.lastError, concurrency: job.concurrency };

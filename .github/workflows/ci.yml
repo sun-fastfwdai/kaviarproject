@@ -119,6 +119,7 @@ jobs:
       cancel-in-progress: false
     env:
       DATABASE_URL: ${{ github.ref == 'refs/heads/main' && secrets.PROD_DIRECT_DATABASE_URL || secrets.DEV_DIRECT_DATABASE_URL }}
+      CRAWL_DATABASE_URL: ${{ github.ref == 'refs/heads/main' && secrets.PROD_CRAWL_DATABASE_URL || secrets.DEV_CRAWL_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -138,12 +139,22 @@ jobs:
             fi
             exit 1
           fi
-          case "$DATABASE_URL" in
-            *:6543*) echo "Migrate needs the session pooler on port 5432, not 6543."; exit 1 ;;
-            *pgbouncer=true*) echo "Migrate needs session mode. Transaction mode cannot hold the lock."; exit 1 ;;
-            *:5432*) ;;
-            *) echo "Migrate needs a session pooler URL on port 5432."; exit 1 ;;
-          esac
+          if [ -z "${CRAWL_DATABASE_URL:-}" ]; then
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              echo "PROD_CRAWL_DATABASE_URL is empty. Set the crawl session pooler URL on port 5432."
+            else
+              echo "DEV_CRAWL_DATABASE_URL is empty. Set the crawl session pooler URL on port 5432."
+            fi
+            exit 1
+          fi
+          for url in "$DATABASE_URL" "$CRAWL_DATABASE_URL"; do
+            case "$url" in
+              *:6543*) echo "Migrate needs the session pooler on port 5432, not 6543."; exit 1 ;;
+              *pgbouncer=true*) echo "Migrate needs session mode. Transaction mode cannot hold the lock."; exit 1 ;;
+              *:5432*) ;;
+              *) echo "Migrate needs a session pooler URL on port 5432."; exit 1 ;;
+            esac
+          done
 
       - run: npm ci
 
@@ -157,6 +168,11 @@ jobs:
           DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20"
           export DATABASE_URL
           npm run db:migrate
+          case "$CRAWL_DATABASE_URL" in
+            *\?*) crawl_sep='&' ;;
+            *) crawl_sep='?' ;;
+          esac
+          DATABASE_URL="${CRAWL_DATABASE_URL}${crawl_sep}connect_timeout=20" npm run db:migrate
 
       # Dev keeps the directory in step with the CSV. Production loads it from
       # the manual Load Kalodata directory workflow: the upsert holds the
@@ -167,8 +183,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client
-          case "$DATABASE_URL" in
+          case "$CRAWL_DATABASE_URL" in
             *\?*) sep='&' ;;
             *) sep='?' ;;
           esac
-          DATABASE_URL="${DATABASE_URL}${sep}connect_timeout=20" node scripts/load-kalodata-directory.mjs --yes --ci
+          CRAWL_DATABASE_URL="${CRAWL_DATABASE_URL}${sep}connect_timeout=20" node scripts/load-kalodata-directory.mjs --yes --ci
+          npm run db:publish-catalog

@@ -119,6 +119,10 @@ export const env = {
   graphControlUrl: () => (read("GRAPH_CONTROL_URL") ?? "").replace(/\/$/, ""),
   /** Same secret graph-control uses as GRAPH_CONTROL_TOKEN. Empty locally, where the crawl page has no password. */
   graphControlToken: () => read("GRAPH_CONTROL_TOKEN") ?? "",
+  /** Page enrich control. Local default is applied in enrich/control.ts when this is unset. */
+  enrichControlUrl: () => (read("ENRICH_CONTROL_URL") ?? "").replace(/\/$/, ""),
+  /** Same secret the enrich worker uses as ENRICH_CONTROL_TOKEN. Empty locally. */
+  enrichControlToken: () => read("ENRICH_CONTROL_TOKEN") ?? "",
   /** Retailer crawl control. Local default is applied in retail/control.ts when this is unset. */
   retailControlUrl: () => (read("RETAIL_CONTROL_URL") ?? "").replace(/\/$/, ""),
   /** Same secret retail crawl control uses as RETAIL_CONTROL_TOKEN. Empty locally. */
