@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { saveAsset } from "../assets/storage";
+import { readAssets, saveAsset } from "../assets/storage";
 import type { Brand } from "../queries/brands";
 import { defaultTerms, writeBrief } from "./brief";
 import { copyStored } from "./files";
@@ -105,8 +105,10 @@ async function namesFromDocs(brandId: string): Promise<string[]> {
   for (const doc of docs) {
     const cached = sheetNames.get(doc.id);
     if (cached) { names.push(...cached); continue; }
-    const [file] = await db.select({ data: Assets.data }).from(Assets).where(eq(Assets.id, doc.id)).limit(1);
-    const found = file ? namesInSheet(Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data)) : [];
+    // A Doc's bytes are kept in storage, not on its row, so the row alone reads as an empty file.
+    const [file] = await readAssets(eq(Assets.id, doc.id), 1).catch(() => []);
+    if (!file) continue;
+    const found = namesInSheet(file.data);
     sheetNames.set(doc.id, found);
     names.push(...found);
   }

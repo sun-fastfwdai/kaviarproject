@@ -71,7 +71,8 @@ export async function refreshPostsAction(slug: string, campaignId: string, postI
   }
 }
 
-const AgreementIn = z.object({ id: z.string().uuid(), title: z.string().trim().min(1, "Give each agreement a title").max(80), body: z.string().trim().min(1, "Write the terms of each agreement").max(4000) });
+// A starter agreement written from the brief keeps its own id ("starter-" and a hash of its words) until someone edits it.
+const AgreementIn = z.object({ id: z.string().uuid().or(z.string().regex(/^starter-[0-9a-f]{16}$/)), title: z.string().trim().min(1, "Give each agreement a title").max(80), body: z.string().trim().min(1, "Write the terms of each agreement").max(4000) });
 const AREAS = ["people", "ops", "content", "performance"] as const;
 
 /** The agreements stored on this creator campaign. No area means the ones a creator agrees to before it opens. */
