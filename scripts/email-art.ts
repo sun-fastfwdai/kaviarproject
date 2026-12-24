@@ -89,6 +89,12 @@ async function main() {
       person(R, 46, 54, LOOKS[2], { dir: -1, hold: "wave", up: wave(t, 2), blink: t > 0.7 && t < 0.8 }); parcel(R, 60, 54); tiny(R, 1, 1, 62, 45);
     } },
     mail: { say: ["NEW", "MESSAGE."], draw: (R, t) => { stripes(R, "#FFDD6B", "#F5CF4C"); letter(R, 15 + wave(t)); } },
+    // A brand's first hello to a creator: someone waving, with the product beside them.
+    hi: { say: ["HI", "THERE."], draw: (R, t) => {
+      stripes(R, "#BFD3FF", "#AFC6FB"); R(0, 50, w, 10, "#8199FB"); R(0, 50, w, 1, "#3B5BD9");
+      person(R, 14, 54, LOOKS[1], { hold: "wave", up: wave(t, 2), blink: t > 0.7 && t < 0.8 });
+      put(R, HERO, 1, 50, 54 + (wave(t) > 0 ? -1 : 0)); heart(R, 31, 20 - Math.round(t * 5), RED); heart(R, 62, 16 - Math.round(((t + 0.5) % 1) * 5), WHITE);
+    } },
   };
   void CARD; void BLUE;
 

@@ -1,7 +1,8 @@
 /** The emails' look: every kind of email has its picture, strangers' words stay words, and nothing points at the team's own sign-in. */
 import { existsSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ART, layout, type Art } from "@/lib/mail/layout";
+import { ART, layout, letter, type Art } from "@/lib/mail/layout";
+import { withoutButtonLine } from "@/lib/creators/composer";
 import { teamDoor } from "@/lib/door";
 
 beforeAll(() => { process.env.APP_URL = "https://kaviar.example"; });
@@ -41,5 +42,26 @@ describe("emails", () => {
     expect(text).not.toContain("Kaviar");
   });
   it("the code stays one piece, so it can be copied", () => { expect(layout({ art: "code", lines: ["Your sign-in code:"], code: "482913" }).html).toContain(">482913</td>"); });
+  it("an agent's email is in the same layout: the brand on top, a picture, its list as rows, one button, and the way out underneath", () => {
+    const body = "Hi Ana,\n\nHere is what it involves:\n- You get the serum free.\n- The idea: film it your way.\n\nOne thing: reply if you have a question.\n\nLumi & Co";
+    const html = letter({ body, brand: "Lumi & Co", art: "hi", button: { label: "Sign up", href: "https://kaviar.example/f/c/t?a=1&b=2" }, stop: { href: "https://kaviar.example/stop/x", postal: "1 Main St" } });
+    expect(html).toContain("Lumi &amp; Co</td></tr><tr><td style=\"padding:0;border-bottom"); // the brand, then the picture
+    expect(html).toContain('src="https://kaviar.example/mail/hi.gif"');
+    expect(html).not.toContain("mark.png");
+    expect(html.match(/<tr><td valign="top"/g)).toHaveLength(2); // the two list lines, and nothing else
+    expect(html).toContain("One thing: reply if you have a question.</p>"); // a sentence with a colon stays a sentence
+    expect(html).toContain('href="https://kaviar.example/f/c/t?a=1&amp;b=2"');
+    expect(html).toContain('<a href="https://kaviar.example/stop/x" style="color:#4E4E48">Stop hearing from us</a> · 1 Main St');
+    expect(html).toContain("background:#F7F6F2"); // the same paper as every other email
+  });
+  it("what an agent's email quotes from a stranger can't become part of the page", () => {
+    const evil = `<img src=x onerror="alert(1)">`, html = letter({ body: `Hi ${evil},\n\n- ${evil}\n\nhttps://x.example/"><script>alert(1)</script>`, brand: evil });
+    expect(html).not.toMatch(/<img src=x|<script/);
+  });
+  it("a first email never points at a button it does not have", () => {
+    const body = "Hi Ana,\n\nWe would love to send you the serum.\n\nIf this sounds good, the Sign up button is below.\n\nLumi";
+    expect(withoutButtonLine(body)).toBe("Hi Ana,\n\nWe would love to send you the serum.\n\nReply to this email if you would like to take part.\n\nLumi");
+    expect(withoutButtonLine("Hi Ana,\n\nWould you like to take part?\n\nLumi")).toBe("Hi Ana,\n\nWould you like to take part?\n\nLumi");
+  });
   it("no email names the team's sign-in", () => { for (const art of arts) expect(layout({ art, lines: ["Hi"] }).html).not.toContain(teamDoor()); });
 });

@@ -166,7 +166,7 @@ async function sendJob(jobId: string, kind: Kind): Promise<"sent" | "failed" | "
   const text = kind === "first_touch" ? `${words}\n\n${stopLine(draft.campaignInfluencerId, env.postalAddress())}` : words;
   const signup = formUrl && !firstTouchHasForm(draft.body) ? formUrl : null;
   const html = letter({
-    body: draft.body.trim(),
+    body: draft.body.trim(), brand: person.brandName, art: kind === "first_touch" ? "hi" : "mail",
     button: signup ? { label: "Sign up", href: signup } : undefined,
     stop: kind === "first_touch" ? { href: stopPageUrl(draft.campaignInfluencerId), postal: env.postalAddress() } : undefined,
   });
@@ -409,8 +409,9 @@ export async function previewDraftLetter(draftId: string, body: string): Promise
   const [sent] = await db.select({ n: sql<number>`count(*)::int` }).from(M).innerJoin(T, eq(T.id, M.threadId)).where(and(eq(T.campaignInfluencerId, draft.ci), eq(M.direction, "outbound")));
   const first = !sent?.n;
   const form = first || firstTouchHasForm(body) ? { adds: false, url: null } : await replyFormPreview(draft.ci);
+  const [from] = await db.select({ brand: B.name }).from(CI).innerJoin(Camp, eq(Camp.id, CI.campaignId)).innerJoin(B, eq(B.id, Camp.brandId)).where(eq(CI.id, draft.ci)).limit(1);
   return letter({
-    body: body.trim(),
+    body: body.trim(), brand: from?.brand, art: first ? "hi" : "mail",
     button: form.adds ? { label: "Sign up", href: form.url ?? "#" } : undefined,
     stop: first ? { href: stopPageUrl(draft.ci), postal: env.postalAddress() } : undefined,
   });

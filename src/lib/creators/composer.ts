@@ -54,9 +54,14 @@ const Written = z.object({
   body: z.string().min(1).max(6000),
 });
 
+/** A first email carries no button, so a sentence that points at one is replaced with the step that does exist: replying. */
+export function withoutButtonLine(body: string): string {
+  return body.replace(/[^.!?\n]*\b(?:sign[- ]?up|signup) (?:button|form|link)\b[^.!?\n]*[.!?]?/gi, "Reply to this email if you would like to take part.").trim();
+}
+
 const SYSTEM = `You write one email for a creator campaign. A person approves it before it sends. You do not send it.
 
-The instruction says what the email must do. You write the subject and body. A reply answers what they asked first, then the next step, in under 90 words. If this is a reply and they have not signed up, the last line says the Sign up button is below; say it once. Do not repeat terms they were already sent unless they ask. Use only the facts given. A fact given here outranks the instruction: if the instruction calls something unknown and a fact states it, use the fact. Never invent a fee, a deadline, or a promise. Never write a signup link. Never use a placeholder like [Your Name]. Sign with the brand name. A gifted campaign is free product, not a paid partnership. Plain sentences, no markdown.`;
+The instruction says what the email must do. You write the subject and body. A reply answers what they asked first, then the next step, in under 90 words. If this is a reply and they have not signed up, the last line says the Sign up button is below; say it once. A first email, when there are no messages yet, has no button and no form: never mention one, and end by asking them to reply if they would like to take part. Do not repeat terms they were already sent unless they ask. Use only the facts given. A fact given here outranks the instruction: if the instruction calls something unknown and a fact states it, use the fact. Never invent a fee, a deadline, or a promise. Never write a signup link. Never use a placeholder like [Your Name]. Sign with the brand name. A gifted campaign is free product, not a paid partnership. Plain sentences, no markdown.`;
 
 const OFFER: Record<string, (fee: number | null) => string> = {
   gifted: () => "Gifted. They get the product free. No fee. If they ask to be paid, say kindly that this one is product only, and do not offer money or a paid campaign.",
@@ -142,7 +147,7 @@ export async function composeInstructedEmail(campaignInfluencerId: string, instr
   });
   if (!written) return { error: aiFailure() || "The draft model returned nothing." };
   let body = written.body.trim();
-  if (outbound === 0) body = body.replace(/https?:\/\/\S*\/f\/c\/\S*/gi, "").trim();
+  if (outbound === 0) body = withoutButtonLine(body.replace(/https?:\/\/\S*\/f\/c\/\S*/gi, "").trim());
   if (outbound === 0 && firstTouchHasForm(body)) return { error: "A first email cannot include the signup form." };
   const callsItPaid = /paid partnership/i.test(`${written.subject}\n${body}`.replace(/not a paid partnership/gi, ""));
   if (who.playbook === "product_seeding" && callsItPaid) return { error: "A gifted campaign cannot call this a paid partnership." };
