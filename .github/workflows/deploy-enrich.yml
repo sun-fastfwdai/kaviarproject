@@ -19,6 +19,7 @@ on:
     paths:
       - Dockerfile.enrich
       - src/lib/creators/page-enrich.ts
+      - src/lib/creators/page-place.ts
       - src/lib/db/**
       - scripts/page-enrich-worker.ts
       - scripts/railway-ensure-enrich.mjs

@@ -498,6 +498,13 @@
       "when": 1798030800000,
       "tag": "0064_catalog_publish_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798081200000,
+      "tag": "0065_creator_page_profile_place",
+      "breakpoints": true
     }
   ]
 }
