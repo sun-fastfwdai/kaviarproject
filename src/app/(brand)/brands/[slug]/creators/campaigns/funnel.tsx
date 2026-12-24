@@ -213,7 +213,7 @@ function Tile({ cell, i, tall, before }: { cell: Cell; i: number; tall?: boolean
           : <Icon name={ICON[cell.key]} size={15} color={cell.on ? "rgba(255,255,255,.56)" : "#8B8883"} />}
       </span>
       {tall ? (
-        <span className="col g8" style={{ alignItems: "center", margin: "auto 0", padding: "8px 0" }}>
+        <span className="ring-col">
           <Ring share={share} on={cell.on}>{num(cell.n)}</Ring>
           <span className="s tnum" style={{ textAlign: "center" }}>{cell.d ? `${cell.sub} of ${num(cell.d)} ${before}` : "\u00a0"}</span>
         </span>
@@ -235,12 +235,12 @@ function Tile({ cell, i, tall, before }: { cell: Cell; i: number; tall?: boolean
 function Ring({ share, on, children }: { share: number; on: boolean; children: React.ReactNode }) {
   const size = 84, w = 7, r = (size - w) / 2, c = 2 * Math.PI * r;
   return (
-    <span style={{ position: "relative", width: size, height: size, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ position: "absolute", inset: 0, transform: "rotate(-90deg)" }} aria-hidden>
+    <span className="ring">
+      <svg viewBox={`0 0 ${size} ${size}`} aria-hidden>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={on ? "rgba(255,255,255,.18)" : "var(--tray-2)"} strokeWidth={w} />
         {share > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={on ? "#fff" : "var(--ink)"} strokeWidth={w} strokeLinecap="round" strokeDasharray={`${share * c} ${c}`} />}
       </svg>
-      <span className="bt-n" style={{ fontSize: 28, lineHeight: "34px" }}>{children}</span>
+      <span className="bt-n ring-n">{children}</span>
     </span>
   );
 }
