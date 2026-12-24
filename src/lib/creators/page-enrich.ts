@@ -2,6 +2,7 @@ import "server-only";
 import { crawlPool } from "../db/crawl";
 import { pool as appPool } from "../db";
 import { cachedRead, timedPoolQuery } from "../db/short-query";
+import { placeOf } from "./page-place";
 
 const pool = process.env.KAVIAR_CRAWL_WRITER === "1" ? crawlPool() : appPool;
 const claimsFilter = (usernameSql: string) =>
@@ -23,6 +24,9 @@ export type EnrichRow = {
   category: string;
   tags: string[];
   keywords: string[];
+  city: string;
+  metro: string;
+  region: string;
   videosSeen: number;
 };
 
@@ -153,6 +157,9 @@ function whereSql(source: EnrichSource, o: { q: string; emailOnly: boolean; enri
            OR p2.subcategories @> ARRAY[$${token}]::text[]
            OR p2.caption_hashtags @> ARRAY[$${token}]::text[]
            OR COALESCE(p2.category, '') ILIKE $${params.length}
+           OR COALESCE(p2.city, '') ILIKE $${params.length}
+           OR COALESCE(p2.metro, '') ILIKE $${params.length}
+           OR COALESCE(p2.region, '') ILIKE $${params.length}
            OR EXISTS (SELECT 1 FROM unnest(COALESCE(p2.keywords, '{}')) kw WHERE kw ILIKE $${params.length})
         UNION
         SELECT v.creator_id FROM creator_page_videos v
@@ -210,7 +217,8 @@ export async function listEnrich(source: EnrichSource, o: { q: string; emailOnly
     `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
             (${s.email} IS NOT NULL AND btrim(${s.email}) <> '') AS "hasEmail",
             p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
-            COALESCE(p.tags, '{}') AS tags, COALESCE(p.keywords, '{}') AS keywords, COALESCE(p.videos_seen, 0) AS "videosSeen"
+            COALESCE(p.tags, '{}') AS tags, COALESCE(p.keywords, '{}') AS keywords, COALESCE(p.videos_seen, 0) AS "videosSeen",
+            COALESCE(p.city, '') AS city, COALESCE(p.metro, '') AS metro, COALESCE(p.region, '') AS region
      FROM ${s.from} ${clause}
      ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -294,11 +302,14 @@ async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; b
       pinnedSkipped: number;
       tags: string[] | null;
       keywords: string[] | null;
+      city: string;
+      metro: string;
+      region: string;
     }>(
       `SELECT a.username, a.username AS "creatorId",
               p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
               COALESCE(p.videos_seen, 0) AS "videosSeen", COALESCE(p.pinned_skipped, 0) AS "pinnedSkipped",
-              p.tags, p.keywords
+              p.tags, p.keywords, COALESCE(p.city, '') AS city, COALESCE(p.metro, '') AS metro, COALESCE(p.region, '') AS region
        FROM tiktok_accounts a
        LEFT JOIN creator_page_profiles p ON p.creator_id = a.username
        WHERE a.username = ANY($1::text[])`,
@@ -317,11 +328,14 @@ async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; b
         pinnedSkipped: number;
         tags: string[] | null;
         keywords: string[] | null;
+        city: string;
+        metro: string;
+        region: string;
       }>(
         `SELECT lower(k.username) AS username, k.creator_id AS "creatorId",
                 p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
                 COALESCE(p.videos_seen, 0) AS "videosSeen", COALESCE(p.pinned_skipped, 0) AS "pinnedSkipped",
-                p.tags, p.keywords
+                p.tags, p.keywords, COALESCE(p.city, '') AS city, COALESCE(p.metro, '') AS metro, COALESCE(p.region, '') AS region
          FROM tiktok_kalodata_creators k
          LEFT JOIN creator_page_profiles p ON p.creator_id = k.creator_id
          WHERE lower(k.username) = ANY($1::text[])`,
@@ -353,6 +367,9 @@ async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; b
         category: profile.category,
         tags: profile.tags ?? [],
         keywords: profile.keywords ?? [],
+        city: profile.city ?? "",
+        metro: profile.metro ?? "",
+        region: profile.region ?? "",
         videosSeen: profile.videosSeen,
       });
       if (found.length >= limit) return found;
@@ -373,7 +390,8 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
       `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
               (${s.email} IS NOT NULL AND btrim(${s.email}) <> '') AS "hasEmail",
               p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
-              COALESCE(p.videos_seen, 0) AS "videosSeen"
+              COALESCE(p.tags, '{}') AS tags, COALESCE(p.keywords, '{}') AS keywords, COALESCE(p.videos_seen, 0) AS "videosSeen",
+              COALESCE(p.city, '') AS city, COALESCE(p.metro, '') AS metro, COALESCE(p.region, '') AS region
        FROM ${s.from} ${next}
        ORDER BY ${s.followers} DESC NULLS LAST, ${s.username}${o.limit && o.limit > 0 ? ` LIMIT ${Math.floor(o.limit)}` : ""}`,
       params,
@@ -385,7 +403,8 @@ async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boole
     `SELECT ${s.id} AS "creatorId", ${s.username} AS username, ${s.name} AS name, ${s.followers} AS followers,
             (${s.email} IS NOT NULL AND btrim(${s.email}) <> '') AS "hasEmail",
             p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
-            COALESCE(p.videos_seen, 0) AS "videosSeen"
+            COALESCE(p.tags, '{}') AS tags, COALESCE(p.keywords, '{}') AS keywords, COALESCE(p.videos_seen, 0) AS "videosSeen",
+            COALESCE(p.city, '') AS city, COALESCE(p.metro, '') AS metro, COALESCE(p.region, '') AS region
      FROM ${s.from} ${clause}
      ORDER BY p.pulled_at ASC NULLS FIRST, ${s.followers} DESC NULLS LAST, ${s.username}${limit}`,
     params,
@@ -654,12 +673,29 @@ async function tikhubSlot() {
   if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
 }
 
+type AccountPlace = { name: string; bio: string; city: string | null; metro: string | null; region: string | null };
+
+async function readAccountPlace(creatorId: string, username: string): Promise<AccountPlace> {
+  const row = await pool.query<AccountPlace>(
+    `SELECT COALESCE(NULLIF(a.name, ''), k.nickname, '') AS name,
+            COALESCE(a.bio, '') AS bio,
+            a.city, a.metro, a.region
+     FROM (SELECT $1::text AS username, $2::text AS creator_id) x
+     LEFT JOIN tiktok_accounts a ON a.username = x.username OR a.username = x.creator_id
+     LEFT JOIN tiktok_kalodata_creators k ON k.creator_id = x.creator_id OR lower(k.username) = x.username
+     LIMIT 1`,
+    [username, creatorId],
+  );
+  return row.rows[0] ?? { name: "", bio: "", city: null, metro: null, region: null };
+}
+
 async function enrichOne(creatorId: string, username: string) {
   await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE status = 'running' AND current_username = $1`, [username]);
+  const account = await readAccountPlace(creatorId, username);
   const videos = await fetchUserPosts(username);
   await pool.query(`UPDATE creator_page_enrich_jobs SET updated_at = NOW() WHERE status = 'running' AND current_username = $1`, [username]);
   const open = videos.filter((video) => !video.pinned);
-  const label = await labelCreator(open, videos);
+  const label = await labelCreator(open, videos, account);
   applyVideoJudgment(videos, label.videos);
   await pool.query(
     `DELETE FROM creator_page_videos WHERE creator_id = $1 AND NOT (video_id = ANY($2::text[]))`,
@@ -683,27 +719,40 @@ async function enrichOne(creatorId: string, username: string) {
       [creatorId, video.videoId, video.pinned, video.pageIndex, video.postedOn, video.plays, video.likes, video.comments, video.shares, video.collects, video.downloads, video.durationS, video.aiLabel, video.createdByAi, video.aiSource, video.hasShopAnchor, video.onScreenText, video.caption, video.hashtags, video.mentions, video.captionTopics, video.subject, video.framing, video.setting],
     );
   }
-  const summary = summarize(videos, label);
+  const summary = summarize(videos, label, account);
   await pool.query(
     `INSERT INTO creator_page_profiles (
       creator_id, videos_seen, pinned_skipped, face_videos, product_only_videos, ai_labeled, shop_anchors, slideshows,
       min_plays, median_plays, max_plays, std_plays, engagement, comment_rate, share_rate, newest_post_on,
-      age_band, ethnicity, gender_presentation, language, role, commercial, catalog, category, subcategories, tags,
+      age_band, ethnicity, gender_presentation, language, city, metro, region, role, commercial, catalog, category, subcategories, tags,
       caption_topics, caption_hashtags, keywords, looks_score, face_features, appearance, account_kind, model, pulled_at, labeled_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,NOW(),NOW())
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,NOW(),NOW())
     ON CONFLICT (creator_id) DO UPDATE SET
       videos_seen = EXCLUDED.videos_seen, pinned_skipped = EXCLUDED.pinned_skipped, face_videos = EXCLUDED.face_videos,
       product_only_videos = EXCLUDED.product_only_videos, ai_labeled = EXCLUDED.ai_labeled, shop_anchors = EXCLUDED.shop_anchors,
       slideshows = EXCLUDED.slideshows, min_plays = EXCLUDED.min_plays, median_plays = EXCLUDED.median_plays, max_plays = EXCLUDED.max_plays,
       std_plays = EXCLUDED.std_plays, engagement = EXCLUDED.engagement, comment_rate = EXCLUDED.comment_rate, share_rate = EXCLUDED.share_rate,
       newest_post_on = EXCLUDED.newest_post_on, age_band = EXCLUDED.age_band, ethnicity = EXCLUDED.ethnicity,
-      gender_presentation = EXCLUDED.gender_presentation, language = EXCLUDED.language, role = EXCLUDED.role, commercial = EXCLUDED.commercial,
+      gender_presentation = EXCLUDED.gender_presentation, language = EXCLUDED.language, city = EXCLUDED.city, metro = EXCLUDED.metro, region = EXCLUDED.region,
+      role = EXCLUDED.role, commercial = EXCLUDED.commercial,
       catalog = EXCLUDED.catalog, category = EXCLUDED.category, subcategories = EXCLUDED.subcategories, tags = EXCLUDED.tags,
       caption_topics = EXCLUDED.caption_topics, caption_hashtags = EXCLUDED.caption_hashtags, keywords = EXCLUDED.keywords, looks_score = EXCLUDED.looks_score,
       face_features = EXCLUDED.face_features, appearance = EXCLUDED.appearance, account_kind = EXCLUDED.account_kind,
       model = EXCLUDED.model, pulled_at = NOW(), labeled_at = NOW()`,
-    [creatorId, summary.videosSeen, summary.pinnedSkipped, summary.faceVideos, summary.productOnlyVideos, summary.aiLabeled, summary.shopAnchors, summary.slideshows, summary.minPlays, summary.medianPlays, summary.maxPlays, summary.stdPlays, summary.engagement, summary.commentRate, summary.shareRate, summary.newestPostOn, summary.ageBand, summary.ethnicity, summary.genderPresentation, summary.language, summary.role, summary.commercial, summary.catalog, summary.category, summary.subcategories, summary.tags, summary.captionTopics, summary.captionHashtags, summary.keywords, summary.looksScore, summary.faceFeatures, summary.appearance, summary.accountKind, summary.model],
+    [creatorId, summary.videosSeen, summary.pinnedSkipped, summary.faceVideos, summary.productOnlyVideos, summary.aiLabeled, summary.shopAnchors, summary.slideshows, summary.minPlays, summary.medianPlays, summary.maxPlays, summary.stdPlays, summary.engagement, summary.commentRate, summary.shareRate, summary.newestPostOn, summary.ageBand, summary.ethnicity, summary.genderPresentation, summary.language, summary.city, summary.metro, summary.region, summary.role, summary.commercial, summary.catalog, summary.category, summary.subcategories, summary.tags, summary.captionTopics, summary.captionHashtags, summary.keywords, summary.looksScore, summary.faceFeatures, summary.appearance, summary.accountKind, summary.model],
   );
+  if (summary.city || summary.metro || summary.region) {
+    await pool.query(
+      `UPDATE tiktok_accounts SET
+         city = COALESCE(NULLIF(city, ''), NULLIF($2, ''), city),
+         metro = COALESCE(NULLIF(metro, ''), NULLIF($3, ''), metro),
+         region = COALESCE(NULLIF(region, ''), NULLIF($4, ''), region),
+         updated_at = NOW()
+       WHERE username = $1
+         AND ((COALESCE(city, '') = '' AND $2 <> '') OR (COALESCE(metro, '') = '' AND $3 <> '') OR (COALESCE(region, '') = '' AND $4 <> ''))`,
+      [username, summary.city, summary.metro, summary.region],
+    );
+  }
 }
 
 async function fetchUserPosts(username: string) {
@@ -885,6 +934,8 @@ type LabelJudgment = {
   ethnicity?: string;
   gender_presentation?: string;
   language?: string;
+  city?: string;
+  region?: string;
   role?: string;
   commercial?: string;
   catalog?: string;
@@ -899,19 +950,22 @@ type LabelJudgment = {
   model: string;
 };
 
-async function labelCreator(open: PageVideo[], all: { pinned: boolean }[]) {
+async function labelCreator(open: PageVideo[], all: { pinned: boolean }[], account: AccountPlace) {
   if (!all.length) throw new Error("TikHub returned no videos.");
   if (!open.length && all.length) {
-    return { videos: [], category: "other", account_kind: "person", role: "unclear", commercial: "organic", catalog: "none", tags: [], subcategories: [], model: "" };
+    return { videos: [], category: "other", account_kind: "person", role: "unclear", commercial: "organic", catalog: "none", tags: [], subcategories: [], city: "", region: "", model: "" };
   }
   const shown = open.slice(0, 10);
   const withCover: string[] = [];
   const prompt = `These are unpinned recent TikTok posts, in order. Cover images follow for the first videos that have one.
-Judge only the words and those covers. Leave age, ethnicity, and gender as unknown when no face is visible.
+Creator name: ${account.name || ""}
+Creator bio: ${account.bio || ""}
+Judge only the words, the bio, and those covers. Leave age, ethnicity, and gender as unknown when no face is visible. Leave city and region empty when no place is stated.
 Return only JSON:
 {"videos":[{"video_id":"","subject":"face|hands|back|none","framing":"product|person|mixed|deal_page","setting":"home|store|studio|outdoor|unknown","on_screen_text":false}],
-"age_band":"teen|20s|30s|40s_plus|unknown","ethnicity":"east_asian|south_asian|southeast_asian|black|white|latino|middle_eastern|mixed|unknown","gender_presentation":"woman|man|mixed|unknown","language":"","role":"founder|affiliate|wearer|unclear","commercial":"organic|soft|hard","catalog":"single|many|none","category":"beauty|apparel|home|food|toy|fitness|kids|pet|health|other","subcategories":[],"tags":[],"keywords":[],"looks_score":null,"face_features":[],"appearance":[],"account_kind":"person|faceless|synthetic|mixed"}
+"age_band":"teen|20s|30s|40s_plus|unknown","ethnicity":"east_asian|south_asian|southeast_asian|black|white|latino|middle_eastern|mixed|unknown","gender_presentation":"woman|man|mixed|unknown","language":"","city":"","region":"","role":"founder|affiliate|wearer|unclear","commercial":"organic|soft|hard","catalog":"single|many|none","category":"beauty|apparel|home|food|toy|fitness|kids|pet|health|other","subcategories":[],"tags":[],"keywords":[],"looks_score":null,"face_features":[],"appearance":[],"account_kind":"person|faceless|synthetic|mixed"}
 keywords are searchable words taken from the captions and covers, including product, life-stage, and topic words such as maternity, pregnancy, toddler, skincare. Keep the creator's own words.
+city is a short lowercase place from the bio, captions, or covers, such as los angeles, new york, miami, dallas, seoul. region is a country code such as US, KR, JP, GB. Leave both empty when the page does not name a place. Do not invent a city.
 category is the single main shelf of the whole page, not one video. Use beauty only when skincare, makeup, or hair is the main subject across the page. A family, lifestyle, comedy, or travel page stays other even if one post mentions hair or makeup. Use food when cooking or recipes are the main subject. Use apparel when outfits or clothing sales are the main subject.
 subcategories are the product types, from: skincare, makeup, hair, fragrance, nails, outfit, shoes, jewelry, furniture, kitchen, decor, supplement, snack, electronics, baby, cleaning.
 tags are every distinct concrete word you can actually support from the captions and covers. Return as many as the page supports: visible objects, products, foods, brands, places, holidays, clothing, actions, and the creator's own topic words. Use short lowercase words or hyphenated phrases. Keep the creator's own words. Deduplicate. Do not invent tags that are not in the captions or covers. Do not return category labels such as people, body, setting, action, style, commerce, topic, or life-stage. Do not return an empty tags list when a face, hands, product, outfit, or on-screen text is visible.
@@ -979,7 +1033,7 @@ function applyVideoJudgment(videos: PageVideo[], judged: LabelJudgment["videos"]
   }
 }
 
-function summarize(videos: PageVideo[], judgment: LabelJudgment) {
+function summarize(videos: PageVideo[], judgment: LabelJudgment, account: AccountPlace) {
   const open = videos.filter((video) => !video.pinned);
   const faceVideos = open.filter((video) => video.subject === "face").length;
   const faceSeen = faceVideos > 0;
@@ -994,6 +1048,12 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment) {
   const language = languageOf(judgment.language, open);
   const tags = tagsOf(judgment.tags, open);
   const subcategories = wordList(judgment.subcategories, SUBCATEGORIES, 4);
+  const place = placeOf({
+    city: judgment.city,
+    region: judgment.region,
+    texts: [account.name, account.bio, ...open.flatMap((video) => [video.caption, ...video.hashtags, ...video.captionTopics]), ...tags],
+    fallback: { city: account.city, metro: account.metro, region: account.region },
+  });
   return {
     videosSeen: open.length,
     pinnedSkipped: videos.length - open.length,
@@ -1014,6 +1074,9 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment) {
     ethnicity: faceSeen ? String(judgment.ethnicity || "unknown").slice(0, 40) : "",
     genderPresentation: faceSeen ? oneOf(judgment.gender_presentation, GENDERS, "unknown") : "",
     language,
+    city: place.city,
+    metro: place.metro,
+    region: place.region,
     role: oneOf(judgment.role, ROLES, "unclear"),
     commercial: oneOf(judgment.commercial, COMMERCIALS, "organic"),
     catalog: oneOf(judgment.catalog, CATALOGS, "none"),
@@ -1024,6 +1087,7 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment) {
     captionHashtags: [...hashtagCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12).map(([tag]) => tag),
     keywords: keywordBag([
       category, judgment.role, judgment.commercial, judgment.catalog, language,
+      place.city, place.metro, place.region,
       ...subcategories,
       ...tags,
       ...freeWords(judgment.keywords, 40),

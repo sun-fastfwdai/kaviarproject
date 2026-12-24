@@ -13,6 +13,9 @@ type Row = {
   category: string;
   tags: string[];
   keywords: string[];
+  city: string;
+  metro: string;
+  region: string;
   videosSeen: number;
 };
 type Job = {
@@ -243,7 +246,7 @@ export function EnrichPanel() {
               <span className="sm">{row.hasEmail ? "Yes" : "No"}</span>
               <span className="sm tnum">{row.pulledAt ? row.videosSeen : "–"}</span>
               <span className="xs i2">{when(row.pulledAt)}</span>
-              <span className="col" style={{ minWidth: 0 }} title={[...(row.tags ?? []), ...(row.keywords ?? [])].join(", ") || undefined}><span className="xs">{row.labeledAt && row.tags?.length ? row.category || "Labeled" : "Not labeled"}</span>{row.tags?.length ? <span className="xs i3 ell">{row.tags.join(", ")}</span> : null}{row.keywords?.length ? <span className="xs i3 ell">{row.keywords.slice(0, 8).join(", ")}</span> : null}</span>
+              <span className="col" style={{ minWidth: 0 }} title={[row.city, row.metro, row.region, ...(row.tags ?? []), ...(row.keywords ?? [])].filter(Boolean).join(", ") || undefined}><span className="xs">{row.labeledAt && row.tags?.length ? row.category || "Labeled" : "Not labeled"}</span>{row.city || row.metro || row.region ? <span className="xs i3 ell">{[row.city, row.metro, row.region].filter(Boolean).join(" · ")}</span> : null}{row.tags?.length ? <span className="xs i3 ell">{row.tags.join(", ")}</span> : null}{row.keywords?.length ? <span className="xs i3 ell">{row.keywords.slice(0, 8).join(", ")}</span> : null}</span>
             </div>
           ))}
         </div>
