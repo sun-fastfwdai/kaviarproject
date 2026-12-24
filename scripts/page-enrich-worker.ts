@@ -85,7 +85,7 @@ async function main() {
     console.log(`page-enrich health on ${port}`);
   });
 
-  const publishEvery = Math.max(2000, Number(process.env.ENRICH_PUBLISH_MS || 5000) || 5000);
+  const publishEvery = Math.max(5000, Number(process.env.ENRICH_PUBLISH_MS || 15000) || 15000);
   setInterval(() => {
     void publishCreatorCatalog().catch((err) => {
       console.error(`[enrich] publish: ${err instanceof Error ? err.message : String(err)}`);

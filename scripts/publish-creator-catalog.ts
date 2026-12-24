@@ -90,31 +90,57 @@ async function publishQuery(crawl: Pool, app: Pool, table: string, cols: { colum
   return selected.rows.length;
 }
 
+let publishing = false;
+let crawlPool: Pool | null = null;
+let appPool: Pool | null = null;
+
+function crawl() {
+  crawlPool ??= new Pool({ connectionString: need("CRAWL_DATABASE_URL"), max: 2 });
+  return crawlPool;
+}
+
+function app() {
+  appPool ??= new Pool({ connectionString: need("DATABASE_URL"), max: 2 });
+  return appPool;
+}
+
+async function latestWatermark(pool: Pool, table: string, column: string) {
+  const row = await pool.query<{ at: Date | null }>(`SELECT max(${column}) AS at FROM ${table}`);
+  return row.rows[0]?.at ?? null;
+}
+
 export async function publishCreatorCatalog() {
-  const crawl = new Pool({ connectionString: need("CRAWL_DATABASE_URL"), max: 2 });
-  const app = new Pool({ connectionString: need("DATABASE_URL"), max: 2 });
+  if (publishing) return;
+  publishing = true;
   try {
+    const crawlDb = crawl();
+    const appDb = app();
     let creatorsMoved = false;
     let profilesMoved = false;
     for (const table of TABLES) {
-      const cols = await columns(crawl, table.name);
+      const cols = await columns(crawlDb, table.name);
       if (!cols.length) continue;
       if (table.name === "creator_page_videos") {
-        const videoMark = await watermark(app, table.name);
-        const since = videoMark ? await watermark(app, "creator_page_profiles") : null;
+        const videoMark = await watermark(appDb, table.name);
+        const since = videoMark ? await watermark(appDb, "creator_page_profiles") : null;
         if (!videoMark) {
-          const crawlCount = (await crawl.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
-          const appCount = (await app.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
+          const crawlCount = (await crawlDb.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
+          const appCount = (await appDb.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
           if (crawlCount === appCount) {
-            await saveWatermark(app, table.name, new Date());
+            await saveWatermark(appDb, table.name, new Date());
             console.log(`${table.name} already matches ${crawlCount}`);
             continue;
           }
         }
         if (since) {
+          const latest = await latestWatermark(crawlDb, "creator_page_profiles", "pulled_at");
+          if (latest && latest <= since) {
+            await saveWatermark(appDb, table.name, new Date());
+            continue;
+          }
           await publishQuery(
-            crawl,
-            app,
+            crawlDb,
+            appDb,
             table.name,
             cols,
             table.key,
@@ -124,58 +150,62 @@ export async function publishCreatorCatalog() {
             [since],
           );
         } else {
-          await publishQuery(crawl, app, table.name, cols, table.key, `SELECT * FROM ${table.name}`);
+          await publishQuery(crawlDb, appDb, table.name, cols, table.key, `SELECT * FROM ${table.name}`);
         }
-        await saveWatermark(app, table.name, new Date());
+        await saveWatermark(appDb, table.name, new Date());
         continue;
       }
       if (!table.watermark) {
-        const already = await watermark(app, table.name);
+        const already = await watermark(appDb, table.name);
         if (already && !creatorsMoved && !profilesMoved) continue;
         if (!already) {
-          const crawlCount = (await crawl.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
-          const appCount = (await app.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
+          const crawlCount = (await crawlDb.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
+          const appCount = (await appDb.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
           if (crawlCount === appCount) {
-            await saveWatermark(app, table.name, new Date());
+            await saveWatermark(appDb, table.name, new Date());
             console.log(`${table.name} already matches ${crawlCount}`);
             continue;
           }
         }
-        await publishQuery(crawl, app, table.name, cols, table.key, `SELECT * FROM ${table.name}`);
-        await saveWatermark(app, table.name, new Date());
+        await publishQuery(crawlDb, appDb, table.name, cols, table.key, `SELECT * FROM ${table.name}`);
+        await saveWatermark(appDb, table.name, new Date());
         continue;
       }
-      const since = await watermark(app, table.name);
+      const since = await watermark(appDb, table.name);
       if (!since) {
-        const crawlCount = (await crawl.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
-        const appCount = (await app.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
+        const crawlCount = (await crawlDb.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
+        const appCount = (await appDb.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`)).rows[0]?.n ?? "0";
         if (crawlCount === appCount) {
-          const latest = await crawl.query<{ at: Date | null }>(`SELECT max(${table.watermark}) AS at FROM ${table.name}`);
-          await saveWatermark(app, table.name, latest.rows[0]?.at ?? new Date());
+          const latest = await latestWatermark(crawlDb, table.name, table.watermark);
+          await saveWatermark(appDb, table.name, latest ?? new Date());
           console.log(`${table.name} already matches ${crawlCount}`);
           continue;
         }
       }
+      const latest = table.watermark ? await latestWatermark(crawlDb, table.name, table.watermark) : null;
+      if (since && latest && latest <= since) continue;
       const count = since
-        ? await publishQuery(crawl, app, table.name, cols, table.key, `SELECT * FROM ${table.name} WHERE ${table.watermark} IS NOT NULL AND ${table.watermark} > $1`, [since])
-        : await publishQuery(crawl, app, table.name, cols, table.key, `SELECT * FROM ${table.name}`);
+        ? await publishQuery(crawlDb, appDb, table.name, cols, table.key, `SELECT * FROM ${table.name} WHERE ${table.watermark} IS NOT NULL AND ${table.watermark} > $1`, [since])
+        : await publishQuery(crawlDb, appDb, table.name, cols, table.key, `SELECT * FROM ${table.name}`);
       if (table.name === "tiktok_kalodata_creators" && count) creatorsMoved = true;
       if (table.name === "creator_page_profiles" && count) profilesMoved = true;
-      const latest = await crawl.query<{ at: Date | null }>(`SELECT max(${table.watermark}) AS at FROM ${table.name}`);
-      await saveWatermark(app, table.name, latest.rows[0]?.at ?? since);
+      await saveWatermark(appDb, table.name, latest ?? since);
     }
   } finally {
-    await crawl.end();
-    await app.end();
+    publishing = false;
   }
 }
 
 const invoked = process.argv[1]?.includes("publish-creator-catalog");
 if (invoked) {
-  publishCreatorCatalog().then(() => {
+  publishCreatorCatalog().then(async () => {
     console.log("Published creator catalog");
-  }).catch((err) => {
+    await crawlPool?.end();
+    await appPool?.end();
+  }).catch(async (err) => {
     console.error(err instanceof Error ? err.message : err);
+    await crawlPool?.end();
+    await appPool?.end();
     process.exit(1);
   });
 }

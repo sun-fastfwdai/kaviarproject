@@ -1111,7 +1111,7 @@ export const tiktokKalodataCreators = pgTable(
     rank: jsonb("rank"),
     region: text("region").notNull().default("US"),
   },
-  (t) => [index("tiktok_kalodata_creators_username").on(t.username), index("tiktok_kalodata_creators_level").on(t.level)],
+  (t) => [index("tiktok_kalodata_creators_username").on(t.username), index("tiktok_kalodata_creators_level").on(t.level), index("tiktok_kalodata_creators_updated_at").on(t.updatedAt)],
 );
 
 export const kayCampaigns = pgTable(
@@ -1713,7 +1713,7 @@ export const tiktokAccounts = pgTable(
     shopGmvRegion: text("shop_gmv_region"),
     shopGmvCheckedAt: stamp("shop_gmv_checked_at"),
   },
-  (t) => [index("tiktok_accounts_candidate_idx").on(t.expandedAt, t.metro, t.isUgc, t.isBeauty), index("tiktok_accounts_email_followers_idx").on(t.followers.desc(), t.username).where(sql`email IS NOT NULL AND btrim(email) <> ''`)],
+  (t) => [index("tiktok_accounts_candidate_idx").on(t.expandedAt, t.metro, t.isUgc, t.isBeauty), index("tiktok_accounts_email_followers_idx").on(t.followers.desc(), t.username).where(sql`email IS NOT NULL AND btrim(email) <> ''`), index("tiktok_accounts_updated_at").on(t.updatedAt)],
 );
 
 export const tiktokCrawlRuns = pgTable(
@@ -2222,6 +2222,7 @@ export const creatorPageProfiles = pgTable(
     index("creator_page_profiles_account_kind_idx").on(t.accountKind),
     index("creator_page_profiles_caption_topics_idx").using("gin", t.captionTopics),
     index("creator_page_profiles_keywords_idx").using("gin", t.keywords),
+    index("creator_page_profiles_pulled_at").on(t.pulledAt),
   ],
 );
 
@@ -2246,7 +2247,7 @@ export const creatorPageEnrichJobs = pgTable(
     createdAt: tz("created_at").notNull().defaultNow(),
     updatedAt: tz("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("creator_page_enrich_jobs_status").on(t.status, t.createdAt)],
+  (t) => [index("creator_page_enrich_jobs_status").on(t.status, t.createdAt), index("creator_page_enrich_jobs_updated_at").on(t.updatedAt)],
 );
 
 export const creatorPageEnrichClaims = pgTable(
