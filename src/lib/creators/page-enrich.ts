@@ -4,6 +4,7 @@ import { pool as appPool } from "../db";
 import { cachedRead, timedPoolQuery } from "../db/short-query";
 import { placeOf } from "./page-place";
 import { withCreatorRetry } from "./page-enrich-retry";
+import { crawlPickQuery } from "./page-enrich-pick";
 
 const pool = process.env.KAVIAR_CRAWL_WRITER === "1" ? crawlPool() : appPool;
 const claimsFilter = (usernameSql: string) =>
@@ -43,12 +44,12 @@ export type EnrichJob = {
   concurrency: number;
 };
 
-const CONCURRENCY_MAX = Math.max(1, Math.min(16, Number(process.env.ENRICH_CONCURRENCY_MAX || 16) || 16));
+const CONCURRENCY_MAX = Math.max(1, Math.min(32, Number(process.env.ENRICH_CONCURRENCY_MAX || 32) || 32));
 const CLAIM_STALE = "10 minutes";
 
 export function clampConcurrency(value: unknown) {
   const n = Math.floor(Number(value));
-  if (!Number.isFinite(n) || n < 1) return 16;
+  if (!Number.isFinite(n) || n < 1) return Math.min(CONCURRENCY_MAX, 16);
   return Math.min(CONCURRENCY_MAX, n);
 }
 
@@ -255,127 +256,16 @@ export async function countEnrich(source: EnrichSource, o: { q: string; emailOnl
   return count.rows[0]?.n ?? 0;
 }
 
-function needsEnrich(row: { pulledAt: Date | string | null; videosSeen: number; pinnedSkipped: number; tags: string[] | null; keywords: string[] | null }, o: { enriched: EnrichFilter; before: string | null; skipFailedSince?: string | null }) {
-  const pulled = row.pulledAt ? new Date(row.pulledAt).getTime() : null;
-  if (o.skipFailedSince && pulled && pulled >= new Date(o.skipFailedSince).getTime()) return false;
-  if (o.before && pulled && pulled >= new Date(o.before).getTime()) return false;
-  if (o.enriched === "yes") return Boolean(pulled && row.videosSeen + row.pinnedSkipped > 0);
-  if (o.enriched === "all") return true;
-  return !pulled || row.videosSeen + row.pinnedSkipped === 0 || (row.tags ?? []).length === 0 || (row.keywords ?? []).length === 0;
-}
-
 async function pickCrawlBatch(o: { emailOnly: boolean; enriched: EnrichFilter; before: string | null; skipFailedSince?: string | null }, limit = 1) {
-  const found: EnrichRow[] = [];
-  let started = false;
-  let afterFollowers = 0;
-  let afterUsername = "";
-  for (;;) {
-    const params: unknown[] = [];
-    const where: string[] = [];
-    if (o.emailOnly) where.push("a.email IS NOT NULL AND btrim(a.email) <> ''");
-    where.push(claimsFilter("a.username"));
-    if (started) {
-      params.push(afterFollowers, afterUsername);
-      where.push(`(a.followers < $${params.length - 1} OR (a.followers = $${params.length - 1} AND a.username > $${params.length}))`);
-    }
-    params.push(80);
-    const accounts = await pool.query<{ username: string; name: string; followers: number; email: string | null }>(
-      `SELECT a.username, a.name, a.followers, a.email
-       FROM tiktok_accounts a
-       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-       ORDER BY a.followers DESC, a.username
-       LIMIT $${params.length}`,
-      params,
-    );
-    if (!accounts.rows.length) return found;
-    const last = accounts.rows[accounts.rows.length - 1];
-    started = true;
-    afterFollowers = last.followers;
-    afterUsername = last.username;
-    const names = accounts.rows.map((row) => row.username);
-    const joined = await pool.query<{
-      username: string;
-      creatorId: string;
-      pulledAt: Date | string | null;
-      labeledAt: Date | string | null;
-      category: string;
-      videosSeen: number;
-      pinnedSkipped: number;
-      tags: string[] | null;
-      keywords: string[] | null;
-      city: string;
-      metro: string;
-      region: string;
-    }>(
-      `SELECT a.username, a.username AS "creatorId",
-              p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
-              COALESCE(p.videos_seen, 0) AS "videosSeen", COALESCE(p.pinned_skipped, 0) AS "pinnedSkipped",
-              p.tags, p.keywords, COALESCE(p.city, '') AS city, COALESCE(p.metro, '') AS metro, COALESCE(p.region, '') AS region
-       FROM tiktok_accounts a
-       LEFT JOIN creator_page_profiles p ON p.creator_id = a.username
-       WHERE a.username = ANY($1::text[])`,
-      [names],
-    );
-    const byName = new Map(joined.rows.map((row) => [row.username, row]));
-    const missing = joined.rows.filter((row) => !row.pulledAt).map((row) => row.username);
-    if (missing.length) {
-      const mapped = await pool.query<{
-        username: string;
-        creatorId: string;
-        pulledAt: Date | string | null;
-        labeledAt: Date | string | null;
-        category: string;
-        videosSeen: number;
-        pinnedSkipped: number;
-        tags: string[] | null;
-        keywords: string[] | null;
-        city: string;
-        metro: string;
-        region: string;
-      }>(
-        `SELECT lower(k.username) AS username, k.creator_id AS "creatorId",
-                p.pulled_at AS "pulledAt", p.labeled_at AS "labeledAt", COALESCE(p.category, '') AS category,
-                COALESCE(p.videos_seen, 0) AS "videosSeen", COALESCE(p.pinned_skipped, 0) AS "pinnedSkipped",
-                p.tags, p.keywords, COALESCE(p.city, '') AS city, COALESCE(p.metro, '') AS metro, COALESCE(p.region, '') AS region
-         FROM tiktok_kalodata_creators k
-         LEFT JOIN creator_page_profiles p ON p.creator_id = k.creator_id
-         WHERE lower(k.username) = ANY($1::text[])`,
-        [missing],
-      );
-      for (const row of mapped.rows) {
-        const current = byName.get(row.username);
-        if (!current || row.pulledAt) byName.set(row.username, row);
-        else byName.set(row.username, { ...current, creatorId: row.creatorId });
-      }
-    }
-    for (const account of accounts.rows) {
-      const profile = byName.get(account.username);
-      if (!profile || !needsEnrich({
-        pulledAt: profile.pulledAt,
-        videosSeen: profile.videosSeen,
-        pinnedSkipped: profile.pinnedSkipped,
-        tags: profile.tags,
-        keywords: profile.keywords,
-      }, o)) continue;
-      found.push({
-        creatorId: profile.creatorId,
-        username: account.username,
-        name: account.name,
-        followers: account.followers,
-        hasEmail: Boolean(account.email && account.email.trim()),
-        pulledAt: profile.pulledAt ? new Date(profile.pulledAt).toISOString() : null,
-        labeledAt: profile.labeledAt ? new Date(profile.labeledAt).toISOString() : null,
-        category: profile.category,
-        tags: profile.tags ?? [],
-        keywords: profile.keywords ?? [],
-        city: profile.city ?? "",
-        metro: profile.metro ?? "",
-        region: profile.region ?? "",
-        videosSeen: profile.videosSeen,
-      });
-      if (found.length >= limit) return found;
-    }
-  }
+  const query = crawlPickQuery(o, limit, claimsFilter("a.username"));
+  const rows = await pool.query<EnrichRow>(query.text, query.params);
+  return rows.rows.map((row) => ({
+    ...row,
+    pulledAt: row.pulledAt ? new Date(row.pulledAt).toISOString() : null,
+    labeledAt: row.labeledAt ? new Date(row.labeledAt).toISOString() : null,
+    tags: row.tags ?? [],
+    keywords: row.keywords ?? [],
+  }));
 }
 
 async function pickEnrich(source: EnrichSource, o: { q: string; emailOnly: boolean; enriched: EnrichFilter; before: string | null; skipFailedSince?: string | null; limit?: number }) {
@@ -676,7 +566,7 @@ async function markAttempt(creatorId: string) {
 const tikhubGate = { next: 0 };
 
 async function tikhubSlot() {
-  const rps = Math.max(1, Number(process.env.ENRICH_TIKHUB_RPS || 8) || 8);
+  const rps = Math.max(1, Number(process.env.ENRICH_TIKHUB_RPS || 10) || 10);
   const gap = 1000 / rps;
   const now = Date.now();
   const wait = Math.max(0, tikhubGate.next - now);
