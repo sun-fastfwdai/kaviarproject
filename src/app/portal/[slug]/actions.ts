@@ -23,6 +23,8 @@ import { readSocial } from "@/lib/portal/social-read";
 import { draftVoice, runScan, scanRunning, setScanPart, startScan, VOICE_KEYS, type Voice } from "@/lib/portal/scan";
 import { toUrl } from "@/lib/ai/site";
 import { refreshBrandPosts } from "@/lib/creators/performance";
+import { addBrandVideo, removeBrandVideo } from "@/lib/creators/add-live";
+import { unnamedPost } from "@/lib/creators/brand-view";
 import { setAddress } from "@/lib/creators/parcel";
 import type { PostSnapshot } from "@/lib/tikhub/read-post";
 import type { Field, Profile } from "@/lib/onboarding/types";
@@ -563,6 +565,38 @@ export async function saveParcelAddress(slug: string, parcel: string, address: s
   done(slug);
   revalidatePath(`/brands/${slug}/creators`, "layout");
   return {};
+}
+
+/** Add a live TikTok or Instagram video to one of this brand's campaigns. The brand never gets the creator's name or the link back. */
+export async function addPortalVideo(slug: string, campaignId: string, url: string): Promise<{ post?: ReturnType<typeof unnamedPost>; error?: string }> {
+  try {
+    const { brand } = await brandFor(slug);
+    const r = await addBrandVideo(brand.id, String(campaignId), String(url));
+    if ("error" in r) return { error: r.error };
+    done(slug);
+    revalidatePath(`/brands/${slug}/creators`, "layout");
+    revalidatePath(`/brands/${slug}/campaigns`, "layout");
+    return { post: unnamedPost(r.post) };
+  } catch (e) {
+    console.error("addPortalVideo", e instanceof Error ? e.message : e);
+    return { error: "That video couldn’t be added. Try again." };
+  }
+}
+
+/** Remove a live video from this brand's UGC page. */
+export async function removePortalVideo(slug: string, postId: string): Promise<{ error?: string }> {
+  try {
+    const { brand } = await brandFor(slug);
+    const r = await removeBrandVideo(brand.id, String(postId));
+    if ("error" in r) return { error: r.error };
+    done(slug);
+    revalidatePath(`/brands/${slug}/creators`, "layout");
+    revalidatePath(`/brands/${slug}/campaigns`, "layout");
+    return {};
+  } catch (e) {
+    console.error("removePortalVideo", e instanceof Error ? e.message : e);
+    return { error: "That video couldn’t be removed. Try again." };
+  }
 }
 
 export async function refreshPortalPosts(slug: string, postIds: string[]): Promise<{ stats: Record<string, PostSnapshot>; error?: string }> {

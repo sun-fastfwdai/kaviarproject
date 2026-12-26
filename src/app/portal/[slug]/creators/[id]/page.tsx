@@ -17,7 +17,7 @@ async function Campaign({ params, searchParams }: { params: Promise<{ slug: stri
   const [c, videos, parcels] = await Promise.all([brandCampaign(brand.id, id), brandLiveVideos(brand.id), brandParcels(brand.id, id)]);
   if (!c) notFound();
   const posts = videos.filter((p) => p.campaignId === id).map(unnamedPost);
-  return <CampaignView slug={slug} c={shownToBrand(c, posts.length)} posts={posts} parcels={parcels} tab={t === "ads" ? "ads" : t === "shipping" && parcels ? "shipping" : "content"} />;
+  return <CampaignView slug={slug} id={id} c={shownToBrand(c, posts.length)} posts={posts} parcels={parcels} tab={t === "ads" ? "ads" : t === "shipping" && parcels ? "shipping" : "content"} />;
 }
 
 /** Brand portal · one creator campaign: how far it has got (numbers only), the videos posted and the ads published to the brand. */

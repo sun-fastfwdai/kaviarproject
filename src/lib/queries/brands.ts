@@ -3,6 +3,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
+import { withDbRetry } from "../db/retry";
 import { canSee, requireMember } from "../auth";
 import { rows } from "./common";
 
@@ -17,7 +18,7 @@ export type ConnectionView = {
 
 export const getBrand = cache(async (slug: string): Promise<Brand> => {
   const me = await requireMember();
-  const [b] = await db.select().from(schema.brands).where(eq(schema.brands.slug, slug)).limit(1);
+  const [b] = await withDbRetry(() => db.select().from(schema.brands).where(eq(schema.brands.slug, slug)).limit(1));
   if (!b || b.deletedAt || !canSee(me, b.id)) notFound(); // a brand login never learns that another brand exists
   return b;
 });

@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { linkEnds } from "../research/link-ends";
-import { readInstagram, readTikTok, snapshotOf, type PostSnapshot } from "../tikhub/read-post";
+import { authorOfInstagram, authorOfTikTok, readInstagram, readTikTok, snapshotOf, type PostSnapshot } from "../tikhub/read-post";
 
 const Post = schema.contentPosts;
 const Person = schema.campaignInfluencers;
@@ -27,14 +27,26 @@ async function tikhub(path: string, params: Record<string, string>): Promise<unk
 
 /** The current video and its counts for one live post. TikTok and Instagram only. */
 export async function readLivePost(url: string): Promise<PostSnapshot> {
+  return (await readLiveVideo(url)).snap;
+}
+
+/** The video, its counts, and who posted it. One TikHub read. */
+export async function readLiveVideo(url: string): Promise<{ snap: PostSnapshot; handle: string | null; name: string | null }> {
   let host = "";
-  try { host = new URL(url).hostname; } catch { return failed("That link isn’t a video."); }
+  try { host = new URL(url).hostname; } catch { return { snap: failed("That link isn’t a video."), handle: null, name: null }; }
   try {
-    if (host.includes("tiktok.com")) return readTikTok(await tikhub("/api/v1/tiktok/app/v3/fetch_one_video_by_share_url", { share_url: url }));
-    if (host.includes("instagram.com")) return readInstagram(await tikhub("/api/v1/instagram/v1/fetch_post_by_url", { post_url: url }));
-    return failed("This link isn’t a TikTok or Instagram video.");
+    const name = host.replace(/^www\./, "").toLowerCase();
+    if (name === "tiktok.com" || name.endsWith(".tiktok.com")) {
+      const body = await tikhub("/api/v1/tiktok/app/v3/fetch_one_video_by_share_url", { share_url: url });
+      return { snap: readTikTok(body), ...authorOfTikTok(body) };
+    }
+    if (name === "instagram.com" || name.endsWith(".instagram.com")) {
+      const body = await tikhub("/api/v1/instagram/v1/fetch_post_by_url", { post_url: url });
+      return { snap: readInstagram(body), ...authorOfInstagram(body) };
+    }
+    return { snap: failed("This link isn’t a TikTok or Instagram video."), handle: null, name: null };
   } catch (e) {
-    return failed(e instanceof Error ? e.message : "Couldn’t read this video.");
+    return { snap: failed(e instanceof Error ? e.message : "Couldn’t read this video."), handle: null, name: null };
   }
 }
 
