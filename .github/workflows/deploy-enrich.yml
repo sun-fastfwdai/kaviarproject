@@ -19,6 +19,7 @@ on:
     paths:
       - Dockerfile.enrich
       - src/lib/creators/page-enrich.ts
+      - src/lib/creators/page-enrich-pick.ts
       - src/lib/creators/page-enrich-retry.ts
       - src/lib/creators/page-place.ts
       - src/lib/db/**
@@ -102,7 +103,7 @@ jobs:
           printf '%s' "$TIKHUB_API_KEY" | railway variable set TIKHUB_API_KEY --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
           test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY is empty"; exit 1; }
           printf '%s' "$OPENROUTER_API_KEY" | railway variable set OPENROUTER_API_KEY --stdin -p "$RAILWAY_PROJECT_ID" -s page-enrich -e production --skip-deploys >/dev/null
-          for kv in "ENRICH_CONCURRENCY=16" "ENRICH_CONCURRENCY_MAX=16" "ENRICH_TIKHUB_RPS=8" "ENRICH_DB_POOL=10"; do
+          for kv in "ENRICH_CONCURRENCY=32" "ENRICH_CONCURRENCY_MAX=32" "ENRICH_TIKHUB_RPS=10" "ENRICH_DB_POOL=20"; do
             printf '%s' "${kv#*=}" | railway variable set "${kv%%=*}" --stdin \
               -p "$RAILWAY_PROJECT_ID" \
               -s page-enrich \
