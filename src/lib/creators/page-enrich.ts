@@ -5,6 +5,7 @@ import { cachedRead, timedPoolQuery } from "../db/short-query";
 import { placeOf } from "./page-place";
 import { withCreatorRetry } from "./page-enrich-retry";
 import { crawlPickQuery } from "./page-enrich-pick";
+import { tiktokPostAttempts } from "./page-enrich-posts";
 
 const pool = process.env.KAVIAR_CRAWL_WRITER === "1" ? crawlPool() : appPool;
 const claimsFilter = (usernameSql: string) =>
@@ -656,33 +657,32 @@ async function enrichOne(creatorId: string, username: string) {
   }
 }
 
+async function storedSecUid(username: string) {
+  const stored = await pool.query<{ sec_uid: string | null }>(`SELECT sec_uid FROM tiktok_accounts WHERE username = $1`, [username]);
+  return stored.rows[0]?.sec_uid?.trim() || "";
+}
+
 async function fetchUserPosts(username: string) {
   const key = process.env.TIKHUB_API_KEY;
   if (!key) throw new Error("TIKHUB_API_KEY is unset.");
-  const attempts: { path: string; params: Record<string, string> }[] = [
-    { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos", params: { unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
-    { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v2", params: { unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
-  ];
+  let secUid = await storedSecUid(username);
+  if (!secUid) secUid = await secUidOf(username, key);
   let lastReason = "TikHub returned no videos.";
-  for (const attempt of attempts) {
+  for (const attempt of tiktokPostAttempts(username, secUid)) {
     await beat(username);
     const videos = await readPostPage(key, attempt.path, attempt.params).catch((err) => ({ rows: [] as Awaited<ReturnType<typeof readPostPage>>["rows"], reason: err instanceof Error ? err.message : String(err) }));
     if (videos.rows.length) return videos.rows;
     lastReason = videos.reason;
   }
-  const secUid = await secUidOf(username, key);
   if (secUid) {
-    const secured: { path: string; params: Record<string, string> }[] = [
-      { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos", params: { sec_user_id: secUid, unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
-      { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v2", params: { sec_user_id: secUid, unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
-      { path: "/api/v1/tiktok/app/v3/fetch_user_post_videos_v3", params: { sec_user_id: secUid, unique_id: username, count: "20", max_cursor: "0", sort_type: "0" } },
-      { path: "/api/v1/tiktok/web/fetch_user_post", params: { secUid, cursor: "0", count: "20" } },
-    ];
-    for (const attempt of secured) {
-      await beat(username);
-      const videos = await readPostPage(key, attempt.path, attempt.params).catch((err) => ({ rows: [] as Awaited<ReturnType<typeof readPostPage>>["rows"], reason: err instanceof Error ? err.message : String(err) }));
-      if (videos.rows.length) return videos.rows;
-      lastReason = videos.reason;
+    const refreshed = await secUidOf(username, key);
+    if (refreshed && refreshed !== secUid) {
+      for (const attempt of tiktokPostAttempts(username, refreshed).filter((attempt) => attempt.params.sec_user_id || attempt.params.secUid)) {
+        await beat(username);
+        const videos = await readPostPage(key, attempt.path, attempt.params).catch((err) => ({ rows: [] as Awaited<ReturnType<typeof readPostPage>>["rows"], reason: err instanceof Error ? err.message : String(err) }));
+        if (videos.rows.length) return videos.rows;
+        lastReason = videos.reason;
+      }
     }
   }
   throw new Error(lastReason);
