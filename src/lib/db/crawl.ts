@@ -13,7 +13,8 @@ export function crawlDatabaseUrl(): string {
 
 export function crawlPool(): Pool {
   if (g.__kaviarCrawlPool) return g.__kaviarCrawlPool;
-  const max = Math.max(4, Number(process.env.ENRICH_DB_POOL || 10) || 10);
+  // Crawl uses the Supabase session pooler (pool_size 15). Leave headroom for monitoring.
+  const max = Math.max(4, Math.min(12, Number(process.env.ENRICH_DB_POOL || 10) || 10));
   const pool = new Pool(poolConfig(crawlDatabaseUrl(), max));
   g.__kaviarCrawlPool = pool;
   return pool;
