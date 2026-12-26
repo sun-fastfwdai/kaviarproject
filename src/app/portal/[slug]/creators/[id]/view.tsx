@@ -6,7 +6,7 @@ import { Modal } from "@/components/modal";
 import type { BrandCampaignShown } from "@/lib/creators/brand-view";
 import { VideoLibrary, type LivePost } from "@/app/(brand)/brands/[slug]/creators/campaigns/[id]/posts";
 import type { BrandParcel } from "@/lib/creators/parcel";
-import { refreshPortalPosts, saveParcelAddress } from "../../actions";
+import { addPortalVideo, refreshPortalPosts, removePortalVideo, saveParcelAddress } from "../../actions";
 import { SHIP, STAGES, trackUrl } from "@/lib/creators/types";
 
 type Tab = "content" | "shipping" | "ads";
@@ -14,7 +14,7 @@ const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00Z` : i
 type Playing = { src: string; title: string; sub: string; mime: string; download?: string; href?: string; cover?: string | null };
 
 /** One creator campaign as the brand sees it: progress as numbers, the posted videos and the published ads. Who the creators are stays internal. */
-export function CampaignView({ slug, c, posts, parcels, tab: tab0 }: { slug: string; c: BrandCampaignShown; posts: LivePost[]; parcels: BrandParcel[] | null; tab: Tab }) {
+export function CampaignView({ slug, id, c, posts, parcels, tab: tab0 }: { slug: string; id: string; c: BrandCampaignShown; posts: LivePost[]; parcels: BrandParcel[] | null; tab: Tab }) {
   const [tab, setTab] = useState<Tab>(tab0);
   const [play, setPlay] = useState<Playing | null>(null);
   const st = STAGES.find((s) => s.key === c.stage)!;
@@ -40,7 +40,7 @@ export function CampaignView({ slug, c, posts, parcels, tab: tab0 }: { slug: str
             {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`o${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}</button>)}
           </div>
 
-          {tab === "content" && <VideoLibrary posts={posts} anonymous onRefresh={(ids) => refreshPortalPosts(slug, ids)} />}
+          {tab === "content" && <VideoLibrary posts={posts} anonymous addTo={id} onAdd={(campaignId, url) => addPortalVideo(slug, campaignId, url)} onDelete={(postId) => removePortalVideo(slug, postId)} onRefresh={(ids) => refreshPortalPosts(slug, ids)} />}
 
           {tab === "shipping" && parcels && <Parcels slug={slug} rows={parcels} />}
 

@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db, schema } from "./db";
+import { withDbRetry } from "./db/retry";
 import { homeOf, SCOPED } from "./roles";
 
 export { homeOf, SCOPED };
@@ -43,15 +44,15 @@ export const getMember = cache(async (): Promise<Member | null> => {
   await connection();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const [row] = await db
+  const [row] = await withDbRetry(() => db
     .select({ id: schema.members.id, name: schema.members.name, email: schema.members.email, role: schema.members.role })
     .from(schema.sessions)
     .innerJoin(schema.members, eq(schema.members.id, schema.sessions.memberId))
     .where(and(eq(schema.sessions.id, sha256(token)), gt(schema.sessions.expiresAt, sql`now()`)))
-    .limit(1);
+    .limit(1));
   if (!row) return null;
   if (!SCOPED.includes(row.role)) return { ...row, brands: null };
-  const own = await db.select({ id: schema.memberBrands.brandId }).from(schema.memberBrands).where(eq(schema.memberBrands.memberId, row.id));
+  const own = await withDbRetry(() => db.select({ id: schema.memberBrands.brandId }).from(schema.memberBrands).where(eq(schema.memberBrands.memberId, row.id)));
   return { ...row, brands: own.map((x) => x.id) };
 });
 

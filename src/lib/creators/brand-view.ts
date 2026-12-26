@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
+import { withDbRetry } from "../db/retry";
 import { listUgcAds, ugcCounts, type UgcAd } from "./ugc";
 import { snapshotOf } from "../tikhub/read-post";
 import { uniqueVideos } from "./post-url";
@@ -76,20 +77,20 @@ export type BrandCampaignChoice = { id: string; name: string };
 /** Campaigns a brand can filter its creator videos by, including ones that have no live post yet. */
 export async function brandCampaignChoices(brandId: string): Promise<BrandCampaignChoice[]> {
   const Camp = schema.kayCampaigns;
-  return db.select({ id: Camp.id, name: Camp.name }).from(Camp).where(eq(Camp.brandId, brandId)).orderBy(desc(Camp.updatedAt));
+  return withDbRetry(() => db.select({ id: Camp.id, name: Camp.name }).from(Camp).where(eq(Camp.brandId, brandId)).orderBy(desc(Camp.updatedAt)));
 }
 
 /** Every live post on the brand, across its campaigns. */
 export async function brandLiveVideos(brandId: string): Promise<BrandLivePost[]> {
   const Camp = schema.kayCampaigns;
-  const rows = await db.select({
+  const rows = await withDbRetry(() => db.select({
     id: Post.id, url: Post.postUrl, snapshot: Post.engagementSnapshot,
     name: Inf.name, handle: Inf.handle, campaignId: Camp.id, campaign: Camp.name,
   }).from(Post)
     .innerJoin(Person, eq(Person.id, Post.campaignInfluencerId))
     .innerJoin(Inf, eq(Inf.id, Person.influencerId))
     .innerJoin(Camp, eq(Camp.id, Person.campaignId))
-    .where(and(eq(Camp.brandId, brandId), sql`${Post.postUrl} is not null`, sql`${Person.approvalStatus} <> 'dropped'`));
+    .where(and(eq(Camp.brandId, brandId), sql`${Post.postUrl} is not null`, sql`${Person.approvalStatus} <> 'dropped'`)));
   return uniqueVideos(rows.filter((r): r is typeof r & { url: string } => Boolean(r.url)), (r) => r.url, (r) => r.campaignId).map((r) => ({
     id: r.id, creator: r.name || r.handle, handle: `@${r.handle.replace(/^@/, "")}`, url: r.url,
     campaignId: r.campaignId, campaign: r.campaign, stat: snapshotOf(r.snapshot),

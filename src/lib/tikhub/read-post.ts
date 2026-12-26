@@ -81,6 +81,23 @@ export function readInstagram(body: unknown, fetchedAt = new Date().toISOString(
   };
 }
 
+/** Who posted a TikTok video, from the same TikHub body `readTikTok` reads. */
+export function authorOfTikTok(body: unknown): { handle: string | null; name: string | null } {
+  const root = asRecord(body);
+  const data = asRecord(root?.data) ?? root;
+  const detail = asRecord(data?.aweme_detail) ?? (Array.isArray(data?.aweme_details) ? asRecord(data.aweme_details[0]) : null);
+  const author = asRecord(detail?.author);
+  return { handle: str(author?.unique_id)?.replace(/^@/, "") ?? null, name: str(author?.nickname) };
+}
+
+/** Who posted an Instagram reel, from the same TikHub body `readInstagram` reads. */
+export function authorOfInstagram(body: unknown): { handle: string | null; name: string | null } {
+  const root = asRecord(body);
+  const data = asRecord(root?.data) ?? root;
+  const user = asRecord(data?.user) ?? asRecord(data?.owner);
+  return { handle: (str(user?.username) ?? str(data?.username))?.replace(/^@/, "") ?? null, name: str(user?.full_name) ?? str(data?.full_name) };
+}
+
 export function snapshotOf(value: unknown): PostSnapshot | null {
   const row = asRecord(value);
   if (!row || typeof row.fetchedAt !== "string") return null;

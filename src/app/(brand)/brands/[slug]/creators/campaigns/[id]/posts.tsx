@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { LivePic, LiveVideo, freshPost } from "@/components/live-media";
+import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { refreshPostsAction } from "../../actions";
 import type { PostSnapshot } from "@/lib/tikhub/read-post";
@@ -35,8 +36,10 @@ export function CampaignPosts({ slug, campaignId, posts, liveOnly }: { slug: str
  * A grid of live videos: totals, refresh, and sort and filter. `onRefresh` reads the current counts.
  * `anonymous`: the brand's view. The creator list is internal (Sun, Dec 18 2026), so no names, handles or post links; the server sends none either.
  */
-export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenCampaigns, anonymous, onRefresh }: {
+export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenCampaigns, anonymous, addTo, onAdd, onDelete, onRefresh }: {
   posts: LivePost[]; showQuiet?: boolean; showCampaign?: boolean; campaigns?: CampaignChoice[]; anonymous?: boolean;
+  addTo?: string; onAdd?: (campaignId: string, url: string) => Promise<{ post?: LivePost; error?: string }>;
+  onDelete?: (postId: string) => Promise<{ error?: string }>;
   onRefresh: (ids: string[]) => Promise<{ stats: Record<string, PostSnapshot>; error?: string }>;
 }) {
   const router = useRouter();
@@ -47,6 +50,8 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenC
   const [sort, setSort] = useState<SortKey>("views");
   const [platform, setPlatform] = useState("");
   const [campaign, setCampaign] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<LivePost | null>(null);
   const started = useRef(false);
   // New posts from the server replace the rows (set during render, not in an effect).
   const [given, setGiven] = useState(posts);
@@ -81,9 +86,10 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenC
 
   const live = rows.filter(isLive);
   const needle = q.trim().toLowerCase();
+  const inCampaign = (row: LivePost) => !campaign || (row.campaignId ?? row.campaign) === campaign;
   const match = (row: LivePost) => {
     if (platform && (row.platform ?? platformOf(row.url)) !== platform) return false;
-    if (campaign && (row.campaignId ?? row.campaign) !== campaign) return false;
+    if (!inCampaign(row)) return false;
     if (!needle) return true;
     return [row.creator, row.handle, row.campaign, row.stat?.caption].some((v) => (v ?? "").toLowerCase().includes(needle));
   };
@@ -98,13 +104,21 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenC
     return id && name ? [[id, { id, name }] as const] : [];
   })).values()].sort((a, b) => a.name.localeCompare(b.name));
   const campaigns = givenCampaigns?.length ? givenCampaigns : fromPosts;
-  const latest = rows.map((row) => row.stat?.fetchedAt).filter((v): v is string => Boolean(v)).sort().at(-1);
+  const scoped = campaign ? live.filter(inCampaign) : live;
+  const latest = scoped.map((row) => row.stat?.fetchedAt).filter((v): v is string => Boolean(v)).sort().at(-1);
   const ranked = [...posted].sort((a, b) => metric(b, "views") - metric(a, "views")).filter((row) => (row.stat?.views ?? 0) > 0).slice(0, 6);
   const peak = ranked.reduce((n, row) => Math.max(n, row.stat?.views ?? 0), 0);
+  const canAdd = Boolean(onAdd) && (Boolean(addTo) || campaigns.length > 0);
   return (
     <div className="col g16">
+      {showCampaign && campaigns.length > 0 && (
+        <div className="seg" role="tablist" aria-label="Campaign" style={{ alignSelf: "flex-start", display: "flex", flexWrap: "wrap", maxWidth: "100%" }}>
+          <button type="button" role="tab" aria-selected={!campaign} className={`o${!campaign ? " on" : ""}`} onClick={() => setCampaign("")}>All campaigns</button>
+          {campaigns.map((c) => <button key={c.id} type="button" role="tab" aria-selected={campaign === c.id} className={`o${campaign === c.id ? " on" : ""}`} onClick={() => setCampaign(c.id)}>{c.name}</button>)}
+        </div>
+      )}
       <div className="card" style={{ flexDirection: "row", alignItems: "stretch", flexWrap: "wrap" }}>
-        {([["Posted", live.length], ["Views", sum(rows, "views")], ["Likes", sum(rows, "likes")], ["Comments", sum(rows, "comments")], ["Shares", sum(rows, "shares")]] as [string, number][]).map(([label, n], i) => (
+        {([["Posted", scoped.length], ["Views", sum(scoped, "views")], ["Likes", sum(scoped, "likes")], ["Comments", sum(scoped, "comments")], ["Shares", sum(scoped, "shares")]] as [string, number][]).map(([label, n], i) => (
           <span key={label} className="stat" style={{ flex: "1 1 110px", borderLeft: i ? "1px solid var(--line)" : undefined }}>
             <span className="xs i3">{label}</span>
             <span className="v">{count(n)}</span>
@@ -112,15 +126,15 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenC
         ))}
         <span className="row g8" style={{ marginLeft: "auto", padding: "12px 16px", alignItems: "center" }}>
           {latest && <span className="xs i3">Updated {when(latest)} UTC</span>}
-          <button type="button" className="btn sm" disabled={busy || !live.length} onClick={() => void run(live.map((row) => row.postId as string))}>{busy ? "Refreshing…" : "Refresh"}</button>
+          {canAdd && <button type="button" className="btn dark sm" onClick={() => setAdding(true)}><Icon name="plus" size={12} color="#fff" />Add video</button>}
+          <button type="button" className="btn sm" disabled={busy || !scoped.length} onClick={() => void run(scoped.flatMap((row) => row.postId ? [row.postId] : []))}>{busy ? "Refreshing…" : "Refresh"}</button>
         </span>
       </div>
       <div className="row g8" style={{ flexWrap: "wrap", alignItems: "center" }}>
         <label className="input sm" style={{ width: 240 }}><Icon name="search" size={13} color="#8B8883" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={anonymous ? "Caption" : "Creator, handle, caption"} aria-label="Filter videos" /></label>
         <Select label="Sort" variant="chip" size="sm" value={sort} onChange={(v) => setSort(v as SortKey)} items={anonymous ? SORTS.filter((s) => s.value !== "creator") : SORTS} />
         <Select label="Platform" variant="chip" size="sm" value={platform} onChange={setPlatform} items={[{ value: "", label: "All platforms" }, { value: "tiktok", label: "TikTok" }, { value: "instagram", label: "Instagram" }]} />
-        {showCampaign && campaigns.length > 1 && <Select label="Campaign" variant="chip" size="sm" value={campaign} onChange={setCampaign} items={[{ value: "", label: "All campaigns" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]} />}
-        {(needle || platform || campaign) && <span className="xs i3">{posted.length} of {live.length}</span>}
+        {(needle || platform || campaign) && <span className="xs i3">{posted.length} of {scoped.length}</span>}
       </div>
       {note && <div className="notice red" role="alert">{note}</div>}
       {!anonymous && ranked.length > 1 && (
@@ -143,13 +157,14 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenC
       {!posted.length && !quiet.length && (
         <div className="card col g8" style={{ padding: "48px 16px", alignItems: "center" }}>
           <span style={{ width: 36, height: 36, borderRadius: 10, background: "var(--tray)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="trend-up" size={16} color="#8B8883" /></span>
-          <span className="sm i2">{live.length ? "No videos match" : "Nothing posted yet"}</span>
-          <span className="xs i3">{live.length ? "Try another filter." : "Views, likes and comments show up here after a creator posts."}</span>
+          <span className="sm i2">{!live.length ? "Nothing posted yet" : !scoped.length ? "No videos on this campaign" : "No videos match"}</span>
+          <span className="xs i3">{!live.length ? (canAdd ? "Paste a TikTok or Instagram link to add a video." : "Views, likes and comments show up here after a creator posts.") : !scoped.length ? "Add a video to this campaign, or pick another." : "Try another filter."}</span>
+          {canAdd && !scoped.length && <button type="button" className="btn dark sm" onClick={() => setAdding(true)}><Icon name="plus" size={12} color="#fff" />Add video</button>}
         </div>
       )}
       {!!posted.length && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
-          {posted.map((post) => <PostCard key={post.id} post={post} busy={busy} anonymous={anonymous} />)}
+          {posted.map((post) => <PostCard key={post.id} post={post} busy={busy} anonymous={anonymous} onDelete={onDelete ? () => setRemoving(post) : undefined} />)}
         </div>
       )}
       {!!quiet.length && (
@@ -165,11 +180,77 @@ export function VideoLibrary({ posts, showQuiet, showCampaign, campaigns: givenC
           </div>
         </div>
       )}
+      {adding && onAdd && (
+        <AddVideo campaigns={campaigns} campaign={addTo || campaign} lockCampaign={Boolean(addTo)} onAdd={onAdd} onClose={() => setAdding(false)}
+          onSaved={(post) => { setRows((cur) => cur.some((row) => row.id === post.id) ? cur : [post, ...cur]); if (post.campaignId) setCampaign(post.campaignId); setAdding(false); router.refresh(); }} />
+      )}
+      {removing && onDelete && (
+        <RemoveVideo post={removing} onDelete={onDelete} onClose={() => setRemoving(null)}
+          onGone={() => { setRows((cur) => cur.filter((row) => row.id !== removing.id)); setRemoving(null); router.refresh(); }} />
+      )}
     </div>
   );
 }
 
-function PostCard({ post, busy, anonymous }: { post: LivePost; busy: boolean; anonymous?: boolean }) {
+function RemoveVideo({ post, onDelete, onClose, onGone }: {
+  post: LivePost; onDelete: (postId: string) => Promise<{ error?: string }>; onClose: () => void; onGone: () => void;
+}) {
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setErr(null); setBusy(true);
+    try {
+      const r = await onDelete(post.postId ?? post.id);
+      if (r.error) { setErr(r.error); return; }
+      onGone();
+    } catch { setErr("That video couldn’t be removed. Try again."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal icon={<Icon name="trash" size={16} />} title="Remove this video?" sub={post.campaign || undefined} onClose={onClose} width={420}
+      footer={<><span className="fill" /><button type="button" className="btn" onClick={onClose}>Keep</button><button type="button" className="btn dark" disabled={busy} onClick={() => void go()}>{busy ? "Removing…" : "Remove"}</button></>}>
+      {err && <div className="notice red" role="alert">{err}</div>}
+    </Modal>
+  );
+}
+
+function AddVideo({ campaigns, campaign, lockCampaign, onAdd, onClose, onSaved }: {
+  campaigns: CampaignChoice[]; campaign: string; lockCampaign: boolean;
+  onAdd: (campaignId: string, url: string) => Promise<{ post?: LivePost; error?: string }>;
+  onClose: () => void; onSaved: (post: LivePost) => void;
+}) {
+  const [pick, setPick] = useState(campaign || campaigns[0]?.id || "");
+  const [url, setUrl] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setErr(null); setBusy(true);
+    try {
+      const r = await onAdd(pick, url);
+      if (r.error || !r.post) { setErr(r.error ?? "That video couldn’t be added. Try again."); return; }
+      onSaved(r.post);
+    } catch { setErr("That video couldn’t be added. Try again."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal icon={<Icon name="link" size={16} />} title="Add a video" sub="Paste the TikTok or Instagram link" onClose={onClose} width={480}
+      footer={<><span className="fill" /><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn dark" disabled={busy || !pick || !url.trim()} onClick={() => void save()}>{busy ? "Adding…" : "Add video"}</button></>}>
+      <div className="col g12">
+        {!lockCampaign && (
+          <label className="col g6"><span className="xs i3">Campaign</span>
+            <Select label="Campaign" value={pick} onChange={setPick} items={campaigns.map((c) => ({ value: c.id, label: c.name }))} />
+          </label>
+        )}
+        <label className="col g6"><span className="xs i3">Link</span>
+          <div className="input"><Icon name="link" size={14} color="#8B8883" /><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.tiktok.com/@…/video/…" aria-label="Video link" inputMode="url" maxLength={500} autoFocus /></div>
+        </label>
+        {err && <div className="notice red" role="alert">{err}</div>}
+      </div>
+    </Modal>
+  );
+}
+
+function PostCard({ post, busy, anonymous, onDelete }: { post: LivePost; busy: boolean; anonymous?: boolean; onDelete?: () => void }) {
   const stat = post.stat;
   const waiting = busy && !stat;
   return (
@@ -177,10 +258,16 @@ function PostCard({ post, busy, anonymous }: { post: LivePost; busy: boolean; an
       <Clip post={post} anonymous={anonymous} />
       <div className="col g8" style={{ padding: "10px 12px 12px", minWidth: 0 }}>
         {anonymous ? (
-          <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.campaign || PLATFORM[post.platform ?? ""] || "Video"}</span><span className="xs i3 ell">{[PLATFORM[post.platform ?? ""], stat?.postedAt ? day(stat.postedAt) : null].filter(Boolean).join(" · ") || "—"}</span></span>
+          <div className="row between g8">
+            <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.campaign || PLATFORM[post.platform ?? ""] || "Video"}</span><span className="xs i3 ell">{[PLATFORM[post.platform ?? ""], stat?.postedAt ? day(stat.postedAt) : null].filter(Boolean).join(" · ") || "—"}</span></span>
+            {onDelete && <button type="button" className="btn quiet ic" title="Remove" aria-label="Remove video" onClick={onDelete}><Icon name="trash" size={13} /></button>}
+          </div>
         ) : <div className="row between g8">
           <span className="col" style={{ minWidth: 0 }}><span className="sm w5 ell">{post.creator}</span><span className="xs i3 ell">{post.handle}{post.campaign ? ` · ${post.campaign}` : ""}</span></span>
-          {post.url && <a className="btn quiet ic" href={post.url} target="_blank" rel="noreferrer" aria-label={`Open ${post.creator}’s post`}><Icon name="external" size={13} /></a>}
+          <span className="row g4">
+            {post.url && <a className="btn quiet ic" href={post.url} target="_blank" rel="noreferrer" aria-label={`Open ${post.creator}’s post`}><Icon name="external" size={13} /></a>}
+            {onDelete && <button type="button" className="btn quiet ic" title="Remove" aria-label="Remove video" onClick={onDelete}><Icon name="trash" size={13} /></button>}
+          </span>
         </div>}
         {stat?.caption && <span className="xs i2" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{stat.caption}</span>}
         <span style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, padding: "8px 0 0", borderTop: "1px solid var(--line)" }}>
