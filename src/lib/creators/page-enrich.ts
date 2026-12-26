@@ -567,7 +567,7 @@ async function markAttempt(creatorId: string) {
 const tikhubGate = { next: 0 };
 
 async function tikhubSlot() {
-  const rps = Math.max(1, Number(process.env.ENRICH_TIKHUB_RPS || 10) || 10);
+  const rps = Math.max(1, Number(process.env.ENRICH_TIKHUB_RPS || 20) || 20);
   const gap = 1000 / rps;
   const now = Date.now();
   const wait = Math.max(0, tikhubGate.next - now);
