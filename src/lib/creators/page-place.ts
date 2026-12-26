@@ -5,13 +5,13 @@ const US_METROS = new Set(["la", "california", "new_york", "miami", "other"]);
 const SKIP_CITY = new Set(["", "unknown", "none", "n a", "na", "null", "unclear"]);
 
 const METROS: { metro: string; city: string; patterns: RegExp[] }[] = [
-  { metro: "la", city: "los angeles", patterns: [/los\s*angeles/, /\bl\.a\./, /\bsocal\b/, /southern california/, /\bhollywood\b/, /west hollywood/, /santa monica/, /long beach/, /\bpasadena\b/, /\bburbank\b/, /culver city/, /\bglendale\b/, /beverly hills/, /\bmalibu\b/, /\bvenice\s*beach\b/, /\bla\s*,?\s*(?:ca|calif|california)\b/, /\bin\s+la\b/, /\bla\s+based\b/, /📍\s*la\b/, /\bla\s*📍/] },
+  { metro: "la", city: "los angeles", patterns: [/los\s*angeles/, /\bl\.a\./, /\bsocal\b/, /southern california/, /\bhollywood\b/, /west hollywood/, /santa monica/, /long beach/, /\bpasadena\b/, /\bburbank\b/, /culver city/, /\bglendale\b/, /beverly hills/, /\bmalibu\b/, /\bvenice\s*beach\b/, /korea\s*town/, /\bla\s*,?\s*(?:ca|calif|california)\b/, /\bin\s+la\b/, /\bla\s+based\b/, /📍\s*la\b/, /\bla\s*📍/] },
   { metro: "new_york", city: "new york", patterns: [/new\s*york/, /\bnyc\b/, /\bn\.y\.c/, /\bbrooklyn\b/, /\bmanhattan\b/, /\bqueens\s*,?\s*ny\b/, /\bny\s*,?\s*ny\b/, /📍\s*nyc\b/, /\bnyc\s*📍/, /📍\s*ny\b/, /\bny\s*📍/, /,\s*ny\b/, /\bny\s*,?\s*usa\b/] },
   { metro: "miami", city: "miami", patterns: [/\bmiami\b/, /south florida/, /\bmia\s*,?\s*fl\b/, /\bbrickell\b/, /📍\s*mia\b/, /\bmia\s*📍/, /📍\s*miami\b/] },
   { metro: "miami", city: "fort lauderdale", patterns: [/fort lauderdale/] },
   { metro: "california", city: "san diego", patterns: [/san diego/] },
   { metro: "california", city: "san francisco", patterns: [/san francisco/, /\bsf\s*,?\s*ca\b/, /\bbay area\b/] },
-  { metro: "california", city: "orange county", patterns: [/orange county/, /\birvine\b/, /\banheim\b/, /\boc\s*,?\s*ca\b/] },
+  { metro: "california", city: "orange county", patterns: [/orange county/, /\birvine\b/, /\banaheim\b/, /\boc\s*,?\s*ca\b/] },
   { metro: "california", city: "san jose", patterns: [/san jose/] },
   { metro: "california", city: "sacramento", patterns: [/\bsacramento\b/] },
   { metro: "california", city: "california", patterns: [/\bcalifornia\b/, /\bcali\b/, /📍\s*ca\b/, /\bca\s*📍/, /,\s*ca\b/, /\bbased\s+in\s+ca\b/] },
@@ -69,7 +69,7 @@ const OTHER_CITIES: { city: string; patterns: RegExp[] }[] = [
   { city: "kentucky", patterns: [/\bkentucky\b/, /📍\s*ky\b/, /\bky\s*📍/, /,\s*ky\b/] },
   { city: "utah", patterns: [/\butah\b/, /📍\s*ut\b/, /\but\s*📍/, /,\s*ut\b/] },
   { city: "idaho", patterns: [/\bidaho\b/, /📍\s*id\b/, /\bid\s*📍/] },
-  { city: "hawaii", patterns: [/\bhawaii\b/, /📍\s*hi\b/, /\bhi\s*📍/] },
+  { city: "hawaii", patterns: [/\bhawaii\b/, /\bhonolulu\b/, /\bhnl\b/, /\boahu\b/, /📍\s*hi\b/, /\bhi\s*📍/] },
   { city: "new mexico", patterns: [/new\s*mexico/, /📍\s*nm\b/, /\bnm\s*📍/, /,\s*nm\b/, /\b505\b/] },
   { city: "oklahoma", patterns: [/\boklahoma\b/, /📍\s*ok\b/, /\bok\s*📍/] },
   { city: "united states", patterns: [/\bunited states\b/, /\busa\b/, /\bbased in usa\b/, /\bus based\b/] },
@@ -87,6 +87,7 @@ const INTL_CITIES: { city: string; region: string; patterns: RegExp[] }[] = [
   { city: "osaka", region: "JP", patterns: [/\bosaka\b/, /오사카/, /大阪/] },
   { city: "mexico city", region: "MX", patterns: [/\bcdmx\b/, /mexico\s*city/, /\bcondesa\b/] },
   { city: "finland", region: "FI", patterns: [/\bfinland\b/, /🇫🇮/] },
+  { city: "hamburg", region: "DE", patterns: [/\bhamburg\b/] },
   { city: "germany", region: "DE", patterns: [/\bgermany\b/, /🇩🇪/, /\bberlin\b/, /\bmunich\b/] },
   { city: "netherlands", region: "NL", patterns: [/\bnetherlands\b/, /🇳🇱/, /\bamsterdam\b/, /📍\s*nl\b/, /\bnl\s*📍/] },
   { city: "australia", region: "AU", patterns: [/\baustralia\b/, /🇦🇺/, /\btasmania\b/] },
@@ -158,30 +159,45 @@ function regionOf(city: string, metro: string, given: string, fallback: string) 
   return fromCity || regionCode(given) || regionCode(fallback) || fallback.trim().toUpperCase().slice(0, 8);
 }
 
-/** Pick city, metro, and region from the model, then captions and bio, then the crawl account. */
+function labeled(city: string, metro: string, given: unknown, fallback: string): Place {
+  return { city, metro, region: regionOf(city, metro, String(given || ""), fallback) };
+}
+
+function firstPlace(texts: string[]) {
+  for (const text of texts) {
+    const found = metroOf(text);
+    if (found) return found;
+  }
+  return null;
+}
+
+function fallbackPlace(fallback: { city?: string | null; metro?: string | null; region?: string | null }, given: unknown): Place | null {
+  const city = clean(fallback.city);
+  const metro = String(fallback.metro || "").trim();
+  const region = String(fallback.region || "").trim();
+  if (!city && !metro && !region) return null;
+  const mapped = city ? metroOf(city) || fromModel(city) : null;
+  if (mapped) return labeled(mapped.city, mapped.metro, given, region);
+  if (city || metro) return labeled(city, metro, given, region);
+  return { city: "", metro: "", region: regionOf("", "", String(given || ""), region) };
+}
+
+/** Pick place from the bio, then the crawl city, then captions, then the model. */
 export function placeOf(input: {
   city?: unknown;
   region?: unknown;
+  stated?: string[];
   texts: string[];
   fallback?: { city?: string | null; metro?: string | null; region?: string | null };
 }): Place {
   const fallback = input.fallback ?? {};
-  const guessed = fromModel(input.city) || metroOf(input.texts.filter(Boolean).join("\n"));
-  if (guessed) {
-    return {
-      city: guessed.city,
-      metro: guessed.metro,
-      region: regionOf(guessed.city, guessed.metro, String(input.region || ""), String(fallback.region || "")),
-    };
-  }
-  const city = clean(fallback.city);
-  const metro = String(fallback.metro || "").trim();
-  const region = String(fallback.region || "").trim();
-  if (!city && !metro && !region) return { city: "", metro: "", region: "" };
-  const mapped = city ? metroOf(city) || fromModel(city) : null;
-  return {
-    city: mapped?.city || city,
-    metro: mapped?.metro || metro,
-    region: regionOf(mapped?.city || city, mapped?.metro || metro, String(input.region || ""), region),
-  };
+  const fromStated = firstPlace((input.stated ?? []).filter(Boolean));
+  if (fromStated) return labeled(fromStated.city, fromStated.metro, input.region, String(fallback.region || ""));
+  const stored = fallbackPlace(fallback, input.region);
+  if (stored?.city) return stored;
+  const fromCaptions = firstPlace(input.texts.filter(Boolean));
+  if (fromCaptions) return labeled(fromCaptions.city, fromCaptions.metro, input.region, String(fallback.region || ""));
+  const guessed = fromModel(input.city);
+  if (guessed) return labeled(guessed.city, guessed.metro, input.region, String(fallback.region || ""));
+  return stored ?? { city: "", metro: "", region: "" };
 }

@@ -13,8 +13,8 @@ COPY scripts/page-enrich-worker.ts ./scripts/page-enrich-worker.ts
 COPY scripts/publish-creator-catalog.ts ./scripts/publish-creator-catalog.ts
 
 ENV NODE_ENV=production
-ENV ENRICH_CONCURRENCY=32
-ENV ENRICH_CONCURRENCY_MAX=32
+ENV ENRICH_CONCURRENCY=48
+ENV ENRICH_CONCURRENCY_MAX=48
 ENV ENRICH_TIKHUB_RPS=20
 ENV ENRICH_DB_POOL=10
 ENV KAVIAR_CRAWL_WRITER=1

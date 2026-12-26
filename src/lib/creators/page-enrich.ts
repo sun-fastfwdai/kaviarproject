@@ -3,6 +3,7 @@ import { crawlPool } from "../db/crawl";
 import { pool as appPool } from "../db";
 import { cachedRead, timedPoolQuery } from "../db/short-query";
 import { placeOf } from "./page-place";
+import { languageOf } from "./page-language";
 import { withCreatorRetry } from "./page-enrich-retry";
 import { crawlPickQuery } from "./page-enrich-pick";
 import { tiktokPostAttempts } from "./page-enrich-posts";
@@ -45,7 +46,7 @@ export type EnrichJob = {
   concurrency: number;
 };
 
-const CONCURRENCY_MAX = Math.max(1, Math.min(32, Number(process.env.ENRICH_CONCURRENCY_MAX || 32) || 32));
+const CONCURRENCY_MAX = Math.max(1, Math.min(48, Number(process.env.ENRICH_CONCURRENCY_MAX || 48) || 48));
 const CLAIM_STALE = "10 minutes";
 
 export function clampConcurrency(value: unknown) {
@@ -952,7 +953,8 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment, account: Accoun
   const place = placeOf({
     city: judgment.city,
     region: judgment.region,
-    texts: [account.name, account.bio, ...open.flatMap((video) => [video.caption, ...video.hashtags, ...video.captionTopics]), ...tags],
+    stated: [account.bio],
+    texts: open.flatMap((video) => [video.caption, ...video.hashtags, ...video.captionTopics]),
     fallback: { city: account.city, metro: account.metro, region: account.region },
   });
   return {
@@ -1005,15 +1007,6 @@ function summarize(videos: PageVideo[], judgment: LabelJudgment, account: Accoun
 function oneOf(value: unknown, allowed: Set<string>, fallback: string) {
   const text = String(value || "").trim();
   return allowed.has(text) ? text : fallback;
-}
-
-function languageOf(value: unknown, open: PageVideo[]) {
-  const given = String(value || "").trim().toLowerCase().slice(0, 40);
-  if (given) return given;
-  const captions = open.map((video) => video.caption).join(" ");
-  if (/[\uac00-\ud7af]/.test(captions)) return "korean";
-  if (/[A-Za-z]{3,}/.test(captions)) return "english";
-  return "";
 }
 
 function categoryOf(judgment: LabelJudgment, open: PageVideo[]) {
